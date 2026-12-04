@@ -25,6 +25,12 @@ jobs:
         language: [csharp, javascript-typescript]
     steps:
       - uses: actions/checkout@v4
+      # Same SDK as backend.yml: the Aspire 17 AppHost build fetches the Aspire CLI bundle
+      # through the SDK's dnx host, and the runner image's default SDK is not pinned.
+      - uses: actions/setup-dotnet@v6
+        if: matrix.language == 'csharp'
+        with:
+          dotnet-version: 11.0.x
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
