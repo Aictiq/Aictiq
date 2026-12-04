@@ -52,7 +52,7 @@ public sealed class AutomationDbContext(DbContextOptions<AutomationDbContext> op
             b.Property(x => x.TokenHash).HasMaxLength(64);
             b.Property(x => x.TokenPrefix).HasMaxLength(RunnerCredential.PrefixLength);
             b.Property(x => x.RegisteredBy).HasMaxLength(450);
-            b.Property(x => x.Tags).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.Tags).HasDefaultValueSql("'{}'::text[]");
             b.Property(x => x.Capabilities)
                 .HasColumnType("jsonb")
                 .HasConversion(
@@ -107,7 +107,7 @@ public sealed class AutomationDbContext(DbContextOptions<AutomationDbContext> op
             b.Property(x => x.Name).HasMaxLength(Playbook.MaxNameLength);
             b.Property(x => x.Harness).HasMaxLength(16);
             b.Property(x => x.CreatedBy).HasMaxLength(450);
-            b.Property(x => x.RequiredTags).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.RequiredTags).HasDefaultValueSql("'{}'::text[]");
             JsonList(b.Property(x => x.RepositorySteps));
             b.HasIndex(x => x.ProjectId).HasDatabaseName("ix_playbooks_project_id");
             b.HasIndex(x => new { x.ProjectId, x.IsDefault }).IsUnique().HasFilter("is_default")
@@ -144,8 +144,8 @@ public sealed class AutomationDbContext(DbContextOptions<AutomationDbContext> op
             b.Property(x => x.DropReason).HasMaxLength(ChainStep.MaxDropReasonLength);
             b.Property(x => x.Kind).HasConversion<short>();
             b.Property(x => x.Status).HasConversion<short>();
-            b.Property(x => x.RepositoryAliases).HasDefaultValueSql("'{}'::text[]");
-            b.Property(x => x.WaitForMergeUrls).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.RepositoryAliases).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.WaitForMergeUrls).HasDefaultValueSql("'{}'::text[]");
             // The replay guard: a finished run hands over once, however often its finish is retried.
             b.HasIndex(x => x.AfterRunId).IsUnique().HasDatabaseName("ux_chain_steps_after_run");
             b.HasIndex(x => new { x.ItemId, x.CreatedAt }).HasFilter("status = 0")
@@ -221,11 +221,11 @@ public sealed class AutomationDbContext(DbContextOptions<AutomationDbContext> op
             b.Property(x => x.Kind).HasConversion<short>();
             b.Property(x => x.StageVerdict).HasConversion<short?>();
             b.Property(x => x.StageFindings).HasMaxLength(Run.MaxStageFindingsLength);
-            b.Property(x => x.RequiredTags).HasDefaultValueSql("'{}'::text[]");
-            b.Property(x => x.DeclinedRunnerIds).HasDefaultValueSql("'{}'::uuid[]");
+            b.PrimitiveCollection(x => x.RequiredTags).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.DeclinedRunnerIds).HasDefaultValueSql("'{}'::uuid[]");
             JsonList(b.Property(x => x.Repositories));
-            b.Property(x => x.RepositoryAliases).HasDefaultValueSql("'{}'::text[]");
-            b.Property(x => x.MissingRepositoryAliases).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.RepositoryAliases).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.MissingRepositoryAliases).HasDefaultValueSql("'{}'::text[]");
             b.Ignore(x => x.CheckedOutRepositories);
             b.Property(x => x.WorkingDirectory).HasMaxLength(ProjectRepository.MaxWorkingDirectoryLength);
             b.Property(x => x.RepositoryPlan).HasColumnType("jsonb")
@@ -236,7 +236,7 @@ public sealed class AutomationDbContext(DbContextOptions<AutomationDbContext> op
                         (left, right) => JsonSerializer.Serialize(left, CapabilitiesJson) == JsonSerializer.Serialize(right, CapabilitiesJson),
                         value => JsonSerializer.Serialize(value, CapabilitiesJson).GetHashCode(StringComparison.Ordinal),
                         value => value == null ? null : value.ToList()));
-            b.Property(x => x.PullRequestUrls).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.PullRequestUrls).HasDefaultValueSql("'{}'::text[]");
             // The run page and the chain find a graph's runs by its first one; only those runs are indexed.
             b.HasIndex(x => x.RepositoryRootRunId, "ix_runs_repository_root")
                 .HasFilter("repository_root_run_id IS NOT NULL").HasDatabaseName("ix_runs_repository_root");
@@ -340,7 +340,7 @@ public sealed class AutomationDbContext(DbContextOptions<AutomationDbContext> op
             b.Property(x => x.Name).HasMaxLength(Rule.MaxNameLength);
             b.Property(x => x.AgentUserId).HasMaxLength(Run.MaxActorLength);
             b.Property(x => x.CreatedBy).HasMaxLength(450);
-            b.Property(x => x.RequiredTags).HasDefaultValueSql("'{}'::text[]");
+            b.PrimitiveCollection(x => x.RequiredTags).HasDefaultValueSql("'{}'::text[]");
             b.HasIndex(x => x.ProjectId).HasDatabaseName("ix_rules_project_id");
             b.HasIndex(x => x.PlaybookId).HasDatabaseName("ix_rules_playbook_id");
             // RESTRICT: a playbook a rule uses cannot be deleted out from under it. The

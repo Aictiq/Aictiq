@@ -188,7 +188,7 @@ public static class AttachmentEndpoints
         // The lock, then the sum, then the commit - all three inside one transaction. Asking
         // first and writing after would be a race the database cannot see, which is exactly
         // how an organization ends up over an allowance nobody ever exceeded on their own.
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtext({attachment.OrganizationId.ToString()}))", ct);
         var plan = await planLimits.CanStoreBytesAsync(attachment.OrganizationId, attachment.SizeBytes, ct);
         // Over the allowance, the upload stays pending - the sweeper collects it - so freeing

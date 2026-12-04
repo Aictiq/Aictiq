@@ -1,6 +1,6 @@
 # Aictiq architecture
 
-Aictiq is a .NET 10 modular monolith for project management by software teams and their AI
+Aictiq is a .NET 11 modular monolith for project management by software teams and their AI
 agents. This is the maintained overview; [`docs/data-model.md`](docs/data-model.md) maps the
 schemas, and [`docs/invariants.md`](docs/invariants.md) states the rules a change has to
 respect.

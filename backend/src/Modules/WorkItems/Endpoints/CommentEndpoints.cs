@@ -224,7 +224,7 @@ public static class CommentEndpoints
     // One lock also coordinates soft deletion, so a concurrent add cannot leave reactions
     // on a tombstone. The normal tenant filter still applies to this composed query.
     private static Task<Comment?> LockCommentAsync(WorkItemsDbContext db, WorkItem item, Guid commentId, CancellationToken ct) =>
-        db.Comments.FromSqlInterpolated($"SELECT * FROM work.comments WHERE id = {commentId} AND item_id = {item.Id} AND organization_id = {item.OrganizationId} FOR UPDATE")
+        db.Comments.FromSql($"SELECT * FROM work.comments WHERE id = {commentId} AND item_id = {item.Id} AND organization_id = {item.OrganizationId} FOR UPDATE")
             .FirstOrDefaultAsync(ct);
 
     private static Task ReactionsChangedAsync(IRealtimePublisher realtime, WorkItem item, Guid commentId, CancellationToken ct) =>

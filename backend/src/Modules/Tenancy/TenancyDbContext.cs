@@ -228,7 +228,7 @@ public sealed class TenancyDbContext(
             b.Property(t => t.EstimationUnit).HasConversion<short>();
             b.Property(t => t.TimeZone).HasMaxLength(64);
             b.Property(t => t.SprintLengthDays).HasDefaultValue(14);
-            b.Property(t => t.WorkingDays).HasColumnType("integer[]");
+            b.PrimitiveCollection(t => t.WorkingDays).HasColumnType("integer[]");
 
             b.HasIndex(t => new { t.OrganizationId, t.ProjectId });
             b.HasIndex(t => new { t.ProjectId, t.Key }).IsUnique();

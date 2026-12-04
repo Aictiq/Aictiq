@@ -16,7 +16,7 @@ RUN npm install -g corepack@latest && corepack enable && pnpm install --frozen-l
 COPY frontend-vue/ ./
 RUN pnpm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props ./
@@ -42,12 +42,12 @@ RUN dotnet publish backend/src/Workers/Aictiq.Workers.csproj \
       --output /out/workers \
       -p:SkipWebBuild=true
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS api
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS api
 WORKDIR /app
 COPY --from=build /out/api/ ./
 ENTRYPOINT ["dotnet", "Aictiq.Api.dll"]
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS workers
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS workers
 WORKDIR /app
 COPY --from=build /out/workers/ ./
 ENTRYPOINT ["dotnet", "Aictiq.Workers.dll"]

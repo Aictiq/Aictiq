@@ -42,7 +42,7 @@ esac
 rid="${AICTIQ_IMAGE_RID:-$host_rid}"
 
 missing=()
-command -v dotnet >/dev/null || missing+=("dotnet (.NET 10 SDK)")
+command -v dotnet >/dev/null || missing+=("dotnet (.NET 11 SDK)")
 command -v docker >/dev/null || missing+=("docker")
 if [ "${SKIP_WEB_BUILD:-false}" != "true" ]; then
   command -v pnpm >/dev/null || missing+=("pnpm (or set SKIP_WEB_BUILD=true)")

@@ -35,7 +35,7 @@ public sealed class GarageFixture : IAsyncLifetime
 
     private readonly IContainer _container = new ContainerBuilder("dxflrs/garage:v2.1.0")
         .WithResourceMapping(
-            GarageConfig(), "/etc/garage.toml")
+            GarageConfig(), FilePath.Of("/etc/garage.toml"))
         .WithEnvironment("GARAGE_RPC_SECRET", RpcSecret)
         .WithEnvironment("GARAGE_ADMIN_TOKEN", AdminToken)
         .WithPortBinding(3900, assignRandomHostPort: true)

@@ -511,7 +511,7 @@ public static class WorkItemEndpoints
         if (activeState is null) return Results.Problem("The project workflow has no reachable Active state.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
         var staleAfter = Math.Max(1, configuration.GetValue("Claims:StaleAfterMinutes", 30));
         var now = clock.GetUtcNow();
-        var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var affected = await db.Database.ExecuteSqlAsync($"""
             UPDATE work.items
             SET claimed_by = {user.UserId!}, claimed_at = {now}, claim_heartbeat_at = {now},
                 assignee_id = {user.UserId!}, state_id = {activeState.Value}, updated_at = {now}
@@ -650,7 +650,7 @@ public static class WorkItemEndpoints
         if (!await TeamInProjectAsync(tenancy, request.TeamId, item.ProjectId, ct)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["teamId"] = ["The team must belong to this project."] });
         if (request.SprintId is { } requestedSprint && !await db.Sprints.AnyAsync(x => x.Id == requestedSprint && x.TeamId == (request.TeamId ?? item.TeamId) && x.State != SprintState.Completed, ct)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["sprintId"] = ["The sprint must be open and belong to the item's team."] });
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({item.ProjectId.ToString()}))", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({item.ProjectId.ToString()}))", ct);
         db.ChangeTracker.Clear(); item = await FindWritable(db, access, user, itemKey, ct); if (item is null) return Results.NotFound(); if (item.Version != request.Version) return Conflict();
         if (request.AfterKey is not null && request.BeforeKey is not null && request.AfterKey.Equals(request.BeforeKey, StringComparison.OrdinalIgnoreCase)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["afterKey"] = ["The neighbours must be different."] });
         var after = request.AfterKey is null ? null : await FindVisible(db, access, user, request.AfterKey, ct);
@@ -695,7 +695,7 @@ public static class WorkItemEndpoints
     /// </summary>
     internal static async Task<int> NextNumberAsync(WorkItemsDbContext db, Guid organizationId, Guid projectId, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO work.project_sequences (project_id, organization_id, next_number) VALUES ({projectId}, {organizationId}, 1) ON CONFLICT (project_id) DO NOTHING", ct);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO work.project_sequences (project_id, organization_id, next_number) VALUES ({projectId}, {organizationId}, 1) ON CONFLICT (project_id) DO NOTHING", ct);
         var command = db.Database.GetDbConnection().CreateCommand();
         await using (command)
         {

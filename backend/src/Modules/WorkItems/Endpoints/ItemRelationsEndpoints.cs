@@ -91,7 +91,7 @@ public static class ItemRelationsEndpoints
 
         // An upsert makes repeated PUTs (including concurrent retries from agents) truly
         // idempotent while the PK remains the database's deduplication guarantee.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO work.item_relations (source_id, target_id, kind, organization_id)
             VALUES ({sourceId}, {targetId}, {(short)request.Kind}, {tenant.OrganizationId!.Value})
             ON CONFLICT (source_id, target_id, kind) DO NOTHING

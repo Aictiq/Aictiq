@@ -99,7 +99,7 @@ var stripe = new StripeSettings(
         .ToDictionary(price => price.Key, price => price.Value!));
 
 // ---------------------------------------------------------------- services
-var api = builder.AddProject<Projects.Aictiq_Api>("api")
+var api = builder.AddDotnetProject("api", "../Api/Aictiq.Api.csproj")
     .WithReference(appDb)
     .WithReference(appDb, "appdb-admin")
     .WithEnvironment("ConnectionStrings__appdb", appDbRuntimeConnection)
@@ -124,7 +124,7 @@ builder.AddViteApp("web", "../../../frontend-vue")
     .WaitFor(api)
     .WithExternalHttpEndpoints();
 
-builder.AddProject<Projects.Aictiq_Workers>("workers")
+builder.AddDotnetProject("workers", "../Workers/Aictiq.Workers.csproj")
     .WithReference(appDb)
     .WithEnvironment("ConnectionStrings__appdb", appDbRuntimeConnection)
     .WithEnvironment("Jwt__Key", jwtKey)

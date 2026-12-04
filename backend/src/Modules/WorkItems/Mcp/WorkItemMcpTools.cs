@@ -176,7 +176,7 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         var state = await db.WorkflowStates.Where(s => s.Category == WorkflowStateCategory.Active && db.Workflows.Any(w => w.Id == s.WorkflowId && w.ProjectId == item.ProjectId)).OrderBy(s => s.Position).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken);
         if (state is null) return new { conflict = "No Active workflow state exists." };
         var now = clock.GetUtcNow(); var stale = TimeSpan.FromMinutes(Math.Max(1, configuration.GetValue("Claims:StaleAfterMinutes", 30)));
-        var updated = await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE work.items SET claimed_by = {user.UserId!}, claimed_at = {now}, claim_heartbeat_at = {now}, assignee_id = {user.UserId!}, state_id = {state.Value}, updated_at = {now} WHERE id = {item.Id} AND xmin::text::bigint = {(long)version} AND (claimed_by IS NULL OR claim_heartbeat_at < {now - stale})""", cancellationToken);
+        var updated = await db.Database.ExecuteSqlAsync($"""UPDATE work.items SET claimed_by = {user.UserId!}, claimed_at = {now}, claim_heartbeat_at = {now}, assignee_id = {user.UserId!}, state_id = {state.Value}, updated_at = {now} WHERE id = {item.Id} AND xmin::text::bigint = {(long)version} AND (claimed_by IS NULL OR claim_heartbeat_at < {now - stale})""", cancellationToken);
         return updated == 1 ? new { claimed = true } : new { conflict = "already-claimed" };
     }
 

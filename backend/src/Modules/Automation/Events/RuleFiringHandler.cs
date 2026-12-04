@@ -85,7 +85,7 @@ public sealed class RuleFiringHandler(
         // The firing row is written before the attempt, with neither a run nor a skip
         // reason: ck_rule_firings_run_or_skip only forbids both. The UPDATE below fills in
         // one of them before this transaction commits, so no reader ever sees it undecided.
-        var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var inserted = await db.Database.ExecuteSqlAsync($"""
             INSERT INTO automation.rule_firings (rule_id, item_id, event_id, organization_id, item_key, at)
             VALUES ({rule.Id}, {item.Id}, {@event.EventId}, {@event.OrganizationId}, {item.Key}, {clock.GetUtcNow()})
             ON CONFLICT DO NOTHING
@@ -128,7 +128,7 @@ public sealed class RuleFiringHandler(
         }
 
         var runId = result?.Outcome == DispatchOutcome.Created ? result.Run!.Id : (Guid?)null;
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             UPDATE automation.rule_firings SET run_id = {runId}, skip_reason = {(runId is null ? skipReason : null)}
             WHERE rule_id = {rule.Id} AND item_id = {item.Id} AND event_id = {@event.EventId}
             """, ct);

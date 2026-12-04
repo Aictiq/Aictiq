@@ -39,7 +39,7 @@ internal sealed class WorkItemClaims(WorkItemsDbContext db, IConfiguration confi
         // assigning it through EF would make a concurrent claim race possible. No version
         // token here - the caller has no item row to have read one from, so the stale-claim
         // predicate alone decides.
-        var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var affected = await db.Database.ExecuteSqlAsync($"""
             UPDATE work.items
             SET claimed_by = {agentUserId}, claimed_at = {now}, claim_heartbeat_at = {now},
                 assignee_id = {agentUserId}, state_id = {activeState.Value}, updated_at = {now}
@@ -53,7 +53,7 @@ internal sealed class WorkItemClaims(WorkItemsDbContext db, IConfiguration confi
     {
         var now = clock.GetUtcNow();
         // The same compare-and-swap without the assignment and the state move.
-        var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var affected = await db.Database.ExecuteSqlAsync($"""
             UPDATE work.items
             SET claimed_by = {agentUserId}, claimed_at = {now}, claim_heartbeat_at = {now}, updated_at = {now}
             WHERE id = {itemId}

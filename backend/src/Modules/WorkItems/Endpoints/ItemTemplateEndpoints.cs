@@ -111,7 +111,7 @@ public static class ItemTemplateEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Claim initialization atomically for both the GET gap-closer and outbox replay.
         // The existing project row is already tenant-scoped and purged on project deletion.
-        var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var claimed = await db.Database.ExecuteSqlAsync($"""
             INSERT INTO work.project_sequences (project_id, organization_id, next_number, templates_seeded)
             VALUES ({projectId}, {organizationId}, 1, true)
             ON CONFLICT (project_id) DO UPDATE SET templates_seeded = true

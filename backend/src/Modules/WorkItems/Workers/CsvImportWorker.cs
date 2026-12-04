@@ -100,7 +100,7 @@ public sealed class CsvImportWorker(IServiceScopeFactory scopes, TimeProvider cl
     private static bool Compatible(WorkItemType parent, WorkItemType child) => ItemHierarchy.Allows(parent, child);
     private static async Task<int> NextNumberAsync(WorkItemsDbContext db, Guid projectId, Guid organizationId, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO work.project_sequences (project_id, organization_id, next_number) VALUES ({projectId}, {organizationId}, 1) ON CONFLICT (project_id) DO NOTHING", ct);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO work.project_sequences (project_id, organization_id, next_number) VALUES ({projectId}, {organizationId}, 1) ON CONFLICT (project_id) DO NOTHING", ct);
         await using var command = db.Database.GetDbConnection().CreateCommand(); command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction(); command.CommandText = "UPDATE work.project_sequences SET next_number = next_number + 1 WHERE project_id = @projectId RETURNING next_number - 1"; var parameter = command.CreateParameter(); parameter.ParameterName = "projectId"; parameter.Value = projectId; command.Parameters.Add(parameter); return Convert.ToInt32(await command.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
     }
 }

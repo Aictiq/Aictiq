@@ -64,7 +64,7 @@ public sealed class IntegrationsDbContext(
             b.Property(x => x.Url).HasMaxLength(2048);
             b.Property(x => x.SecretHash).HasMaxLength(64);
             b.Property(x => x.SecretProtected).HasMaxLength(4096);
-            b.Property(x => x.Events).HasColumnType("text[]");
+            b.PrimitiveCollection(x => x.Events).HasColumnType("text[]");
             b.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Active });
         });
 

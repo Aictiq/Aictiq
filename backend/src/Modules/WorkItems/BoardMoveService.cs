@@ -30,7 +30,7 @@ public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext ten
         if (item.TeamId is null) return BoardMoveResult.Failed(BoardMoveError.NoTeam, "The item has no team.");
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({item.ProjectId.ToString()}))", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({item.ProjectId.ToString()}))", ct);
         db.ChangeTracker.Clear();
         item = await WorkItemEndpoints.FindWritable(db, access, user, key, ct);
         if (item is null) return BoardMoveResult.Failed(BoardMoveError.NotFound, $"item '{key}' not found or no access");

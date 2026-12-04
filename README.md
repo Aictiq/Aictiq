@@ -9,7 +9,7 @@
 [![CodeQL](https://github.com/Aictiq/Aictiq/actions/workflows/codeql.yml/badge.svg?branch=main&event=push)](https://github.com/Aictiq/Aictiq/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Aictiq/Aictiq/badge)](https://scorecard.dev/viewer/?uri=github.com/Aictiq/Aictiq)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/)
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)](https://dotnet.microsoft.com/)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883)](https://vuejs.org/)
 [![Postgres 17](https://img.shields.io/badge/Postgres-17-336791)](https://www.postgresql.org/)
 
@@ -83,7 +83,8 @@ The persistent data volumes have fixed names: `aictiq-postgres`, `aictiq-garage-
 [Getting started](docs/getting-started.md).
 
 For development, one command starts Postgres, object storage, the API, the workers and the
-Vite dev server through Aspire:
+Vite dev server through Aspire (it needs the .NET 11 SDK and the Aspire CLI from
+https://get.aspire.dev, which supplies the dashboard and orchestrator):
 
 ```bash
 dotnet run --project backend/src/AppHost
@@ -159,7 +160,7 @@ an N+1 long before the load test does. Details in [docs/performance.md](docs/per
 
 ## How it is built
 
-.NET 10 modular monolith (schema-per-module Postgres, transactional outbox, Aspire for
+.NET 11 modular monolith (schema-per-module Postgres, transactional outbox, Aspire for
 local orchestration), a Vue 3 SPA served same-origin by the API, and `@aictiq/cli` - the
 same REST surface from a terminal plus a stdio MCP bridge for coding agents. Integration
 tests boot the real API against Testcontainers Postgres and talk HTTP only.

@@ -15,7 +15,7 @@ internal sealed class WorkItemLabelsAccess(WorkItemsDbContext db, ICurrentTenant
         {
             // The expression index also handles a concurrent label-picker create or settings save.
             // DO NOTHING keeps the existing label's spelling, metadata and item associations.
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO work.labels (id, organization_id, project_id, name)
                 VALUES ({Guid.CreateVersion7()}, {organizationId}, {projectId}, {name})
                 ON CONFLICT (organization_id, project_id, lower(name)) DO NOTHING

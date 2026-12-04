@@ -375,15 +375,23 @@ var mcp = builder.Services.AddMcpServer(options =>
         });
     });
 
+// ModelContextProtocol 2.4.1 stopped omitting null members from tool results. The tools
+// return anonymous objects with no output schema, and their callers (agents, the CLI) were
+// built against the compact shape, so keep omitting nulls for user-defined data.
+var mcpJson = new System.Text.Json.JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+{
+    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+};
+
 foreach (var provider in builder.Services
     .Where(d => d.ServiceType == typeof(IMcpToolProvider))
     .Select(d => d.ImplementationInstance)
     .OfType<IMcpToolProvider>()
     .ToList())
 {
-    mcp.WithToolsFromAssembly(provider.ToolAssembly);
+    mcp.WithToolsFromAssembly(provider.ToolAssembly, mcpJson);
     mcp.WithResourcesFromAssembly(provider.ToolAssembly);
-    mcp.WithPromptsFromAssembly(provider.ToolAssembly);
+    mcp.WithPromptsFromAssembly(provider.ToolAssembly, mcpJson);
 }
 
 // No CORS: the SPA is served from this origin, and non-browser clients (CLI, MCP) are

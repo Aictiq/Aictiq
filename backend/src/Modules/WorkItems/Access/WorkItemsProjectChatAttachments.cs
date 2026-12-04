@@ -51,7 +51,7 @@ public sealed class WorkItemsProjectChatAttachments(
         var organizationId = attachments[0].OrganizationId;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // The same lock, sum and commit as AttachmentEndpoints.CommitAsync, for all files at once.
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtext({organizationId.ToString()}))", ct);
         var plan = await planLimits.CanStoreBytesAsync(organizationId, attachments.Sum(x => x.SizeBytes), ct);
         if (!plan.Allowed) return ([], new ProjectChatAttachFailure("plan", plan.Reason ?? "The storage allowance is used up.", plan));

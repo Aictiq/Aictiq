@@ -255,11 +255,18 @@ function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString() : ''
 }
 
-const statusLabel: Record<JiraImportJob['status'], string> = {
+const statusLabels: Record<JiraImportJob['status'], string> = {
   pending: 'Queued',
   running: 'Importing',
   completed: 'Finished',
   failed: 'Failed',
+}
+
+// A function rather than indexing the record in the template: in this view vue-tsc 3.3.14
+// rewrites the template read to `statusLabels.value[...]` without narrowing the binding to
+// match, so indexing the plain record fails to typecheck. Functions are read directly.
+function statusLabel(status: JiraImportJob['status']) {
+  return statusLabels[status]
 }
 
 watch([project.slug, project.projectKey], loadHistory, { immediate: true })
@@ -361,8 +368,8 @@ onBeforeUnmount(stopPolling)
         <div v-else-if="step === 'pick' && connection" class="grid max-w-xl gap-3">
           <p class="text-sm">
             Connected to <span class="font-mono">{{ connection.siteUrl }}</span> as
-            <span class="font-medium">{{ connection.accountName }}</span
-            >. Pick the Jira project to import.
+            <span class="font-medium">{{ connection.accountName }}</span>. Pick the Jira project to
+            import.
           </p>
           <Input
             v-model="projectQuery"
@@ -522,7 +529,7 @@ onBeforeUnmount(stopPolling)
           <div>
             <div class="flex items-baseline justify-between text-sm">
               <span>
-                <span class="font-medium">{{ statusLabel[job.status] }}</span>
+                <span class="font-medium">{{ statusLabel(job.status) }}</span>
                 {{ job.jiraProjectName }} ({{ job.jiraProjectKey }})
               </span>
               <span class="text-muted-foreground font-mono text-xs">
@@ -596,7 +603,7 @@ onBeforeUnmount(stopPolling)
             <span class="text-muted-foreground text-xs">· {{ formatDate(entry.createdAt) }}</span>
           </span>
           <span class="text-muted-foreground text-xs">
-            {{ statusLabel[entry.status] }} · {{ entry.createdItems }} items ·
+            {{ statusLabel(entry.status) }} · {{ entry.createdItems }} items ·
             {{ entry.failures.length }} {{ entry.failures.length === 1 ? 'problem' : 'problems' }}
           </span>
           <Button size="xs" variant="ghost" @click="showJob(entry)">View</Button>

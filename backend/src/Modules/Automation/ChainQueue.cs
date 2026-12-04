@@ -56,7 +56,7 @@ public sealed class ChainQueue(
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var organizationId = tenant.OrganizationId!.Value;
-        var step = await db.ChainSteps.FromSqlInterpolated($"""
+        var step = await db.ChainSteps.FromSql($"""
                 SELECT *, xmin FROM automation.chain_steps
                 WHERE item_id = {itemId} AND organization_id = {organizationId} AND status = 0
                 ORDER BY created_at, id

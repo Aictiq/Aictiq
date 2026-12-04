@@ -17,7 +17,6 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
-    <PackageReference Include="Microsoft.OpenApi" />
     <PackageReference Include="Scalar.AspNetCore" />
     <!-- Wiki uses DiffPlex at request time; the executable host carries the runtime asset. -->
     <PackageReference Include="DiffPlex" />

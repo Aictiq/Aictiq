@@ -23,12 +23,13 @@ overrides:
   # GHSA-mrhx-c7xc-m3w5: the MCP SDK's zod (^3.25 || ^4) resolved to a vulnerable 4.5.4.
   zod: 4.6.7
 
-# Advisories pnpm audit skips. Each entry needs a reason and is dropped once a fix ships.
-auditConfig:
-  ignoreGhsas:
-    # body-parser 2.x crash on trailing bytes after a compressed body, via the MCP SDK's
-    # express. The CLI uses only the SDK's stdio server and HTTP client, so express and
-    # body-parser are never loaded. The fix, 2.4.0, was published 2026-10-22 and is still
-    # inside minimumReleaseAge; replace this with a body-parser override once it is older
-    # than two days.
-    - GHSA-27r3-jxmh-p828
+# TypeScript 7.0 ships without a compiler API, so it runs side by side with 6.0 as the
+# 7.0 announcement recommends: "typescript" is aliased to @typescript/typescript6 for the
+# tools that import it (typescript-eslint, openapi-typescript), and "@typescript/native"
+# is TypeScript 7.0 for `tsc`. openapi-typescript declares ^5 but generates identical
+# output on 6.0. typescript-estree's optional @typescript/native peer is its opt-in tsgo
+# backend, which this config does not enable.
+peerDependencyRules:
+  allowedVersions:
+    openapi-typescript>typescript: '6'
+    '@typescript-eslint/typescript-estree>@typescript/native': '7'

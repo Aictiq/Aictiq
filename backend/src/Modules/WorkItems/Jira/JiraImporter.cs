@@ -447,7 +447,7 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({job.OrganizationId.ToString()}))", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({job.OrganizationId.ToString()}))", ct);
         var plan = await planLimits.CanStoreBytesAsync(job.OrganizationId, attachment.SizeBytes, ct);
         if (!plan.Allowed)
         {
@@ -514,7 +514,7 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
 
     private async Task<int> NextNumberAsync(JiraImportJob job, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO work.project_sequences (project_id, organization_id, next_number) VALUES ({job.ProjectId}, {job.OrganizationId}, 1) ON CONFLICT (project_id) DO NOTHING", ct);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO work.project_sequences (project_id, organization_id, next_number) VALUES ({job.ProjectId}, {job.OrganizationId}, 1) ON CONFLICT (project_id) DO NOTHING", ct);
         return (await db.Database.SqlQuery<int>($"UPDATE work.project_sequences SET next_number = next_number + 1 WHERE project_id = {job.ProjectId} RETURNING next_number - 1 AS \"Value\"").ToListAsync(ct)).Single();
     }
 

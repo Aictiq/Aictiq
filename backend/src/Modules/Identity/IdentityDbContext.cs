@@ -84,7 +84,7 @@ public sealed class IdentityDbContext(
             b.Property(t => t.Name).HasMaxLength(PersonalAccessToken.MaxNameLength);
             b.Property(t => t.TokenHash).HasMaxLength(64);
             b.Property(t => t.Prefix).HasMaxLength(PersonalAccessToken.PrefixLength);
-            b.Property(t => t.Scopes).HasColumnType("text[]");
+            b.PrimitiveCollection(t => t.Scopes).HasColumnType("text[]");
 
             // The lookup every authenticated CLI, MCP and agent request makes.
             b.HasIndex(t => t.TokenHash).IsUnique();

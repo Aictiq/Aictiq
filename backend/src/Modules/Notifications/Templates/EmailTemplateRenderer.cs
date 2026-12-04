@@ -69,7 +69,7 @@ public sealed class EmailTemplateRenderer
         context.SetValue("subject", subject);
         // Already rendered - and, for the HTML layout, already escaped. Encode it a second
         // time and the recipient reads the markup instead of the message.
-        context.SetValue("content", new StringValue(body, encode: false));
+        context.SetValue("content", StringValue.Create(body, encode: false));
 
         return Render(layout, context, encoder);
     }

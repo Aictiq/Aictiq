@@ -20,7 +20,7 @@ public sealed class WikiProjectCreatedHandler(WikiDbContext db, ICurrentTenant c
         // statement sees the same snapshot, so a trailing UPDATE cannot find the page a CTE
         // just inserted - it matched nothing and left Home without a current revision.
         // The row count is the revision insert's: 1 when the page was created, 0 on replay.
-        var created = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var created = await db.Database.ExecuteSqlAsync($"""
             WITH created_page AS (
                 INSERT INTO wiki.pages (id, organization_id, project_id, parent_id, slug, title, position, current_revision_id, created_by, created_at, updated_at)
                 VALUES ({pageId}, {@event.OrganizationId}, {@event.ProjectId}, NULL, 'home', 'Home', 0, {revisionId}, {@event.CreatedBy}, {now}, {now})

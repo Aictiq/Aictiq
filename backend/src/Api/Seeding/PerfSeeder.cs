@@ -104,7 +104,7 @@ public static class PerfSeeder
                 await work.SaveChangesAsync(cancellationToken);
                 // Workers' ProjectCreated handler claims this row for template seeding, so it
                 // may already exist; an insert would race it.
-                await work.Database.ExecuteSqlInterpolatedAsync($"""
+                await work.Database.ExecuteSqlAsync($"""
                     INSERT INTO work.project_sequences (project_id, organization_id, next_number)
                     VALUES ({project.Id}, {organization.Id}, {ItemsPerProject + 1})
                     ON CONFLICT (project_id) DO UPDATE SET next_number = EXCLUDED.next_number

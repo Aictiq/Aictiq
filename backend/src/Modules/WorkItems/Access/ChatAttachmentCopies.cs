@@ -85,7 +85,7 @@ public static class ChatAttachmentCopies
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // The lock, sum and commit of AttachmentEndpoints.CommitAsync, for all copies at once.
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtext({item.OrganizationId.ToString()}))", ct);
         var plan = await planLimits.CanStoreBytesAsync(item.OrganizationId, staged.Sum(x => x.Copy.SizeBytes), ct);
         if (!plan.Allowed)

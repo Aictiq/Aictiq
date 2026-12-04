@@ -232,7 +232,9 @@ describe('a playbook repository steps editor', () => {
         modelValue: steps.value,
         'onUpdate:modelValue': (value: typeof steps.value) => {
           steps.value = value
-          void wrapper.setProps({ modelValue: value })
+          // Hand back the ref's reactive copy, as a parent's v-model does: the editor
+          // mutates a step's `after` in place, which only re-renders through a proxy.
+          void wrapper.setProps({ modelValue: steps.value })
         },
       },
     })

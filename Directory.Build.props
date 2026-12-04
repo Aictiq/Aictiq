@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <!-- One product version is stamped into every .NET executable. Release CI replaces
          this with the validated version from its vX.Y.Z tag. Every other build (dotnet
          run, the compose source build, main images) takes the release line from

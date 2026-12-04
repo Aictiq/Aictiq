@@ -192,7 +192,7 @@ public static class AgentEndpoints
             // Serialize default changes with disabling: an inactive agent must never win
             // a race with a concurrent request that promotes it to organization default.
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            var organization = await db.Organizations.FromSqlInterpolated(
+            var organization = await db.Organizations.FromSql(
                 $"SELECT *, xmin FROM tenancy.organizations WHERE id = {tenant.OrganizationId!.Value} FOR UPDATE")
                 .SingleAsync(cancellationToken);
             var membership = await FindMembershipAsync(db, agentId, cancellationToken);
@@ -264,7 +264,7 @@ public static class AgentEndpoints
             // Serialize default changes with disabling: an inactive agent must never win
             // a race with a concurrent request that promotes it to organization default.
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            var organization = await db.Organizations.FromSqlInterpolated(
+            var organization = await db.Organizations.FromSql(
                 $"SELECT *, xmin FROM tenancy.organizations WHERE id = {tenant.OrganizationId!.Value} FOR UPDATE")
                 .SingleAsync(cancellationToken);
             var membership = await FindMembershipAsync(db, agentId, cancellationToken);

@@ -36,7 +36,7 @@ public sealed class PlanningTeamMigrationTests(PostgresFixture postgres, GarageF
         await using var db = new WorkItemsDbContext(options);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261031115621_JiraImport", CancellationToken);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             UPDATE work.items SET team_id = NULL
             WHERE id IN ({epic.Id}, {feature.Id}, {otherFeature.Id}, {unteamedStory.Id});
             UPDATE work.items SET team_id = {otherTeam.Id}
@@ -61,7 +61,7 @@ public sealed class PlanningTeamMigrationTests(PostgresFixture postgres, GarageF
         Assert.Equal(feature.Id, backlog.Backlog.Single(x => x.Key == story.Key).ParentId);
 
         // Once applied, an intentional clear must survive future application startups.
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE work.items SET team_id = NULL WHERE id = {epic.Id}", CancellationToken);
+        await db.Database.ExecuteSqlAsync($"UPDATE work.items SET team_id = NULL WHERE id = {epic.Id}", CancellationToken);
         await migrator.MigrateAsync(cancellationToken: CancellationToken);
         Assert.Null((await ReadAsync(epic)).TeamId);
     }

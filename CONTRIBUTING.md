@@ -14,8 +14,8 @@ For questions and ideas, join the [Aictiq Discord community](https://discord.gg/
 
 ## Local development
 
-Prerequisites are .NET 10, Node 22+, pnpm, Docker, and Docker Compose. Start the development
-stack with Aspire:
+Prerequisites are .NET 11, the Aspire CLI (https://get.aspire.dev), Node 22+, pnpm, Docker,
+and Docker Compose. Start the development stack with Aspire:
 
 ```sh
 dotnet run --project backend/src/AppHost

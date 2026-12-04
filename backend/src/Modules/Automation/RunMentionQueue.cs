@@ -58,7 +58,7 @@ public sealed class RunMentionQueue(
         var organizationId = tenant.OrganizationId!.Value;
         foreach (var agentId in asked)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO automation.run_mentions
                     (id, organization_id, project_id, item_id, item_key, comment_id, agent_user_id, requested_by, created_at, status)
                 VALUES ({Guid.CreateVersion7()}, {organizationId}, {projectId}, {itemId}, {itemKey}, {commentId},
@@ -109,7 +109,7 @@ public sealed class RunMentionQueue(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var organizationId = tenant.OrganizationId!.Value;
         // Locked, so two sweepers - or a sweeper and a new comment - never both act on one mention.
-        var mention = await db.RunMentions.FromSqlInterpolated($"""
+        var mention = await db.RunMentions.FromSql($"""
                 SELECT *, xmin FROM automation.run_mentions
                 WHERE item_id = {itemId} AND organization_id = {organizationId} AND status = 0
                 ORDER BY created_at, id

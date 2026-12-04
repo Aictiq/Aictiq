@@ -93,7 +93,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
         {
             b.ToTable("csv_import_jobs");
             b.Property(x => x.ProjectKey).HasMaxLength(12); b.Property(x => x.RequestedBy).HasMaxLength(64);
-            b.Property(x => x.Status).HasConversion<short>(); b.Property(x => x.Errors).HasColumnType("text[]");
+            b.Property(x => x.Status).HasConversion<short>(); b.PrimitiveCollection(x => x.Errors).HasColumnType("text[]");
             b.HasIndex(x => new { x.Status, x.CreatedAt }).HasDatabaseName("ix_csv_import_jobs_status_created_at");
             b.HasIndex(x => x.ProjectId);
         });
@@ -118,7 +118,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
         {
             b.ToTable("item_templates");
             b.Property(x => x.Type).HasConversion<short>(); b.Property(x => x.Name).HasMaxLength(100);
-            b.Property(x => x.DefaultLabelIds).HasColumnType("uuid[]"); b.Property(x => x.DefaultPriority).HasConversion<short>();
+            b.PrimitiveCollection(x => x.DefaultLabelIds).HasColumnType("uuid[]"); b.Property(x => x.DefaultPriority).HasConversion<short>();
             b.Property(x => x.Version).IsRowVersion();
             b.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Name }).IsUnique().HasDatabaseName("ux_item_templates_name");
             b.HasIndex(x => new { x.ProjectId, x.Type, x.IsDefault }).IsUnique().HasFilter("is_default").HasDatabaseName("ux_item_templates_default_type");
@@ -131,7 +131,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.Property(x => x.Name).HasMaxLength(100);
             b.Property(x => x.Filter).HasMaxLength(2048);
             b.Property(x => x.Sort).HasMaxLength(64);
-            b.Property(x => x.Columns).HasColumnType("text[]");
+            b.PrimitiveCollection(x => x.Columns).HasColumnType("text[]");
             b.Property(x => x.Version).IsRowVersion();
             b.HasIndex(x => new { x.ProjectId, x.IsShared, x.Name });
             b.HasIndex(x => new { x.ProjectId, x.OwnerId, x.Name }).IsUnique().HasDatabaseName("ux_saved_views_owner_name");
@@ -174,7 +174,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
         });
         modelBuilder.Entity<Comment>(b =>
         {
-            b.ToTable("comments"); b.Property(x => x.AuthorId).HasMaxLength(64); b.Property(x => x.MentionedUserIds).HasColumnName("mentioned_user_ids");
+            b.ToTable("comments"); b.Property(x => x.AuthorId).HasMaxLength(64); b.PrimitiveCollection(x => x.MentionedUserIds).HasColumnName("mentioned_user_ids");
             b.Property(x => x.Search).HasColumnType("tsvector").HasComputedColumnSql("""
                 to_tsvector('english', coalesce(body_markdown, '')) ||
                 to_tsvector('simple', coalesce(body_markdown, ''))
