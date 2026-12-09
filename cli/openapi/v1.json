@@ -330,6 +330,12 @@
               "string"
             ]
           },
+          "column": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "force": {
             "default": false,
             "type": "boolean"
@@ -343,7 +349,10 @@
           },
           "toStateId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "version": {
             "format": "uint32",

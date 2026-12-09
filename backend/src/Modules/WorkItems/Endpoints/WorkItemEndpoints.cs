@@ -38,7 +38,11 @@ public sealed record ClaimRequest(uint Version);
 public sealed record LogTimeRequest(decimal Hours, uint Version);
 public sealed record ReparentRequest(string? ParentKey, uint Version);
 public sealed record MoveItemRequest(string? AfterKey, string? BeforeKey, Guid? SprintId, Guid? TeamId, string? ParentKey, uint Version, bool RemoveSprint = false);
-public sealed record BoardMoveRequest(Guid ToStateId, string? AfterKey, uint Version, bool Force = false, Guid? ToColumnId = null);
+/// <summary>
+/// Moves a card on its team board. Name the destination either by state (toStateId, with an
+/// optional toColumnId when several columns show that state) or by column name, as agents do.
+/// </summary>
+public sealed record BoardMoveRequest(Guid? ToStateId, string? AfterKey, uint Version, bool Force = false, Guid? ToColumnId = null, string? Column = null);
 public sealed record BacklogNode(WorkItemView Item, IReadOnlyList<BacklogNode> Children);
 /// <summary>
 /// Each section is paged independently; the list holds what was loaded and the matching
@@ -669,12 +673,15 @@ public static class WorkItemEndpoints
     }
     private static async Task<IResult> BoardMove(string itemKey, BoardMoveRequest request, BoardMoveService moves, WorkItemsDbContext db, ICurrentUser user, CancellationToken ct)
     {
+        if (request.Column is not null && (string.IsNullOrWhiteSpace(request.Column) || request.ToStateId is not null || request.ToColumnId is not null))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["column"] = ["Name a column on the item's team board, or pass toStateId instead; not both."] });
         var result = await moves.MoveAsync(itemKey, new BoardMoveCommand(request.Version, request.ToStateId,
-            request.ToColumnId, AfterKey: request.AfterKey, Force: request.Force), ct);
+            request.ToColumnId, request.Column, request.AfterKey, request.Force), ct);
         if (result.Failure is { } failure)
             return failure.Error switch
             {
                 BoardMoveError.NotFound or BoardMoveError.NoTeam => Results.NotFound(),
+                BoardMoveError.NoBoard => Results.Problem(failure.Message, statusCode: 404),
                 BoardMoveError.VersionConflict => Conflict(),
                 BoardMoveError.Validation => Results.ValidationProblem(new Dictionary<string, string[]> { [failure.Field!] = [failure.Message] }),
                 _ => Results.Problem(failure.Message, statusCode: 409,

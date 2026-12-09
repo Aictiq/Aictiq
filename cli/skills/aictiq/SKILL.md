@@ -47,6 +47,10 @@ explain invalid types or parents without substituting a type or standalone item.
 all item types use their parent's team or the project's default. Creation returns `key`,
 `version`, `type` and `parentKey`; confirm the type and link each real key. Project chat may create only in its current project and records the
 requesting person as reporter.
+To move an item across the board, move it by column, not by state: several columns can show
+the same workflow state (say "Developer review" and "In testing" both show "In Review"), and
+`transition_item` cannot choose between them or move an item that is already in that state.
+Call `get_board(key)` for the column names, then `move_item(key, version, column)`.
 To fix the hierarchy of existing items, use `update_item(key, version, parentKey?)` to move an
 item under an Epic/Feature/Story, or `clearParent: true` to detach a Story or Bug; the same
 parent rules apply and nothing changes when they refuse.
@@ -61,13 +65,22 @@ aictiq auth status                              # signed in? which instance and 
 aictiq item view ACME-123 --comments --links    # read an item
 aictiq item list -p ACME --filter "state:active assignee:@me"
 aictiq item comment ACME-123 -m "text"          # or --body-file notes.md
-aictiq item move ACME-123 --state "In Review"
+aictiq board view ACME-123                      # the item's board columns and the states each shows
+aictiq item move ACME-123 --column "In testing" # move to a board column (preferred)
+aictiq item move ACME-123 --state "In Review"   # transition by state only when no board is involved
 aictiq item link ACME-123 --pr https://github.com/org/repo/pull/7
 aictiq attachment get <attachmentId> -o file.png
 aictiq attachment upload --item ACME-123 shot.png
 aictiq sprint list -t <teamKey> -p ACME
 aictiq wiki get ACME specs/login
 ```
+
+Move items across the board with `--column`, not `--state`. When several columns share one
+state, `--state` cannot pick a column, and on an item already in that state it changes
+nothing. `--column` follows the board's transition and WIP rules: it keeps the state when the
+column shows it, otherwise it takes the first state in that column the workflow allows. An
+unknown or duplicated column name fails with exit code 2; run `aictiq board view` for the
+exact names.
 
 `aictiq --help` and `aictiq <command> --help` list everything else. Exit code 4 means the item
 does not exist or is outside your access; exit code 5 means the CLI is not signed in or the

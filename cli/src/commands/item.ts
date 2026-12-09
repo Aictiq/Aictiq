@@ -1,5 +1,11 @@
 import { Command, Option } from 'commander'
-import type { AttachmentView, CommentView, ItemLinkView, PagedResult, WorkItemView } from '../api/views.js'
+import type {
+  AttachmentView,
+  CommentView,
+  ItemLinkView,
+  PagedResult,
+  WorkItemView,
+} from '../api/views.js'
 import type { WorkItemPriority, WorkItemType } from '../api/views.js'
 import { createContext } from '../context.js'
 import type { Context, GlobalOptions } from '../context.js'
@@ -298,8 +304,15 @@ export function itemCommand(globals: () => GlobalOptions): Command {
 
   item
     .command('move')
-    .description('Move an item: to another workflow state, sprint, parent or backlog rank')
+    .description(
+      'Move an item: to another board column or workflow state, sprint, parent or backlog rank',
+    )
     .argument('<key>', 'Item key, e.g. ACME-123')
+    .option(
+      '--column <name>',
+      'Board column to move to, e.g. "In testing" (see `aictiq board view <key>`). Use this when several columns share a state',
+    )
+    .option('--force', 'With --column: exceed a WIP limit (team leads and project admins only)')
     .option('--state <name>', 'Workflow state to transition to, e.g. "In Review"')
     .option('--sprint <sprintId>', 'Sprint id, or "none" to return it to the backlog')
     .option('--parent <key>', 'New parent item key')
@@ -310,6 +323,8 @@ export function itemCommand(globals: () => GlobalOptions): Command {
       async (
         key: string,
         options: {
+          column?: string
+          force?: boolean
           state?: string
           sprint?: string
           parent?: string
@@ -329,14 +344,29 @@ export function itemCommand(globals: () => GlobalOptions): Command {
           options.after !== undefined ||
           options.before !== undefined
 
-        if (!options.state && !ranking) {
+        if (options.column !== undefined && options.state !== undefined) {
           throw new CliError(
-            'Pass --state, or one of --sprint/--parent/--after/--before.',
+            'Pass either --column or --state, not both. A column already decides the state.',
+            ExitCode.Validation,
+          )
+        }
+        if (options.column !== undefined && !options.column.trim()) {
+          throw new CliError('--column needs a column name.', ExitCode.Validation)
+        }
+        if (options.force && options.column === undefined) {
+          throw new CliError('--force only applies to --column moves.', ExitCode.Validation)
+        }
+        if (!options.column && !options.state && !ranking) {
+          throw new CliError(
+            'Pass --column or --state, or one of --sprint/--parent/--after/--before.',
             ExitCode.Validation,
           )
         }
 
         let result: WorkItemView = current
+        if (options.column) {
+          result = await moveToColumn(ctx, itemKey, options.column, version, options.force ?? false)
+        }
         if (options.state) {
           const workflow = await getWorkflow(ctx, projectKeyOf(itemKey))
           const state = findState(workflow, options.state)
@@ -357,8 +387,8 @@ export function itemCommand(globals: () => GlobalOptions): Command {
           >('post', '/api/v1/orgs/{orgSlug}/items/{itemKey}/move', {
             path: { orgSlug, itemKey },
             body: {
-              // The transition above already spent the version it read.
-              version: options.state ? result.version : version,
+              // The column move or transition above already spent the version it read.
+              version: options.column || options.state ? result.version : version,
               ...(options.sprint === undefined
                 ? {}
                 : options.sprint === 'none'
@@ -376,7 +406,11 @@ export function itemCommand(globals: () => GlobalOptions): Command {
         }
 
         if (ctx.json) return printJson(result)
-        print(`${result.key} moved (version ${result.version}).`)
+        print(
+          options.column
+            ? `${result.key} moved to column "${options.column.trim()}" (version ${result.version}).`
+            : `${result.key} moved (version ${result.version}).`,
+        )
       },
     )
 
@@ -450,37 +484,39 @@ export function itemCommand(globals: () => GlobalOptions): Command {
       '--attachment <id...>',
       'Pending upload ids from `aictiq attachment upload` to attach to this comment',
     )
-    .action(async (key: string, options: { body?: string; bodyFile?: string; attachment?: string[] }) => {
-      const ctx = createContext(globals())
-      const body = await readBody(options.body, options.bodyFile)
-      if (!body || body.trim().length === 0) {
-        throw new CliError('Pass -m "text" or --body-file <path>.', ExitCode.Validation)
-      }
-      const orgSlug = await ctx.org()
-      const comment = await ctx.client.request<
-        CommentView,
-        '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments',
-        'post'
-      >('post', '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments', {
-        path: { orgSlug, itemKey: normalizeItemKey(key) },
-        body: { bodyMarkdown: body },
-      })
-      // A comment has no id until it is posted, so its files are committed right after -
-      // the same order the web app uses.
-      for (const attachmentId of new Set(options.attachment ?? [])) {
-        await ctx.client.request<
-          AttachmentView,
-          '/api/v1/orgs/{orgSlug}/attachments/{attachmentId}/commit',
+    .action(
+      async (key: string, options: { body?: string; bodyFile?: string; attachment?: string[] }) => {
+        const ctx = createContext(globals())
+        const body = await readBody(options.body, options.bodyFile)
+        if (!body || body.trim().length === 0) {
+          throw new CliError('Pass -m "text" or --body-file <path>.', ExitCode.Validation)
+        }
+        const orgSlug = await ctx.org()
+        const comment = await ctx.client.request<
+          CommentView,
+          '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments',
           'post'
-        >('post', '/api/v1/orgs/{orgSlug}/attachments/{attachmentId}/commit', {
-          path: { orgSlug, attachmentId },
-          body: { commentId: comment.id },
+        >('post', '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments', {
+          path: { orgSlug, itemKey: normalizeItemKey(key) },
+          body: { bodyMarkdown: body },
         })
-      }
+        // A comment has no id until it is posted, so its files are committed right after -
+        // the same order the web app uses.
+        for (const attachmentId of new Set(options.attachment ?? [])) {
+          await ctx.client.request<
+            AttachmentView,
+            '/api/v1/orgs/{orgSlug}/attachments/{attachmentId}/commit',
+            'post'
+          >('post', '/api/v1/orgs/{orgSlug}/attachments/{attachmentId}/commit', {
+            path: { orgSlug, attachmentId },
+            body: { commentId: comment.id },
+          })
+        }
 
-      if (ctx.json) return printJson(comment)
-      print(`Comment added to ${normalizeItemKey(key)}.`)
-    })
+        if (ctx.json) return printJson(comment)
+        print(`Comment added to ${normalizeItemKey(key)}.`)
+      },
+    )
 
   item
     .command('subtask')
@@ -564,6 +600,40 @@ export function itemCommand(globals: () => GlobalOptions): Command {
     })
 
   return item
+}
+
+/**
+ * Moves by column name through the board's move path, so the same transition and WIP rules
+ * apply as when dragging the card. When the item's state is already shown in the target
+ * column only the column changes; otherwise the first reachable state the column shows is
+ * taken. This is how to pick between columns that share one workflow state.
+ */
+async function moveToColumn(
+  ctx: Context,
+  itemKey: string,
+  column: string,
+  version: number,
+  force: boolean,
+): Promise<WorkItemView> {
+  try {
+    return await ctx.client.request<
+      WorkItemView,
+      '/api/v1/orgs/{orgSlug}/items/{itemKey}/board-move',
+      'post'
+    >('post', '/api/v1/orgs/{orgSlug}/items/{itemKey}/board-move', {
+      path: { orgSlug: await ctx.org(), itemKey },
+      body: { column: column.trim(), toStateId: null, afterKey: null, version, force },
+    })
+  } catch (error) {
+    if (error instanceof CliError && error.problem?.errors?.column) {
+      throw new CliError(
+        `${error.message}\nList the columns with: aictiq board view ${itemKey}`,
+        error.exitCode,
+        error.problem,
+      )
+    }
+    throw error
+  }
 }
 
 async function listComments(ctx: Context, orgSlug: string, itemKey: string) {
