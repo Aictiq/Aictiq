@@ -16,6 +16,7 @@ using Aictiq.SharedKernel.Http;
 using Aictiq.Modules.WorkItems.Access;
 using Aictiq.Modules.WorkItems.Mcp;
 using Aictiq.Modules.WorkItems.Jira;
+using Aictiq.Modules.WorkItems.Archives;
 
 namespace Aictiq.Modules.WorkItems;
 
@@ -48,6 +49,9 @@ public static class WorkItemsModule
         services.AddScoped<JiraClient>();
         services.AddSingleton<JiraTokenProtector>();
         services.AddScoped<JiraImporter>();
+        services.AddOptions<ArchiveOptions>().BindConfiguration(ArchiveOptions.SectionName);
+        services.AddScoped<ArchiveExporter>();
+        services.AddScoped<ArchiveImporter>();
         services.RemoveAll<ITeamUsage>();
         services.AddScoped<ITeamUsage, WorkItemsTeamUsage>();
         // The same replace-the-null precedent: SharedKernel's NullWorkItemClaims answers
@@ -78,10 +82,12 @@ public static class WorkItemsModule
         services.AddHostedService<CsvImportWorker>();
         services.AddSingleton<JiraImportWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<JiraImportWorker>());
+        services.AddSingleton<ArchiveWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<ArchiveWorker>());
         return services;
     }
     public static IEndpointRouteBuilder MapWorkItemsEndpoints(this IEndpointRouteBuilder api)
-    { api.MapWorkflowEndpoints(); api.MapItemWatchEndpoints(); api.MapSprintEndpoints(); api.MapBoardEndpoints(); api.MapWorkItemEndpoints(); api.MapCsvImportExportEndpoints(); api.MapJiraImportEndpoints(); api.MapPortfolioEndpoints(); api.MapLabelEndpoints(); api.MapItemTemplateEndpoints(); api.MapSavedViewEndpoints(); api.MapCommentEndpoints(); api.MapAttachmentEndpoints(); api.MapItemRelationsEndpoints(); api.MapGitHubBranchEndpoints(); api.MapSearchEndpoints(); api.MapAgentActivityEndpoints(); return api; }
+    { api.MapWorkflowEndpoints(); api.MapItemWatchEndpoints(); api.MapSprintEndpoints(); api.MapBoardEndpoints(); api.MapWorkItemEndpoints(); api.MapCsvImportExportEndpoints(); api.MapJiraImportEndpoints(); api.MapArchiveEndpoints(); api.MapPortfolioEndpoints(); api.MapLabelEndpoints(); api.MapItemTemplateEndpoints(); api.MapSavedViewEndpoints(); api.MapCommentEndpoints(); api.MapAttachmentEndpoints(); api.MapItemRelationsEndpoints(); api.MapGitHubBranchEndpoints(); api.MapSearchEndpoints(); api.MapAgentActivityEndpoints(); return api; }
 }
 
 internal sealed class WorkItemsTeamUsage(WorkItemsDbContext db) : ITeamUsage

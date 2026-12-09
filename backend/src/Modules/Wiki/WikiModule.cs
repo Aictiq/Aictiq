@@ -23,6 +23,7 @@ public static class WikiModule
         services.AddScoped<WikiPageContentService>();
         services.AddScoped<IWikiPageContent>(provider => provider.GetRequiredService<WikiPageContentService>());
         services.AddScoped<IWikiPageCreator>(provider => provider.GetRequiredService<WikiPageContentService>());
+        services.AddScoped<IWikiArchive, WikiArchive>();
         return services;
     }
 

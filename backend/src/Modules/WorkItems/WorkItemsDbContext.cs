@@ -37,6 +37,8 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<CsvImportJob> CsvImportJobs => Set<CsvImportJob>();
     public DbSet<JiraImportJob> JiraImportJobs => Set<JiraImportJob>();
+    public DbSet<ArchiveExportJob> ArchiveExportJobs => Set<ArchiveExportJob>();
+    public DbSet<ArchiveImportJob> ArchiveImportJobs => Set<ArchiveImportJob>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -112,6 +114,31 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
                 failures => JsonSerializer.Serialize(failures, BoardJson), json => JsonSerializer.Deserialize<List<JiraImportFailure>>(json, BoardJson)!);
             b.HasIndex(x => new { x.Status, x.CreatedAt }).HasDatabaseName("ix_jira_import_jobs_status_created_at");
             b.HasIndex(x => new { x.ProjectId, x.CreatedAt });
+        });
+        modelBuilder.Entity<ArchiveExportJob>(b =>
+        {
+            b.ToTable("archive_export_jobs");
+            b.Property(x => x.Scope).HasConversion<short>(); b.Property(x => x.Status).HasConversion<short>();
+            b.Property(x => x.ProjectKey).HasMaxLength(12); b.Property(x => x.OrganizationSlug).HasMaxLength(64); b.Property(x => x.RequestedBy).HasMaxLength(64);
+            b.Property(x => x.ObjectKey).HasMaxLength(1024); b.Property(x => x.FileName).HasMaxLength(255); b.Property(x => x.Error).HasMaxLength(2000);
+            b.HasIndex(x => new { x.Status, x.CreatedAt }).HasDatabaseName("ix_archive_export_jobs_status_created_at");
+            b.HasIndex(x => new { x.OrganizationId, x.RequestedBy, x.CreatedAt });
+            b.HasIndex(x => x.ExpiresAt).HasFilter("object_key IS NOT NULL");
+        });
+        modelBuilder.Entity<ArchiveImportJob>(b =>
+        {
+            b.ToTable("archive_import_jobs");
+            b.Property(x => x.Scope).HasConversion<short>(); b.Property(x => x.Status).HasConversion<short>();
+            b.Property(x => x.OrganizationSlug).HasMaxLength(64); b.Property(x => x.RequestedBy).HasMaxLength(64);
+            b.Property(x => x.FileName).HasMaxLength(255); b.Property(x => x.ObjectKey).HasMaxLength(1024);
+            b.Property(x => x.SourceOrganization).HasMaxLength(200); b.Property(x => x.Error).HasMaxLength(2000);
+            // Replaced, never mutated in place: a converted collection is compared by reference.
+            b.Property(x => x.Projects).HasColumnType("jsonb").HasConversion(
+                projects => JsonSerializer.Serialize(projects, BoardJson), json => JsonSerializer.Deserialize<List<ArchiveImportProject>>(json, BoardJson)!);
+            b.Property(x => x.Failures).HasColumnType("jsonb").HasConversion(
+                failures => JsonSerializer.Serialize(failures, BoardJson), json => JsonSerializer.Deserialize<List<ArchiveImportFailure>>(json, BoardJson)!);
+            b.HasIndex(x => new { x.Status, x.CreatedAt }).HasDatabaseName("ix_archive_import_jobs_status_created_at");
+            b.HasIndex(x => new { x.OrganizationId, x.CreatedAt });
         });
         modelBuilder.Entity<ProjectSequence>(b => { b.ToTable("project_sequences"); b.Ignore(x => x.Id); b.HasKey(x => x.ProjectId); b.Property(x => x.TemplatesSeeded).HasDefaultValue(false); });
         modelBuilder.Entity<ItemTemplate>(b =>

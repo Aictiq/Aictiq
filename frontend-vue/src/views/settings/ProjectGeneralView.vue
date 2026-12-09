@@ -13,6 +13,7 @@ import {
   type ProjectVisibility,
 } from '@/api/projects'
 import DeleteConfirmDialog from '@/components/common/DeleteConfirmDialog.vue'
+import ArchiveExportsPanel from '@/components/settings/ArchiveExportsPanel.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -50,6 +51,8 @@ const icon = ref('')
 const color = ref('')
 
 const isAdmin = computed(() => hasProjectRole(record.value.role, 'admin'))
+/** Any member may export the project's data; a guest may not. */
+const mayExport = computed(() => hasProjectRole(record.value.role, 'member'))
 const isArchived = computed(() => record.value.isArchived)
 /** Reading is open to anyone who can see the project; changing anything is an admin's. */
 const readOnly = computed(() => !isAdmin.value || isArchived.value)
@@ -267,6 +270,18 @@ async function toggleArchive() {
           can change these.
         </p>
       </form>
+    </SettingsSection>
+
+    <SettingsSection
+      v-if="mayExport"
+      title="Export project data"
+      description="Download everything in this project as a ZIP archive: items, comments, attachments, wiki pages and settings. The archive is built in the background and the download link works for 7 days. It can be imported into any Aictiq organization as a new project."
+    >
+      <ArchiveExportsPanel
+        :slug="project.slug.value"
+        :project-key="record.key"
+        label="Export project data"
+      />
     </SettingsSection>
 
     <SettingsSection v-if="isAdmin">

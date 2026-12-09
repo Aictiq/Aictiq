@@ -1,0 +1,401 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using Aictiq.IntegrationTests.Storage;
+using Aictiq.Modules.Tenancy.Domain;
+using Aictiq.Modules.Tenancy.Endpoints;
+using Aictiq.Modules.Wiki.Endpoints;
+using Aictiq.Modules.WorkItems.Archives;
+using Aictiq.Modules.WorkItems.Domain;
+using Aictiq.Modules.WorkItems.Endpoints;
+using Aictiq.Modules.WorkItems.Workers;
+using Aictiq.SharedKernel.Authorization;
+using Aictiq.SharedKernel.Storage;
+
+namespace Aictiq.IntegrationTests.WorkItems;
+
+/// <summary>
+/// Project and organization archives end to end: an export run by the worker, the ZIP it
+/// leaves, an import of that ZIP under a new key, and the second export that must say the same
+/// thing. Then who may do which, expiry, and an import that fails half way and keeps nothing.
+/// </summary>
+[Trait("Category", "WorkItems")]
+public sealed class ArchiveTests(PostgresFixture postgres, GarageFixture garage) : IAsyncLifetime
+{
+    private const string Slug = "archive-co";
+    private static readonly byte[] Notes = Encoding.UTF8.GetBytes("release notes, byte for byte\n");
+
+    private ApiTestContext _context = null!;
+    private HttpClient _owner = null!;
+    private ProjectView _project = null!;
+    private Guid _organizationId;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private static string Org => $"/api/v1/orgs/{Slug}";
+
+    public async ValueTask InitializeAsync()
+    {
+        _context = await ApiTestContext.CreateAsync(postgres, garage, "archives");
+        var owner = await _context.RegisterAsync($"archive-owner-{Guid.NewGuid():N}@test.local", "Olga", "Owner");
+        _owner = _context.ClientFor(owner);
+        (await _owner.PostAsJsonAsync("/api/v1/orgs", new CreateOrganizationRequest("Archive Co", Slug, null, null), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+        _project = await CreateProjectAsync("Archived work", "ARC", ProjectVisibility.Organization);
+        _organizationId = await ScalarAsync<Guid>("SELECT id FROM tenancy.organizations WHERE slug = @p0", Slug);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _owner.Dispose();
+        await _context.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task a_project_round_trips_through_an_archive_with_everything_it_had()
+    {
+        var seeded = await SeedAsync(_project.Key);
+
+        // Export.
+        var export = await StartExportAsync(_owner, $"{Org}/projects/ARC/archive-exports");
+        Assert.True(await Worker().RunExportOnceAsync(Ct));
+        var done = (await _owner.GetFromJsonAsync<ArchiveExportView>($"{Org}/projects/ARC/archive-exports/{export.Id}", ApiTestContext.Json, Ct))!;
+        Assert.Equal(ArchiveExportStatus.Completed, done.Status);
+        Assert.Equal((4, 1, 0), (done.Items, done.Attachments, done.MissingAttachments));
+        Assert.NotNull(done.DownloadUrl);
+        Assert.True(done.ExpiresAt > DateTimeOffset.UtcNow.AddDays(6));
+        var archive = await DownloadAsync(_owner, done.DownloadUrl!);
+
+        using (var zip = new ZipArchive(new MemoryStream(archive)))
+        {
+            var manifest = Json(zip, "manifest.json");
+            Assert.Equal("aictiq-archive", manifest.GetProperty("format").GetString());
+            Assert.Equal(ArchiveFormat.SchemaVersion, manifest.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal("ARC", manifest.GetProperty("project").GetProperty("key").GetString());
+            Assert.Equal(4, manifest.GetProperty("counts").GetProperty("items").GetInt32());
+            foreach (var file in new[] { "items.json", "sprints.json", "labels.json", "workflow.json", "templates.json", "teams.json", "members.json", "wiki/pages.json", "wiki/guide.md", "wiki/guide/setup.md" })
+                Assert.NotNull(zip.GetEntry(file));
+            var story = Json(zip, "items.json").EnumerateArray().Single(i => i.GetProperty("key").GetString() == seeded.StoryKey);
+            Assert.Equal(2, story.GetProperty("comments").GetArrayLength());
+            Assert.Equal(seeded.EpicKey, story.GetProperty("parent").GetString());
+            Assert.Equal("backend", story.GetProperty("labels")[0].GetString());
+            Assert.Equal(seeded.BugKey, story.GetProperty("relations")[0].GetProperty("target").GetString());
+            var path = story.GetProperty("attachments")[0].GetProperty("path").GetString()!;
+            Assert.Equal($"attachments/{seeded.StoryKey}/notes.txt", path);
+            Assert.Equal(Notes, Bytes(zip, path));
+            Assert.Contains("ARC", Encoding.UTF8.GetString(Bytes(zip, "wiki/guide/setup.md")));
+        }
+
+        // Import under a new key: the archived one is taken, by the project it came from.
+        var uploaded = await UploadAsync(archive);
+        Assert.Equal(ArchiveImportStatus.Uploaded, uploaded.Status);
+        var preview = Assert.Single(uploaded.Projects);
+        Assert.Equal(("ARC", true, "ARC2", 4), (preview.SourceKey, preview.KeyTaken, preview.SuggestedKey, preview.Items));
+        var taken = await _owner.PostAsJsonAsync($"{Org}/archive-imports/{uploaded.Id}/start", new { keys = new Dictionary<string, string> { ["ARC"] = "ARC" } }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, taken.StatusCode);
+        Assert.Contains("keys.ARC", await taken.Content.ReadAsStringAsync(Ct));
+        var started = await _owner.PostAsJsonAsync($"{Org}/archive-imports/{uploaded.Id}/start", new { keys = new Dictionary<string, string> { ["ARC"] = "rst" } }, Ct);
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        Assert.True(await Worker().RunImportOnceAsync(Ct));
+        var imported = (await _owner.GetFromJsonAsync<ArchiveImportView>($"{Org}/archive-imports/{uploaded.Id}", ApiTestContext.Json, Ct))!;
+        Assert.True(imported.Status == ArchiveImportStatus.Completed, imported.Error + JsonSerializer.Serialize(imported.Failures));
+        Assert.Empty(imported.Failures);
+        Assert.Equal(("RST", true), (imported.Projects[0].TargetKey, imported.Projects[0].Created));
+        Assert.Null(await ScalarAsync<string?>("SELECT object_key FROM work.archive_import_jobs WHERE id = @p0", uploaded.Id));
+
+        // The restored project reads as the original did, under its own key.
+        var restoredId = await ScalarAsync<Guid>("SELECT id FROM tenancy.projects WHERE key = 'RST'");
+        Assert.Equal((short)ProjectVisibility.Organization, await ScalarAsync<short>("SELECT visibility FROM tenancy.projects WHERE id = @p0", restoredId));
+        var storyNumber = int.Parse(seeded.StoryKey.Split('-')[1]);
+        var restoredStory = await ScalarAsync<Guid>("SELECT id FROM work.items WHERE project_id = @p0 AND number = @p1", restoredId, storyNumber);
+        var description = await ScalarAsync<string>("SELECT description_markdown FROM work.items WHERE id = @p0", restoredStory);
+        var attachmentId = await ScalarAsync<Guid>("SELECT id FROM work.attachments WHERE item_id = @p0 AND status = 1", restoredStory);
+        Assert.Contains($"/api/v1/orgs/{Slug}/attachments/{attachmentId}/download", description);
+        Assert.DoesNotContain(seeded.AttachmentId.ToString(), description);
+        var download = await _owner.GetAsync($"{Org}/attachments/{attachmentId}/download", Ct);
+        Assert.Equal(Notes, await download.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(await ScalarAsync<Guid>("SELECT id FROM work.items WHERE project_id = @p0 AND number = @p1", restoredId, int.Parse(seeded.EpicKey.Split('-')[1])),
+            await ScalarAsync<Guid>("SELECT parent_id FROM work.items WHERE id = @p0", restoredStory));
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM work.sprints s JOIN tenancy.teams t ON t.id = s.team_id WHERE t.project_id = @p0", restoredId));
+        Assert.Contains("RST-", await ScalarAsync<string>("""
+            SELECT r.content_markdown FROM wiki.pages p JOIN wiki.page_revisions r ON r.id = p.current_revision_id
+            WHERE p.project_id = @p0 AND p.slug = 'setup'
+            """, restoredId));
+        Assert.Equal(await ScalarAsync<long>("SELECT max(number)::bigint FROM work.items WHERE project_id = @p0", restoredId) + 1,
+            (long)await ScalarAsync<int>("SELECT next_number FROM work.project_sequences WHERE project_id = @p0", restoredId));
+
+        // Exported again, it says the same thing: only ids, keys and times differ.
+        var again = await StartExportAsync(_owner, $"{Org}/projects/RST/archive-exports");
+        Assert.True(await Worker().RunExportOnceAsync(Ct));
+        var second = (await _owner.GetFromJsonAsync<ArchiveExportView>($"{Org}/projects/RST/archive-exports/{again.Id}", ApiTestContext.Json, Ct))!;
+        using (var first = new ZipArchive(new MemoryStream(archive)))
+        using (var copy = new ZipArchive(new MemoryStream(await DownloadAsync(_owner, second.DownloadUrl!))))
+        {
+            foreach (var file in new[] { "items.json", "sprints.json", "labels.json", "workflow.json", "templates.json", "wiki/pages.json" })
+                Assert.Equal(Normalize(Encoding.UTF8.GetString(Bytes(first, file)), "ARC"), Normalize(Encoding.UTF8.GetString(Bytes(copy, file)), "RST"));
+            Assert.Equal(Normalize(Encoding.UTF8.GetString(Bytes(first, "wiki/guide/setup.md")), "ARC"), Normalize(Encoding.UTF8.GetString(Bytes(copy, "wiki/guide/setup.md")), "RST"));
+            Assert.Equal(Bytes(first, $"attachments/{seeded.StoryKey}/notes.txt"), Bytes(copy, $"attachments/RST-{storyNumber}/notes.txt"));
+        }
+
+        // Each export and the import are in the audit log.
+        Assert.Equal(2L, await ScalarAsync<long>("SELECT count(*) FROM audit.audit_log WHERE entity_type = 'ArchiveExport' AND field = '(created)' AND organization_id = @p0", _organizationId));
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM audit.audit_log WHERE entity_type = 'ArchiveImport' AND field = '(created)' AND organization_id = @p0", _organizationId));
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM audit.audit_log WHERE entity_type = 'ArchiveImport' AND new_value = 'Completed'"));
+    }
+
+    [Fact]
+    public async Task only_members_export_a_project_and_only_admins_export_or_import_the_organization()
+    {
+        var member = await JoinAsync(OrgRole.Member);
+        var guest = await JoinAsync(OrgRole.Guest);
+        var secret = await CreateProjectAsync("Secret", "SEC", ProjectVisibility.Private);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.PostAsync($"{Org}/projects/ARC/archive-exports", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await member.PostAsync($"{Org}/projects/{secret.Key}/archive-exports", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await member.PostAsync($"{Org}/archive-exports", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await member.GetAsync($"{Org}/archive-imports", Ct)).StatusCode);
+        using (var form = Form([1, 2, 3]))
+            Assert.Equal(HttpStatusCode.Forbidden, (await member.PostAsync($"{Org}/archive-imports", form, Ct)).StatusCode);
+
+        // A member exports a project they are on; the archive is theirs alone.
+        var mine = await StartExportAsync(member, $"{Org}/projects/ARC/archive-exports");
+        Assert.Equal(HttpStatusCode.Conflict, (await member.PostAsync($"{Org}/projects/ARC/archive-exports", null, Ct)).StatusCode);
+        Assert.True(await Worker().RunExportOnceAsync(Ct));
+        Assert.Equal(HttpStatusCode.OK, (await member.GetAsync($"{Org}/projects/ARC/archive-exports/{mine.Id}/download", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _owner.GetAsync($"{Org}/projects/ARC/archive-exports/{mine.Id}/download", Ct)).StatusCode);
+        Assert.Empty((await _owner.GetFromJsonAsync<List<ArchiveExportView>>($"{Org}/projects/ARC/archive-exports", ApiTestContext.Json, Ct))!);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync($"{Org}/projects/ARC/archive-exports/{mine.Id}/download", Ct)).StatusCode);
+
+        // The owner exports the whole organization, private projects included.
+        var org = await StartExportAsync(_owner, $"{Org}/archive-exports");
+        Assert.True(await Worker().RunExportOnceAsync(Ct));
+        var finished = (await _owner.GetFromJsonAsync<ArchiveExportView>($"{Org}/archive-exports/{org.Id}", ApiTestContext.Json, Ct))!;
+        using var zip = new ZipArchive(new MemoryStream(await DownloadAsync(_owner, finished.DownloadUrl!)));
+        Assert.Equal(["ARC", "SEC"], Json(zip, "manifest.json").GetProperty("projects").EnumerateArray().Select(p => p.GetProperty("key").GetString()).Order());
+        Assert.NotNull(zip.GetEntry("projects/SEC/items.json"));
+        Assert.NotNull(zip.GetEntry("members.json"));
+    }
+
+    [Fact]
+    public async Task an_export_expires_and_its_file_is_deleted()
+    {
+        var export = await StartExportAsync(_owner, $"{Org}/projects/ARC/archive-exports");
+        Assert.True(await Worker().RunExportOnceAsync(Ct));
+        var key = await ScalarAsync<string>("SELECT object_key FROM work.archive_export_jobs WHERE id = @p0", export.Id);
+        var storage = _context.Factory.Services.GetRequiredService<IBlobStorage>();
+        Assert.True(await storage.ExistsAsync(key, Ct));
+
+        await ExecuteAsync("UPDATE work.archive_export_jobs SET expires_at = now() - interval '1 minute' WHERE id = @p0", export.Id);
+        Assert.Equal(HttpStatusCode.Gone, (await _owner.GetAsync($"{Org}/projects/ARC/archive-exports/{export.Id}/download", Ct)).StatusCode);
+        Assert.True(await Worker().SweepAsync(Ct) >= 1);
+        Assert.False(await storage.ExistsAsync(key, Ct));
+        var view = (await _owner.GetFromJsonAsync<ArchiveExportView>($"{Org}/projects/ARC/archive-exports/{export.Id}", ApiTestContext.Json, Ct))!;
+        Assert.Equal((ArchiveExportStatus.Expired, (string?)null), (view.Status, view.DownloadUrl));
+    }
+
+    [Fact]
+    public async Task an_organization_archive_imports_as_all_its_projects_and_a_failed_import_keeps_nothing()
+    {
+        await SeedAsync(_project.Key);
+        await CreateProjectAsync("Second", "SND", ProjectVisibility.Organization);
+        var export = await StartExportAsync(_owner, $"{Org}/archive-exports");
+        Assert.True(await Worker().RunExportOnceAsync(Ct));
+        var archive = await DownloadAsync(_owner, $"{Org}/archive-exports/{export.Id}/download");
+
+        // The second key is taken after the import was started: the first project is created,
+        // the second cannot be, and the first is removed again.
+        var failing = await UploadAsync(archive);
+        Assert.Equal(ArchiveScope.Organization, failing.Scope);
+        (await _owner.PostAsJsonAsync($"{Org}/archive-imports/{failing.Id}/start", new { keys = new Dictionary<string, string> { ["ARC"] = "NEWA", ["SND"] = "NEWB" } }, Ct)).EnsureSuccessStatusCode();
+        await CreateProjectAsync("Squatter", "NEWB", ProjectVisibility.Organization);
+        Assert.True(await Worker().RunImportOnceAsync(Ct));
+        var failed = (await _owner.GetFromJsonAsync<ArchiveImportView>($"{Org}/archive-imports/{failing.Id}", ApiTestContext.Json, Ct))!;
+        Assert.Equal(ArchiveImportStatus.Failed, failed.Status);
+        Assert.Contains("NEWB", failed.Error);
+        Assert.All(failed.Projects, p => Assert.False(p.Created));
+        Assert.Equal(0L, await ScalarAsync<long>("SELECT count(*) FROM tenancy.projects WHERE key = 'NEWA'"));
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%ProjectDeleted%' AND payload::text LIKE '%NEWA%'"));
+
+        var again = await UploadAsync(archive);
+        (await _owner.PostAsJsonAsync($"{Org}/archive-imports/{again.Id}/start", new { keys = new Dictionary<string, string> { ["ARC"] = "NEWA", ["SND"] = "NEWC" } }, Ct)).EnsureSuccessStatusCode();
+        Assert.True(await Worker().RunImportOnceAsync(Ct));
+        var ok = (await _owner.GetFromJsonAsync<ArchiveImportView>($"{Org}/archive-imports/{again.Id}", ApiTestContext.Json, Ct))!;
+        Assert.True(ok.Status == ArchiveImportStatus.Completed, ok.Error);
+        Assert.Equal(["NEWA", "NEWC"], ok.Projects.Where(p => p.Created).Select(p => p.TargetKey!).Order());
+        Assert.Equal(4L, await ScalarAsync<long>("SELECT count(*) FROM work.items i JOIN tenancy.projects p ON p.id = i.project_id WHERE p.key = 'NEWA'"));
+    }
+
+    [Fact]
+    public async Task a_file_that_is_not_an_aictiq_archive_is_refused_and_an_upload_can_be_discarded()
+    {
+        using (var form = Form(Encoding.UTF8.GetBytes("not a zip")))
+        {
+            var response = await _owner.PostAsync($"{Org}/archive-imports", form, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("not a ZIP archive", await response.Content.ReadAsStringAsync(Ct));
+        }
+        var empty = new MemoryStream();
+        using (var zip = new ZipArchive(empty, ZipArchiveMode.Create, leaveOpen: true)) zip.CreateEntry("readme.txt");
+        using (var form = Form(empty.ToArray()))
+        {
+            var response = await _owner.PostAsync($"{Org}/archive-imports", form, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("no manifest.json", await response.Content.ReadAsStringAsync(Ct));
+        }
+        var future = new MemoryStream();
+        using (var zip = new ZipArchive(future, ZipArchiveMode.Create, leaveOpen: true))
+        using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+            writer.Write("""{"format":"aictiq-archive","schemaVersion":99,"scope":"project","exportedAt":"2026-01-01T00:00:00Z","exportedBy":{"name":"x"},"organization":{"slug":"x","name":"x"},"missingAttachments":[]}""");
+        using (var form = Form(future.ToArray()))
+            Assert.Contains("format version 99", await (await _owner.PostAsync($"{Org}/archive-imports", form, Ct)).Content.ReadAsStringAsync(Ct));
+
+        Assert.True(await Worker().RunExportOnceAsync(Ct) is false);
+        var export = await StartExportAsync(_owner, $"{Org}/projects/ARC/archive-exports");
+        Assert.True(await Worker().RunExportOnceAsync(Ct));
+        var uploaded = await UploadAsync(await DownloadAsync(_owner, $"{Org}/projects/ARC/archive-exports/{export.Id}/download"));
+        var key = await ScalarAsync<string>("SELECT object_key FROM work.archive_import_jobs WHERE id = @p0", uploaded.Id);
+        Assert.Equal(HttpStatusCode.NoContent, (await _owner.DeleteAsync($"{Org}/archive-imports/{uploaded.Id}", Ct)).StatusCode);
+        Assert.False(await _context.Factory.Services.GetRequiredService<IBlobStorage>().ExistsAsync(key, Ct));
+        Assert.Equal(HttpStatusCode.NotFound, (await _owner.GetAsync($"{Org}/archive-imports/{uploaded.Id}", Ct)).StatusCode);
+    }
+
+    // Seeding.
+
+    private sealed record Seeded(string EpicKey, string StoryKey, string TaskKey, string BugKey, Guid AttachmentId);
+
+    private async Task<Seeded> SeedAsync(string projectKey)
+    {
+        var project = $"{Org}/projects/{projectKey}";
+        var label = await PostAsync<LabelView>($"{project}/labels", new CreateLabelRequest("backend", "#336699", "Server side", null));
+        var epic = await PostAsync<WorkItemView>($"{project}/items", Item(WorkItemType.Epic, "Ship archives", null));
+        var bug = await PostAsync<WorkItemView>($"{project}/items", Item(WorkItemType.Bug, "Export forgets wiki", null));
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Notes); file.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+        form.Add(file, "file", "notes.txt");
+        var uploaded = (await (await _owner.PostAsync($"{project}/attachments", form, Ct)).Content.ReadFromJsonAsync<AttachmentView>(ApiTestContext.Json, Ct))!;
+        var story = await PostAsync<WorkItemView>($"{project}/items", Item(WorkItemType.Story, "Export a project", epic.Id) with
+        {
+            LabelIds = [label.Id], Points = 5, DescriptionMarkdown = $"See [notes](/api/v1/orgs/{Slug}/attachments/{uploaded.Id}/download) and {bug.Key}.",
+        });
+        (await _owner.PostAsJsonAsync($"{Org}/attachments/{uploaded.Id}/commit", new CommitAttachmentRequest(story.Id, null), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+        var task = await PostAsync<WorkItemView>($"{project}/items", Item(WorkItemType.Task, "Write the ZIP", story.Id) with { EstimateHours = 3 });
+        (await _owner.PutAsJsonAsync($"{Org}/items/{story.Key}/relations", new PutItemRelationRequest(bug.Key, ItemRelationKind.Blocks), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+
+        var root = await PostAsync<CommentView>($"{Org}/items/{story.Key}/comments", new CreateCommentRequest($"First pass done, see {task.Key}."));
+        await PostAsync<CommentView>($"{Org}/items/{story.Key}/comments", new CreateCommentRequest("Looks good.", root.Id));
+
+        var guide = await PostAsync<WikiPageView>($"{project}/wiki/pages", new CreateWikiPageRequest(null, "Guide", "# Guide\n\nHow we work."));
+        await PostAsync<WikiPageView>($"{project}/wiki/pages", new CreateWikiPageRequest(guide.Id, "Setup", $"Start with {story.Key}, then {task.Key}."));
+
+        var teamId = await ScalarAsync<Guid>("SELECT t.id FROM tenancy.teams t JOIN tenancy.projects p ON p.id = t.project_id WHERE p.key = @p0 AND t.is_default", projectKey);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await PostAsync<SprintView>($"{Org}/teams/{teamId}/sprints", new CreateSprintRequest("Sprint 1", "Archives", today, today.AddDays(14)));
+        return new Seeded(epic.Key, story.Key, task.Key, bug.Key, uploaded.Id);
+    }
+
+    private static CreateWorkItemRequest Item(WorkItemType type, string title, Guid? parentId) =>
+        new(type, title, null, null, null, null, null, parentId, null, null, null, null, null, null);
+
+    private async Task<T> PostAsync<T>(string url, object body)
+    {
+        var response = await _owner.PostAsJsonAsync(url, body, ApiTestContext.Json, Ct);
+        Assert.True(response.IsSuccessStatusCode, $"{url}: {response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
+        return (await response.Content.ReadFromJsonAsync<T>(ApiTestContext.Json, Ct))!;
+    }
+
+    private async Task<ProjectView> CreateProjectAsync(string name, string key, ProjectVisibility visibility)
+    {
+        var response = await _owner.PostAsJsonAsync($"{Org}/projects", new CreateProjectRequest(name, key, null, visibility, null, null), ApiTestContext.Json, Ct);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ProjectView>(ApiTestContext.Json, Ct))!;
+    }
+
+    private async Task<HttpClient> JoinAsync(OrgRole role)
+    {
+        var user = await _context.RegisterAsync($"archive-{role}-{Guid.NewGuid():N}@test.local", role.ToString(), "Person");
+        await ExecuteAsync("INSERT INTO tenancy.organization_members (organization_id, user_id, role, joined_at, can_operate_factory) VALUES (@p0, @p1, @p2, now(), @p3)",
+            _organizationId, user.User.Id, (short)role, role != OrgRole.Guest);
+        return _context.ClientFor(user);
+    }
+
+    // Archives.
+
+    private static async Task<ArchiveExportView> StartExportAsync(HttpClient client, string url)
+    {
+        var response = await client.PostAsync(url, null, Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Accepted, $"{url}: {response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
+        var view = (await response.Content.ReadFromJsonAsync<ArchiveExportView>(ApiTestContext.Json, Ct))!;
+        Assert.Equal(ArchiveExportStatus.Pending, view.Status);
+        return view;
+    }
+
+    private static async Task<byte[]> DownloadAsync(HttpClient client, string url)
+    {
+        var response = await client.GetAsync(url, Ct);
+        Assert.True(response.IsSuccessStatusCode, $"{url}: {response.StatusCode}");
+        Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
+        return await response.Content.ReadAsByteArrayAsync(Ct);
+    }
+
+    private async Task<ArchiveImportView> UploadAsync(byte[] archive)
+    {
+        using var form = Form(archive);
+        var response = await _owner.PostAsync($"{Org}/archive-imports", form, Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, $"{response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
+        return (await response.Content.ReadFromJsonAsync<ArchiveImportView>(ApiTestContext.Json, Ct))!;
+    }
+
+    private static MultipartFormDataContent Form(byte[] bytes)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(bytes); file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        form.Add(file, "file", "archive.zip");
+        return form;
+    }
+
+    private static JsonElement Json(ZipArchive zip, string path) => JsonDocument.Parse(Bytes(zip, path)).RootElement.Clone();
+
+    private static byte[] Bytes(ZipArchive zip, string path)
+    {
+        var entry = zip.GetEntry(path) ?? throw new Xunit.Sdk.XunitException($"{path} is not in the archive");
+        using var stream = entry.Open(); using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    /// <summary>The archive with what may differ between two copies blanked out: ids, keys and times.</summary>
+    private static string Normalize(string json, string key)
+    {
+        var text = System.Text.RegularExpressions.Regex.Replace(json, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<id>");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\d{4}-\d{2}-\d{2}T[0-9:.]+(Z|[+-]\d{2}:\d{2})", "<time>");
+        text = System.Text.RegularExpressions.Regex.Replace(text, "\"updatedAt\": \"<time>\"", "\"updatedAt\": \"<time>\"");
+        return text.Replace(key + "-", "<key>-").Replace($"\"{key}\"", "\"<key>\"").Replace($"/orgs/{Slug}/", "/orgs/<org>/");
+    }
+
+    private ArchiveWorker Worker() => new(_context.Factory.Services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System,
+        Options.Create(new ArchiveOptions()), NullLogger<ArchiveWorker>.Instance);
+
+    private async Task<T> ScalarAsync<T>(string sql, params object[] values)
+    {
+        await using var connection = new NpgsqlConnection(_context.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        for (var i = 0; i < values.Length; i++) command.Parameters.AddWithValue($"p{i}", values[i]);
+        var value = await command.ExecuteScalarAsync(Ct);
+        return value is DBNull or null ? default! : (T)value;
+    }
+
+    private async Task ExecuteAsync(string sql, params object[] values)
+    {
+        await using var connection = new NpgsqlConnection(_context.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        for (var i = 0; i < values.Length; i++) command.Parameters.AddWithValue($"p{i}", values[i]);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+}
