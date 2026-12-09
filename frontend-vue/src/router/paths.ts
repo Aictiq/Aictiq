@@ -18,6 +18,7 @@ export type OrgSettingsTab =
   | 'integrations'
   | 'notifications'
   | 'audit'
+  | 'import'
 
 export type ProjectSettingsTab =
   | 'general'
@@ -99,9 +100,13 @@ export interface SettingsLink {
 
 /**
  * `fleet` adds the Fleet tab: it is an Admin's page, and only where fleet mode is offered at
- * all - a self-hosted instance never shows it.
+ * all - a self-hosted instance never shows it. `archiveImport` adds the archive import, which
+ * is for Owners and Admins only.
  */
-export function orgSettingsLinks(slug: string, options: { fleet?: boolean } = {}): SettingsLink[] {
+export function orgSettingsLinks(
+  slug: string,
+  options: { fleet?: boolean; archiveImport?: boolean } = {},
+): SettingsLink[] {
   return [
     { to: orgSettingsPath(slug, 'general'), label: 'General' },
     { to: orgSettingsPath(slug, 'members'), label: 'Members' },
@@ -112,12 +117,16 @@ export function orgSettingsLinks(slug: string, options: { fleet?: boolean } = {}
     { to: orgSettingsPath(slug, 'integrations'), label: 'Integrations' },
     { to: orgSettingsPath(slug, 'notifications'), label: 'Notifications' },
     { to: orgSettingsPath(slug, 'audit'), label: 'Audit log' },
+    ...(options.archiveImport
+      ? [{ to: orgSettingsPath(slug, 'import'), label: 'Import archive' }]
+      : []),
   ]
 }
 
 /**
  * A project's settings tabs for the caller's role. Admins configure the project; a member
- * may only bring work into it, so the Jira import is the one tab they get, and a guest none.
+ * may read General (where the data export is) and bring work in through the Jira import,
+ * and a guest gets no tabs.
  */
 export function projectSettingsLinks(
   slug: string,
@@ -128,7 +137,8 @@ export function projectSettingsLinks(
     to: projectSettingsPath(slug, projectKey, 'import'),
     label: 'Import from Jira',
   }
-  if (role === 'member') return [importLink]
+  if (role === 'member')
+    return [{ to: projectSettingsPath(slug, projectKey, 'general'), label: 'General' }, importLink]
   if (role !== 'admin') return []
   return [
     { to: projectSettingsPath(slug, projectKey, 'general'), label: 'General' },

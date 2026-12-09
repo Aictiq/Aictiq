@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Loader2, Trash2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import {
   deleteOrganization,
@@ -11,12 +11,14 @@ import {
   type WeekStart,
 } from '@/api/organizations'
 import DeleteConfirmDialog from '@/components/common/DeleteConfirmDialog.vue'
+import ArchiveExportsPanel from '@/components/settings/ArchiveExportsPanel.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useDirtyGuard } from '@/composables/useDirtyGuard'
 import { useOrgScope } from '@/composables/useSettingsScope'
 import { useToast } from '@/composables/useToast'
+import { orgSettingsPath } from '@/router/paths'
 import { useOrganizationsStore } from '@/stores/organizations'
 import { ApiError, ConflictError } from '@/utils/api'
 
@@ -253,6 +255,26 @@ async function destroy() {
           You are a {{ record.role }} here. Only admins and owners can change these.
         </p>
       </form>
+    </SettingsSection>
+
+    <SettingsSection
+      v-if="mayEdit"
+      title="Export organization data"
+      description="Download every project in this organization as one ZIP archive: items, comments, attachments, wiki pages and settings. The archive is built in the background and the download link works for 7 days."
+    >
+      <ArchiveExportsPanel :slug="record.slug" label="Export organization data" />
+    </SettingsSection>
+
+    <SettingsSection
+      v-if="mayEdit"
+      title="Import from Aictiq archive"
+      description="Create new projects in this organization from a project or organization archive exported by Aictiq."
+    >
+      <Button variant="secondary" as-child>
+        <RouterLink :to="orgSettingsPath(record.slug, 'import')"
+          >Import from Aictiq archive</RouterLink
+        >
+      </Button>
     </SettingsSection>
 
     <SettingsSection

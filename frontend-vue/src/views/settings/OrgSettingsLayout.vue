@@ -93,11 +93,13 @@ const fleet = useFleetStatus(slug)
 const refused = computed(() => record.value !== null && !record.value.canOperateFactory)
 
 // Fleet is an Admin's tab, and none at all where the instance does not offer fleet mode.
+// Importing an archive creates projects, so that tab is an Admin's too.
 const links = computed(() =>
   refused.value
     ? []
     : orgSettingsLinks(slug.value, {
         fleet: hasOrgRole(record.value?.role, 'admin') && !fleet.hidden.value,
+        archiveImport: hasOrgRole(record.value?.role, 'admin'),
       }),
 )
 </script>
