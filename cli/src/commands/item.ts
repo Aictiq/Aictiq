@@ -632,6 +632,15 @@ async function moveToColumn(
         error.problem,
       )
     }
+    // A full column is a 409, but retrying with a fresh version (what exit code 3 asks
+    // for) cannot help: the card does not fit until the column empties or --force is used.
+    if (error instanceof CliError && error.problem?.type?.endsWith('/problems/wip-limit')) {
+      throw new CliError(
+        `${error.message}\nWait for the column to free up, or pass --force if you lead the team or administer the project.`,
+        ExitCode.Validation,
+        error.problem,
+      )
+    }
     throw error
   }
 }

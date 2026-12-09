@@ -80,7 +80,7 @@ state, `--state` cannot pick a column, and on an item already in that state it c
 nothing. `--column` follows the board's transition and WIP rules: it keeps the state when the
 column shows it, otherwise it takes the first state in that column the workflow allows. An
 unknown or duplicated column name fails with exit code 2; run `aictiq board view` for the
-exact names.
+exact names. A column at its WIP limit also fails with exit code 2: retrying will not help.
 
 `aictiq --help` and `aictiq <command> --help` list everything else. Exit code 4 means the item
 does not exist or is outside your access; exit code 5 means the CLI is not signed in or the

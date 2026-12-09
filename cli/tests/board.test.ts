@@ -240,6 +240,27 @@ describe('aictiq board and item move --column', () => {
     expect(failure.message).toContain('aictiq board view ACME-7')
   })
 
+  it('item move --column reports a full column as exit 2, not a retryable conflict', async () => {
+    instance.on((r) =>
+      r.method === 'POST' && r.path === '/api/v1/orgs/acme/items/ACME-7/board-move'
+        ? {
+            status: 409,
+            body: {
+              type: 'https://aictiq.com/problems/wip-limit',
+              title: 'Conflict',
+              status: 409,
+              detail: 'The destination column has reached its WIP limit.',
+            },
+          }
+        : undefined,
+    )
+
+    const failure = await fail(['item', 'move', 'ACME-7', '--column', 'Developer review'])
+    expect(failure.exitCode).toBe(ExitCode.Validation)
+    expect(failure.message).toContain('WIP limit')
+    expect(failure.message).toContain('--force')
+  })
+
   it('item move refuses --column with --state, an empty column, or --force alone', async () => {
     for (const args of [
       ['--column', 'To do', '--state', 'New'],
