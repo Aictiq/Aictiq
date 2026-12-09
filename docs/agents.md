@@ -171,6 +171,13 @@ the destination column shows it; otherwise it uses the first mapped state a tran
 allows. `get_item(key)` reports the effective column. Board tools require an item with a
 team and an existing board; `get_board` does not create one.
 
+Move by column, not by state, whenever the board matters. Several columns can show the same
+state (three columns for "New", or "Developer review" and "In testing" both showing "In
+Review"); `transition_item` cannot pick between them and does nothing when the item is
+already in that state. Without MCP, the CLI does the same: `aictiq board view ACME-123` lists
+the columns and their states, and `aictiq item move ACME-123 --column "In testing"` moves
+through the same board rules.
+
 **Stop cleanly.** `release_item(key)` when you stop without finishing. An item left claimed
 by an agent that will not come back is worse than an unclaimed one: it looks like work in
 progress.

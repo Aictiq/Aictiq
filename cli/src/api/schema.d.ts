@@ -4258,12 +4258,13 @@ export interface components {
         BoardGeneralState: "new" | "doing" | "done" | null;
         BoardMoveRequest: {
             afterKey: null | string;
+            column?: null | string;
             /** @default false */
             force: boolean;
             /** Format: uuid */
             toColumnId?: null | string;
             /** Format: uuid */
-            toStateId: string;
+            toStateId: null | string;
             /** Format: uint32 */
             version: number | string;
         };

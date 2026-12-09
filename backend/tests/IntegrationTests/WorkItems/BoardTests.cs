@@ -34,6 +34,43 @@ public sealed class BoardTests(PostgresFixture postgres, GarageFixture garage) :
     }
 
     [Fact]
+    public async Task board_move_by_column_name_switches_shared_state_columns_and_transitions_otherwise()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
+        var item = await CreateAsync(WorkItemType.Bug, "Card moved by column name");
+        await AssignAsync(team.Id, item); item = await GetAsync(item.Key);
+        var boardPath = $"/api/v1/orgs/work-items/teams/{team.Id}/board";
+        var initial = (await Client.GetFromJsonAsync<BoardView>(boardPath, ApiTestContext.Json, CancellationToken))!;
+        var workflow = (await WorkflowsAsync()).Single(); var proposed = workflow.States.Single(x => x.Category == WorkflowStateCategory.Proposed); var active = workflow.States.First(x => x.Category == WorkflowStateCategory.Active);
+        var config = new UpdateBoardRequest([new BoardColumnConfig("To do", [proposed.Id], null, Guid.Empty), new BoardColumnConfig("Developer review", [active.Id], null, Guid.Empty), new BoardColumnConfig("In testing", [active.Id], null, Guid.Empty), new BoardColumnConfig("Twin", [active.Id], null, Guid.Empty), new BoardColumnConfig("twin", [active.Id], null, Guid.Empty)], null, null, null, initial.Version);
+        (await Client.PutAsJsonAsync(boardPath, config, ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        var board = (await Client.GetFromJsonAsync<BoardView>(boardPath, ApiTestContext.Json, CancellationToken))!;
+
+        var review = await Client.PostAsJsonAsync(ItemPath(item.Key, "board-move"), new BoardMoveRequest(null, null, item.Version, Column: "developer review"), ApiTestContext.Json, CancellationToken);
+        Assert.True(review.IsSuccessStatusCode, await review.Content.ReadAsStringAsync(CancellationToken));
+        var reviewed = (await review.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(active.Id, reviewed.StateId); Assert.Equal(board.Columns.Single(x => x.Name == "Developer review").Id, reviewed.BoardColumnId);
+
+        var test = await Client.PostAsJsonAsync(ItemPath(item.Key, "board-move"), new BoardMoveRequest(null, null, reviewed.Version, Column: "In testing"), ApiTestContext.Json, CancellationToken);
+        test.EnsureSuccessStatusCode();
+        var tested = (await test.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(active.Id, tested.StateId); Assert.Equal(board.Columns.Single(x => x.Name == "In testing").Id, tested.BoardColumnId);
+
+        var unknown = await Client.PostAsJsonAsync(ItemPath(item.Key, "board-move"), new BoardMoveRequest(null, null, tested.Version, Column: "Nowhere"), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode); Assert.Contains("not found", await unknown.Content.ReadAsStringAsync(CancellationToken));
+        var ambiguous = await Client.PostAsJsonAsync(ItemPath(item.Key, "board-move"), new BoardMoveRequest(null, null, tested.Version, Column: "TWIN"), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, ambiguous.StatusCode); Assert.Contains("ambiguous", await ambiguous.Content.ReadAsStringAsync(CancellationToken));
+        var both = await Client.PostAsJsonAsync(ItemPath(item.Key, "board-move"), new BoardMoveRequest(proposed.Id, null, tested.Version, Column: "To do"), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
+        Assert.Equal(tested.Version, (await GetAsync(item.Key)).Version);
+
+        var back = await Client.PostAsJsonAsync(ItemPath(item.Key, "board-move"), new BoardMoveRequest(null, null, tested.Version, Column: "To do"), ApiTestContext.Json, CancellationToken);
+        back.EnsureSuccessStatusCode();
+        var reopened = (await back.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(proposed.Id, reopened.StateId); Assert.Equal(board.Columns.Single(x => x.Name == "To do").Id, reopened.BoardColumnId);
+    }
+
+    [Fact]
     public async Task merged_columns_show_cards_and_wip_blocks_a_second_move()
     {
         var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];

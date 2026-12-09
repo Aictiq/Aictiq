@@ -77,6 +77,7 @@ export interface WorkItemView {
   descriptionMarkdown: string
   descriptionHtml: string
   stateId: string
+  boardColumnId: string | null
   stateCategory: WorkflowStateCategory
   priority: WorkItemPriority
   assigneeId: string | null
@@ -117,6 +118,28 @@ export interface WorkflowView {
   version: number
   states: WorkflowStateView[]
   transitions: { fromStateId: string | null; toStateId: string }[]
+}
+
+export interface BoardColumnView {
+  id: string
+  name: string
+  stateIds: string[]
+  generalState: string
+  wipLimit: number | null
+  count: number
+  wipExceeded: boolean
+  cards: WorkItemView[]
+}
+
+export interface BoardView {
+  id: string
+  teamId: string
+  kind: string
+  swimlane: string
+  cardFields: string[]
+  types: WorkItemType[]
+  columns: BoardColumnView[]
+  version: number
 }
 
 export interface CommentAuthorView {

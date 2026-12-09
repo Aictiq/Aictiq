@@ -52,6 +52,7 @@ aictiq item list -p ACME --filter "state:active assignee:@me" [--json]
 aictiq item view ACME-123 [--comments] [--links]
 aictiq item create -p ACME --type story --title "…" [--parent ACME-100] [--body-file f.md]
 aictiq item update ACME-123 --priority high --labels backend,+urgent
+aictiq item move ACME-123 --column "In testing" [--force]   # by board column
 aictiq item move ACME-123 --state "In Review"
 aictiq item move ACME-123 --sprint <sprintId> [--after ACME-120]
 aictiq item claim ACME-123 / aictiq item release ACME-123 / aictiq item heartbeat ACME-123
@@ -60,6 +61,8 @@ aictiq item comment ACME-123 --body-file proof.md --attachment <id> [<id>...]  #
 aictiq item subtask ACME-123 --title "Write docs" --estimate 3
 aictiq item link ACME-123 --pr https://github.com/o/r/pull/7
 aictiq item branch ACME-123            # prints acme-123-short-slug
+
+aictiq board view ACME-123             # the item's team board: columns, their states, WIP, card counts
 
 aictiq attachment get <id> [-o path] # bytes to stdout, or a private local file
 aictiq attachment upload --item ACME-123 shot.png [more.png]  # pending uploads: prints id + Markdown
