@@ -301,6 +301,119 @@ describe('ProjectChatPanel', () => {
     expect(wrapper.find('[data-testid="project-chat-selected-files"]').exists()).toBe(false)
   })
 
+  /** A paste on the composer; `items` stands in for browsers that leave `files` empty. */
+  async function paste(
+    wrapper: Awaited<ReturnType<typeof mountPanel>>,
+    clipboard: { files?: File[]; items?: File[]; text?: string },
+  ) {
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        files: clipboard.files ?? [],
+        items: (clipboard.items ?? []).map((f) => ({ kind: 'file', getAsFile: () => f })),
+        types: clipboard.text === undefined ? ['Files'] : ['text/plain'],
+        getData: () => clipboard.text ?? '',
+      },
+    })
+    wrapper.find('[data-testid="project-chat-input"]').element.dispatchEvent(event)
+    await flushPromises()
+    return event
+  }
+
+  const selectedNames = (wrapper: Awaited<ReturnType<typeof mountPanel>>) =>
+    wrapper
+      .findAll('[data-testid="project-chat-selected-file"]')
+      .map((s) => s.find('.font-medium').text())
+
+  it('attaches pasted screenshots and files, each paste adding to the selection', async () => {
+    api.getProjectChat.mockResolvedValue(chat([]))
+    files.uploadAttachment.mockImplementation(
+      async (_slug, _key, pasted: File) => `id-${pasted.name}`,
+    )
+    api.askProjectChat.mockResolvedValue(
+      chat([message({ status: 'pending', runStatus: 'queued', answer: null, answeredAt: null })]),
+    )
+    const wrapper = await mountPanel()
+    await openPanel(wrapper)
+
+    const first = await paste(wrapper, { items: [file('image.png', 'image/png')] })
+    expect(first.defaultPrevented).toBe(true)
+    await paste(wrapper, { items: [file('', 'image/jpeg')] })
+    await paste(wrapper, {
+      files: [file('notes.md', 'text/markdown'), file('spec.pdf', 'application/pdf')],
+    })
+
+    expect(selectedNames(wrapper)).toEqual([
+      'pasted-image-1.png',
+      'pasted-image-2.jpeg',
+      'notes.md',
+      'spec.pdf',
+    ])
+    expect(files.uploadAttachment).toHaveBeenCalledTimes(4)
+    expect(files.uploadAttachment).toHaveBeenCalledWith('acme', 'PROJ', expect.any(File), 'chat')
+    expect(
+      wrapper
+        .findAll('[data-testid="project-chat-selected-file"]')
+        .map((s) => s.attributes('data-status')),
+    ).toEqual(['ready', 'ready', 'ready', 'ready'])
+
+    await wrapper.find('[data-testid="project-chat-input"]').setValue('What do these show?')
+    await wrapper.find('[data-testid="project-chat-send"]').trigger('click')
+    await flushPromises()
+
+    expect(api.askProjectChat).toHaveBeenCalledWith('acme', 'PROJ', 'What do these show?', [
+      'id-pasted-image-1.png',
+      'id-pasted-image-2.jpeg',
+      'id-notes.md',
+      'id-spec.pdf',
+    ])
+  })
+
+  it('leaves a plain text paste to the box and attaches nothing', async () => {
+    api.getProjectChat.mockResolvedValue(chat([]))
+    const wrapper = await mountPanel()
+    await openPanel(wrapper)
+
+    const event = await paste(wrapper, { text: 'copied words' })
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(files.uploadAttachment).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="project-chat-selected-files"]').exists()).toBe(false)
+  })
+
+  it('applies the attach limits to pasted files', async () => {
+    api.getProjectChat.mockResolvedValue(chat([]))
+    files.uploadAttachment.mockImplementation(
+      async (_slug, _key, pasted: File) => `id-${pasted.name}`,
+    )
+    const wrapper = await mountPanel()
+    await openPanel(wrapper)
+
+    await paste(wrapper, {
+      files: [
+        new File([], 'empty.txt', { type: 'text/plain' }),
+        ...['a', 'b', 'c', 'd', 'e'].map((n) => file(`${n}.txt`, 'text/plain')),
+      ],
+    })
+
+    expect(selectedNames(wrapper)).toEqual(['empty.txt', 'a.txt', 'b.txt', 'c.txt', 'd.txt'])
+    expect(wrapper.find('[data-testid="project-chat-error"]').text()).toBe(
+      'Attach at most 5 files to one question.',
+    )
+    expect(wrapper.find('[data-testid="project-chat-file-error"]').text()).toBe(
+      'empty.txt must be between 1 byte and 25 MB.',
+    )
+
+    // Full: a further paste is refused with the same message and uploads nothing.
+    files.uploadAttachment.mockClear()
+    await paste(wrapper, { items: [file('image.png', 'image/png')] })
+    expect(files.uploadAttachment).not.toHaveBeenCalled()
+    expect(wrapper.findAll('[data-testid="project-chat-selected-file"]')).toHaveLength(5)
+    expect(wrapper.find('[data-testid="project-chat-error"]').text()).toBe(
+      'Attach at most 5 files to one question.',
+    )
+  })
+
   it('explains a refused upload and holds the question until the file is removed', async () => {
     api.getProjectChat.mockResolvedValue(chat([]))
     files.uploadAttachment.mockRejectedValue(

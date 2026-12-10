@@ -130,6 +130,59 @@ function onFilesPicked(event: Event) {
   input.value = ''
 }
 
+let pastedImages = 0
+
+/** Every file pasted or dropped; `items` covers browsers that leave `files` empty. */
+function clipboardFiles(data: DataTransfer | null): File[] {
+  if (!data) return []
+  const files = [...(data.files ?? [])]
+  if (files.length > 0) return files
+  return [...(data.items ?? [])]
+    .filter((item) => item.kind === 'file')
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null)
+}
+
+/** A pasted screenshot has no name, or the browser's generic `image.png`. */
+function namePasted(file: File): File {
+  if (file.name && file.name !== 'image.png') return file
+  const extension = file.type.split('/')[1] ?? 'png'
+  pastedImages++
+  return new File([file], `pasted-image-${pastedImages}.${extension}`, {
+    type: file.type,
+    lastModified: file.lastModified,
+  })
+}
+
+/**
+ * Pasting a screenshot or copied files, or dropping files on the box, attaches them like the
+ * attach button; text without a file stays text. While sending, or with the files full, the
+ * files are not added.
+ */
+function attachFrom(event: Event, data: DataTransfer | null) {
+  const files = clipboardFiles(data)
+  if (files.length === 0) return
+  event.preventDefault()
+  if (sending.value) return
+  if (selections.value.length >= MAX_CHAT_ATTACHMENTS) {
+    error.value = `Attach at most ${MAX_CHAT_ATTACHMENTS} files to one question.`
+    return
+  }
+  addFiles(files.map(namePasted))
+}
+
+function onPaste(event: ClipboardEvent) {
+  attachFrom(event, event.clipboardData)
+}
+
+function onDragOver(event: DragEvent) {
+  if ([...(event.dataTransfer?.types ?? [])].includes('Files')) event.preventDefault()
+}
+
+function onDrop(event: DragEvent) {
+  attachFrom(event, event.dataTransfer)
+}
+
 function addFiles(files: File[]) {
   error.value = null
   const room = MAX_CHAT_ATTACHMENTS - selections.value.length
@@ -558,11 +611,14 @@ onBeforeUnmount(() => {
         <Textarea
           v-model="question"
           class="max-h-40 min-h-10 resize-none"
-          placeholder="Ask a question. Enter sends, Shift+Enter adds a line."
+          placeholder="Ask a question. Enter sends, Shift+Enter adds a line. Paste or drop files to attach."
           aria-label="Your question"
           :maxlength="MAX_QUESTION"
           data-testid="project-chat-input"
           @keydown="onKeydown"
+          @paste="onPaste"
+          @dragover="onDragOver"
+          @drop="onDrop"
         />
         <div class="flex items-center justify-end gap-2">
           <input
