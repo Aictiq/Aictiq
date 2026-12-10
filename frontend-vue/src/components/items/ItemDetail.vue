@@ -627,6 +627,25 @@ function discardAndLeave() {
   answerLeave(true)
 }
 const titleInput = ref<HTMLTextAreaElement | null>(null)
+// Editor toolbars stick just below whichever header is sticky at this width: the phone bar
+// below lg, the desktop header from lg up. Their height changes as the title wraps.
+const mobileBar = ref<HTMLElement | null>(null)
+const desktopHeader = ref<HTMLElement | null>(null)
+const stickyTop = ref(0)
+function measureStickyTop() {
+  stickyTop.value = [mobileBar.value, desktopHeader.value].reduce(
+    (total, element) =>
+      element && getComputedStyle(element).position === 'sticky' ? total + element.offsetHeight : total,
+    0,
+  )
+}
+const stickyObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureStickyTop)
+watch([mobileBar, desktopHeader], (elements, _old, cleanup) => {
+  for (const element of elements) if (element) stickyObserver?.observe(element)
+  measureStickyTop()
+  cleanup(() => stickyObserver?.disconnect())
+})
+onBeforeUnmount(() => stickyObserver?.disconnect())
 /** The title wraps instead of scrolling out of sight, so the box grows with it. */
 function fitTitle() {
   const element = titleInput.value
@@ -1362,14 +1381,16 @@ function logged(updated: TimeTrackingItem) {
 <template>
   <div
     v-if="currentItem"
-    class="grid min-w-0 w-full grid-cols-1 gap-0 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-8"
+    class="grid min-w-0 w-full grid-cols-1 gap-0 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-x-8"
     :class="modal ? 'p-5' : 'px-5 py-8'"
+    :style="{ '--editor-toolbar-top': `${stickyTop}px` }"
     @keydown.meta.s.prevent="save"
     @keydown.ctrl.s.prevent="save"
   >
     <!-- On a phone the metadata rail follows the long description and activity stream,
          so its actions need a compact copy at the top where they remain discoverable. -->
     <div
+      ref="mobileBar"
       class="bg-background sticky top-0 z-20 mb-5 flex min-h-13 min-w-0 shrink-0 flex-wrap items-center gap-2 py-2 lg:hidden"
     >
       <button
@@ -1407,19 +1428,69 @@ function logged(updated: TimeTrackingItem) {
       </button>
     </div>
 
+    <!-- On desktop the key, title and save actions stay at the top while the body scrolls,
+         like the phone bar above. It spans both columns and bleeds into the side padding so
+         nothing scrolling underneath shows at its edges. -->
+    <header
+      ref="desktopHeader"
+      class="bg-background min-w-0 lg:sticky lg:top-0 lg:z-20 lg:col-span-full lg:-mx-5 lg:-mt-2 lg:mb-3 lg:flex lg:items-start lg:gap-x-8 lg:border-b lg:px-5 lg:py-2"
+      data-testid="item-header"
+    >
+      <div class="min-w-0 lg:flex-1">
+        <p class="text-muted-foreground hidden font-mono text-xs font-semibold lg:block">
+          {{ currentItem.key }}
+        </p>
+        <label class="sr-only" for="item-title">Title</label>
+        <textarea
+          id="item-title"
+          ref="titleInput"
+          v-model="title"
+          rows="1"
+          maxlength="500"
+          class="hover:border-input focus:border-input -mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded border border-transparent bg-transparent px-2 py-0.5 text-2xl font-semibold leading-tight outline-none"
+          @input="onTitleInput"
+          @keydown.enter.prevent="save"
+        />
+      </div>
+      <div class="hidden h-9 w-72 shrink-0 gap-2 lg:flex">
+        <button
+          class="border-input rounded border px-3"
+          data-testid="item-save"
+          :disabled="saving || !isDirty"
+          aria-label="Save item"
+          title="Save"
+          @click="save"
+        >
+          <Save class="size-4" /></button
+        ><button
+          class="bg-primary text-primary-foreground inline-flex items-center gap-1.5 rounded px-3 text-sm disabled:opacity-50"
+          data-testid="item-save-close"
+          :disabled="saving || !isDirty"
+          @click="saveAndClose"
+        >
+          <Save class="size-4" /> Save &amp; close
+        </button>
+        <span
+          v-if="isDirty"
+          class="text-muted-foreground self-center text-xs"
+          title="There are unsaved changes"
+          >Unsaved</span
+        >
+        <button
+          v-if="modal"
+          type="button"
+          class="text-muted-foreground hover:text-foreground hover:bg-muted -mr-1 ml-auto inline-flex items-center justify-center rounded px-1.5"
+          aria-label="Close item"
+          title="Close (Esc)"
+          @click="emit('close')"
+        >
+          <X class="size-5" />
+        </button>
+      </div>
+    </header>
+
     <!-- Keep wide code and logs inside their own scroll boxes rather than sizing the grid. -->
     <section class="min-w-0">
-      <label class="sr-only" for="item-title">Title</label>
-      <textarea
-        id="item-title"
-        ref="titleInput"
-        v-model="title"
-        rows="1"
-        maxlength="500"
-        class="hover:border-input focus:border-input -mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded border border-transparent bg-transparent px-2 py-0.5 text-2xl font-semibold leading-tight outline-none"
-        @input="onTitleInput"
-        @keydown.enter.prevent="save"
-      />
       <ClaimBanner
         v-if="currentItem.claimedBy"
         class="mt-4"
@@ -1943,41 +2014,6 @@ function logged(updated: TimeTrackingItem) {
       </section>
     </section>
     <aside class="mt-8 min-w-0 space-y-5 lg:mt-0">
-      <div class="hidden h-9 shrink-0 gap-2 lg:flex">
-        <button
-          class="border-input rounded border px-3"
-          data-testid="item-save"
-          :disabled="saving || !isDirty"
-          aria-label="Save item"
-          title="Save"
-          @click="save"
-        >
-          <Save class="size-4" /></button
-        ><button
-          class="bg-primary text-primary-foreground inline-flex items-center gap-1.5 rounded px-3 text-sm disabled:opacity-50"
-          data-testid="item-save-close"
-          :disabled="saving || !isDirty"
-          @click="saveAndClose"
-        >
-          <Save class="size-4" /> Save &amp; close
-        </button>
-        <span
-          v-if="isDirty"
-          class="text-muted-foreground self-center text-xs"
-          title="There are unsaved changes"
-          >Unsaved</span
-        >
-        <button
-          v-if="modal"
-          type="button"
-          class="text-muted-foreground hover:text-foreground hover:bg-muted -mr-1 ml-auto inline-flex items-center justify-center rounded px-1.5"
-          aria-label="Close item"
-          title="Close (Esc)"
-          @click="emit('close')"
-        >
-          <X class="size-5" />
-        </button>
-      </div>
       <div class="flex items-start gap-2 rounded-md border p-3">
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">

@@ -432,7 +432,14 @@ onBeforeUnmount(() => editor.value?.destroy())
 
 <template>
   <div ref="root" class="border-input bg-background relative rounded-md border">
-    <div class="border-border flex items-center gap-0.5 border-b p-1" role="toolbar" aria-label="Formatting">
+    <!-- Sticks to the top of the nearest scroll area while any part of this editor is in view,
+         so table actions stay reachable in a long document. A caller with its own sticky
+         header sets --editor-toolbar-top to that header's height to keep the toolbar below it. -->
+    <div
+      class="border-border bg-background sticky top-[var(--editor-toolbar-top,0px)] z-10 flex flex-wrap items-center gap-0.5 rounded-t-md border-b p-1"
+      role="toolbar"
+      aria-label="Formatting"
+    >
       <button
         v-for="action in actions"
         :key="action.label"
@@ -448,7 +455,7 @@ onBeforeUnmount(() => editor.value?.destroy())
       <EmojiPicker :disabled="disabled || !editor?.isEditable" @open="rememberEmojiSelection" @select="insertEmoji" />
       <div
         v-if="inTable && !disabled"
-        class="bg-primary text-primary-foreground ml-1 inline-flex items-center gap-0.5 rounded-md py-0.5 pr-0.5 pl-2 shadow-sm"
+        class="bg-primary text-primary-foreground ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-md whitespace-nowrap py-0.5 pr-0.5 pl-2 shadow-sm"
         role="group"
         aria-label="Table"
       >
