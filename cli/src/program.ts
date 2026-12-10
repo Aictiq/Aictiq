@@ -1,6 +1,7 @@
 import { Command } from 'commander'
 import { attachmentCommand } from './commands/attachment.js'
 import { authCommand } from './commands/auth.js'
+import { boardCommand } from './commands/board.js'
 import { itemCommand } from './commands/item.js'
 import { mcpCommand } from './commands/mcp.js'
 import { projectCommand } from './commands/project.js'
@@ -30,6 +31,7 @@ export function createProgram(): Command {
   program.addCommand(attachmentCommand(globals))
   program.addCommand(projectCommand(globals))
   program.addCommand(itemCommand(globals))
+  program.addCommand(boardCommand(globals))
   program.addCommand(sprintCommand(globals))
   program.addCommand(wikiCommand(globals))
   program.addCommand(runCommand(globals))

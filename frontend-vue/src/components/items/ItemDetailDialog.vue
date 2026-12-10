@@ -37,7 +37,7 @@ const open = computed(() => Boolean(openKey.value && slug.value && projectKey.va
         class="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/40 duration-100"
       />
       <DialogContent
-        class="bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 border-foreground/30 fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border shadow-2xl outline-none duration-100"
+        class="bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 border-foreground/30 fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-6xl lg:w-[80%] lg:max-w-none -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border shadow-2xl outline-none duration-100"
       >
         <DialogTitle class="sr-only">{{ openKey }}</DialogTitle>
         <DialogDescription class="sr-only">Work item details</DialogDescription>

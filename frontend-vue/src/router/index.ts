@@ -403,6 +403,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/settings/OrgNotificationsView.vue'),
         meta: { requiresAuth: true, title: 'Notifications' },
       },
+      {
+        path: 'import',
+        name: 'org-settings-import',
+        component: () => import('@/views/settings/OrgArchiveImportView.vue'),
+        meta: { requiresAuth: true, title: 'Import archive' },
+      },
       { path: 'audit', name: 'org-settings-audit', component: () => import('@/views/settings/OrgAuditLogView.vue'), props: route => ({ slug: String(route.params.slug) }), meta: { requiresAuth: true, title: 'Audit log' } },
     ],
   },
