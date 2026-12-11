@@ -1,0 +1,10 @@
+# Findings reviewed and accepted: fake credentials used as test fixtures.
+# One fingerprint (commit:file:rule:line) per finding, so a new secret in the same file still fails.
+107217140ba3751ffa25fe312eb5a6f42b213157:cli/tests/runner/client.test.ts:generic-api-key:37
+107217140ba3751ffa25fe312eb5a6f42b213157:cli/tests/runner/command.test.ts:generic-api-key:146
+c199f287db4f35360c15a10aac82419c0630c0f1:cli/tests/runner/command.test.ts:generic-api-key:50
+fc51f3411f613a990353f57ef87ab49c827d85f4:backend/tests/IntegrationTests/Billing/BillingTestHost.cs:generic-api-key:73
+fc51f3411f613a990353f57ef87ab49c827d85f4:cli/tests/runner/command.test.ts:generic-api-key:32
+fc51f3411f613a990353f57ef87ab49c827d85f4:cli/tests/runner/command.test.ts:generic-api-key:42
+fc51f3411f613a990353f57ef87ab49c827d85f4:cli/tests/runner/loop.test.ts:generic-api-key:41
+fc51f3411f613a990353f57ef87ab49c827d85f4:cli/tests/runner/loop.test.ts:generic-api-key:55

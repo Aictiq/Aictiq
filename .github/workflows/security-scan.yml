@@ -1,0 +1,109 @@
+name: security-scan
+
+permissions:
+  contents: read
+
+# Nightly sweep of the whole repository, independent of what changed:
+#   - gitleaks scans every commit in history for secrets. The pre-commit hook only sees
+#     staged changes on machines that installed it; this catches anything that got past it.
+#   - OSV-Scanner checks every lockfile against osv.dev, so a CVE disclosed today against
+#     a dependency we have not touched in months still surfaces tomorrow morning.
+# Both upload SARIF, so findings land in Security > Code scanning next to CodeQL's.
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: security-scan
+  cancel-in-progress: false
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: a secret removed in a later commit is still published.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The container image rather than gitleaks-action: the action needs a paid licence
+      # key for repositories owned by an organization. Same major as .pre-commit-config.yaml.
+      # .gitleaksignore holds the fingerprints of reviewed findings (fake test fixtures).
+      - name: Scan history
+        run: |
+          docker run --rm -v "$PWD":/repo -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git . --redact --no-banner \
+            --gitleaks-ignore-path .gitleaksignore \
+            --report-format sarif --report-path gitleaks.sarif
+
+      - name: Upload to code scanning
+        if: ${{ !cancelled() && hashFiles('gitleaks.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+
+  osv-scanner:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Versions live in Directory.Packages.props, which OSV-Scanner cannot resolve: it
+      # reads the .csproj files and finds no packages. A restore with lock files writes a
+      # packages.lock.json per project, transitive dependencies included, for it to scan.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Write NuGet lock files
+        run: dotnet restore Aictiq.slnx --use-lock-file
+
+      # Same two-step shape as google/osv-scanner-action's reusable workflow, which cannot
+      # be used here because it does its own checkout and would miss the lock files above.
+      - name: Scan lockfiles
+        id: scan
+        uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
+        continue-on-error: true
+        with:
+          scan-args: |-
+            --output=osv-results.json
+            --format=json
+            --recursive
+            ./
+
+      # The scanner exits non-zero both on findings and on its own failure. Only the
+      # latter leaves no results file; without this check the reporter would read the
+      # missing file as "no vulnerabilities" and pass.
+      - name: Check the scan completed
+        if: ${{ steps.scan.outcome == 'failure' }}
+        run: |
+          if [ ! -s osv-results.json ]; then
+            echo "::error::OSV-Scanner failed without writing results; see the scan step."
+            exit 1
+          fi
+
+      - name: Report
+        uses: google/osv-scanner-action/osv-reporter-action@v2.7.1
+        with:
+          scan-args: |-
+            --output=osv-results.sarif
+            --new=osv-results.json
+            --gh-annotations=false
+            --fail-on-vuln=true
+
+      - name: Upload to code scanning
+        if: ${{ !cancelled() && hashFiles('osv-results.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: osv-results.sarif
+          category: osv-scanner
