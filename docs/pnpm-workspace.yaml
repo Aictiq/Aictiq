@@ -1,2 +1,9 @@
 allowBuilds:
   esbuild: true
+
+# vitepress 1.x depends on vite ^5, and no patched 5.x exists for the dev-server
+# advisories (GHSA-4w7w-66w2-5vf9, GHSA-8g5g-mxqh-grgj, GHSA-587h-7wmj-h5pm and others) or
+# for esbuild's GHSA-67mh-4wv8-2f99. Vite 6.4 builds this site unchanged and brings a fixed
+# esbuild. Drop once a stable vitepress depends on a patched vite.
+overrides:
+  vite: 6.4.6

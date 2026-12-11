@@ -1,0 +1,70 @@
+# Advisories the nightly OSV-Scanner run (.github/workflows/security-scan.yml) accepts for
+# this lockfile. Same policy as auditConfig in pnpm-workspace.yaml: every entry names the
+# dependency path and why it is not exploitable here, and goes once a fix can be installed.
+# Every patched release below is a new major outside its parent's declared range, so a
+# pnpm override would break the parent. ignoreUntil forces a fresh look every quarter.
+
+# zod <4.6.6 memory exhaustion on large arrays. Only shadcn-vue's own zod 3.25.76 (it pins
+# ^3.25.76; no patched 3.x exists), used by its dev-only component CLI. Our zod is 4.6.7.
+[[IgnoredVulns]]
+id = "GHSA-mrhx-c7xc-m3w5"
+ignoreUntil = 2027-03-11
+reason = "zod 3.x only in shadcn-vue's dev-only CLI; no patched 3.x; app uses zod 4.6.7"
+
+# decode-uri-component 0.2.2 via stylus > css > source-map-resolve. stylus is an optional
+# peer of Vite pulled in by shadcn-vue's dev-only CLI; we have no .styl files. The fixes
+# are ESM-only and source-map-resolve require()s the package, so they cannot be forced in.
+[[IgnoredVulns]]
+id = "GHSA-qr28-fpjm-wq7f"
+ignoreUntil = 2027-03-11
+reason = "Only via stylus (unused, no .styl files); fixed versions are ESM-only and break source-map-resolve"
+
+[[IgnoredVulns]]
+id = "GHSA-vcc3-ghjq-m6fr"
+ignoreUntil = 2027-03-11
+reason = "Only via stylus (unused, no .styl files); fixed versions are ESM-only and break source-map-resolve"
+
+# css-what 6.2.2 via shadcn-vue > vue-metamorph > node-html-parser > css-select (^6). Parses
+# selectors in our own component sources when the dev-only shadcn-vue CLI runs; the fix is 8.1.0.
+[[IgnoredVulns]]
+id = "GHSA-2xp8-p559-r942"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is css-what 8, outside css-select's ^6"
+
+[[IgnoredVulns]]
+id = "GHSA-4x64-245j-54h4"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is css-what 8, outside css-select's ^6"
+
+[[IgnoredVulns]]
+id = "GHSA-9j36-46c5-8qff"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is css-what 8, outside css-select's ^6"
+
+# glob 7.2.3 (stylus), 11.1.0 (shadcn-vue > vue-metamorph) and 13.0.7 (@vue/test-utils >
+# js-beautify), with minimatch 10.2.6 under the last two. All dev tooling running over our
+# own fixed patterns, never user input; the fixes are glob 14 and minimatch 11.
+[[IgnoredVulns]]
+id = "GHSA-3g3m-2fjr-6pw4"
+ignoreUntil = 2027-03-11
+reason = "glob only in dev tooling (stylus, shadcn-vue CLI, js-beautify) with our own patterns; fix is glob 14"
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-03-11
+reason = "glob only in dev tooling (stylus, shadcn-vue CLI, js-beautify) with our own patterns; fix is glob 14"
+
+[[IgnoredVulns]]
+id = "GHSA-qxr8-q827-836c"
+ignoreUntil = 2027-03-11
+reason = "glob only in dev tooling (stylus, shadcn-vue CLI, js-beautify) with our own patterns; fix is glob 14"
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-03-11
+reason = "minimatch 10 only under js-beautify/editorconfig and dev-only glob; no escape() of user input; fix is 11"
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-03-11
+reason = "minimatch 10 only under js-beautify/editorconfig and dev-only glob with fixed patterns; fix is 11"
