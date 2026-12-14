@@ -211,6 +211,7 @@ public sealed class WikiTests(PostgresFixture postgres, GarageFixture garage) : 
             await _client.PatchAsJsonAsync(PagePath(page.Id), new UpdateWikiPageRequest(null, "after", page.Version, null), ApiTestContext.Json, CancellationToken),
             await _client.PostAsJsonAsync($"{PagePath(page.Id)}/move", new MoveWikiPageRequest(null, 0, page.Version), ApiTestContext.Json, CancellationToken),
             await _client.PostAsync($"{PagePath(page.Id)}/revisions/1/restore", null, CancellationToken),
+            await _client.PostAsync($"{PagePath(page.Id)}/duplicate", null, CancellationToken),
             await _client.PutAsJsonAsync($"{PagePath(page.Id)}/permissions", new ReplaceWikiPagePermissionsRequest([]), ApiTestContext.Json, CancellationToken),
             await _client.DeleteAsync(PagePath(page.Id), CancellationToken),
         })
@@ -329,6 +330,128 @@ public sealed class WikiTests(PostgresFixture postgres, GarageFixture garage) : 
 
         var summary = await _client.GetFromJsonAsync<List<WorkItemSummaryView>>($"/api/v1/orgs/wiki-tests/projects/{_project.Key}/items/summary?keys={item.Key}", ApiTestContext.Json, CancellationToken);
         Assert.Collection(summary!, value => Assert.Equal(item.Key, value.Key));
+    }
+
+    [Fact]
+    public async Task duplicating_a_page_makes_one_fresh_copy_beside_it()
+    {
+        var root = await CreateAsync("Template", "v1");
+        var child = await CreateAsync("Meeting notes", "draft", root.Id);
+        var sibling = await CreateAsync("Other notes", "sibling", root.Id);
+        var grandchild = await CreateAsync("Appendix", "below", child.Id);
+        var edit = await _client.PatchAsJsonAsync(PagePath(child.Id), new UpdateWikiPageRequest(null, "## Agenda\n\n- item", child.Version, "Agenda"), ApiTestContext.Json, CancellationToken);
+        edit.EnsureSuccessStatusCode();
+        child = (await edit.Content.ReadFromJsonAsync<WikiPageView>(ApiTestContext.Json, CancellationToken))!;
+
+        var first = await DuplicateAsync(_client, child.Id);
+        var second = await DuplicateAsync(_client, child.Id);
+
+        Assert.Equal("Copy of Meeting notes", first.Title);
+        Assert.Equal(root.Id, first.ParentId);
+        Assert.Equal("## Agenda\n\n- item", first.ContentMarkdown);
+        Assert.Equal(child.ContentHtml, first.ContentHtml);
+        Assert.Equal(1, first.RevisionNumber);
+        // Last among the siblings, each copy after the one before it.
+        Assert.Equal(sibling.Position + 1, first.Position);
+        Assert.Equal(first.Position + 1, second.Position);
+        Assert.Equal("copy-of-meeting-notes", first.Slug);
+        Assert.Equal("copy-of-meeting-notes-2", second.Slug);
+
+        // One revision, by whoever duplicated; the original keeps its page, history and subpage.
+        var history = await _client.GetFromJsonAsync<List<WikiRevisionView>>($"{PagePath(first.Id)}/revisions", ApiTestContext.Json, CancellationToken);
+        Assert.Equal(_userId, Assert.Single(history!).AuthorId);
+        Assert.Equal(2, (await _client.GetFromJsonAsync<List<WikiRevisionView>>($"{PagePath(child.Id)}/revisions", ApiTestContext.Json, CancellationToken))!.Count);
+        var original = await _client.GetFromJsonAsync<WikiPageView>(PagePath(child.Id), ApiTestContext.Json, CancellationToken);
+        Assert.Equal((child.Version, child.RevisionNumber, child.Title, child.ContentMarkdown, child.Position), (original!.Version, original.RevisionNumber, original.Title, original.ContentMarkdown, original.Position));
+        Assert.Equal(1L, await CountAsync("SELECT count(*) FROM wiki.pages WHERE parent_id = ANY(@ids)", child.Id));
+        Assert.Equal(0L, await CountAsync("SELECT count(*) FROM wiki.pages WHERE parent_id = ANY(@ids)", first.Id, second.Id));
+        Assert.Equal(child.Id, (await _client.GetFromJsonAsync<WikiPageView>(PagePath(grandchild.Id), ApiTestContext.Json, CancellationToken))!.ParentId);
+
+        // A root page's copy is another root page, and a copy can be nested under at once.
+        var rootCopy = await DuplicateAsync(_client, root.Id);
+        Assert.Null(rootCopy.ParentId);
+        Assert.Equal("Copy of Template", rootCopy.Title);
+        Assert.Equal(rootCopy.Id, (await CreateAsync("Under the copy", "x", rootCopy.Id)).ParentId);
+    }
+
+    [Fact]
+    public async Task a_duplicate_carries_the_page_s_permission_rules_and_never_reaches_further()
+    {
+        var (readerId, reader) = await JoinAsync(OrgRole.Member);
+        var (_, outsider) = await JoinAsync(OrgRole.Member);
+        var (_, guest) = await JoinAsync(OrgRole.Guest);
+        using var _1 = reader; using var _2 = outsider; using var _3 = guest;
+        var page = await CreateAsync("Salaries", "restricted");
+        await RestrictAsync(page.Id, new WikiPagePermissionView(WikiPermissionSubjectKind.User, _userId, WikiPermissionAccess.Write),
+            new WikiPagePermissionView(WikiPermissionSubjectKind.User, readerId, WikiPermissionAccess.Read));
+
+        // Cannot read it: the page does not exist for them, so neither does a copy.
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.PostAsync($"{PagePath(page.Id)}/duplicate", null, CancellationToken)).StatusCode);
+
+        var copy = await DuplicateAsync(_client, page.Id);
+        var rules = await _client.GetFromJsonAsync<List<WikiPagePermissionView>>($"{PagePath(copy.Id)}/permissions", ApiTestContext.Json, CancellationToken);
+        Assert.Equal(
+            [new WikiPagePermissionView(WikiPermissionSubjectKind.User, _userId, WikiPermissionAccess.Write), new WikiPagePermissionView(WikiPermissionSubjectKind.User, readerId, WikiPermissionAccess.Read)],
+            rules!.OrderByDescending(rule => rule.Access));
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(PagePath(copy.Id), CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync(PagePath(copy.Id), CancellationToken)).StatusCode);
+
+        // A reader's own copy is theirs to edit, and still closed to everyone the original is closed to.
+        var readersCopy = await DuplicateAsync(reader, page.Id);
+        var renamed = await reader.PatchAsJsonAsync(PagePath(readersCopy.Id), new UpdateWikiPageRequest("My salaries notes", null, readersCopy.Version, null), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(PagePath(readersCopy.Id), CancellationToken)).StatusCode);
+        var untouched = await reader.PatchAsJsonAsync(PagePath(page.Id), new UpdateWikiPageRequest(null, "defaced", page.Version, null), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, untouched.StatusCode);
+
+        // A Guest reads the open pages of the project but creates none.
+        var open = await CreateAsync("Handbook", "open");
+        Assert.Equal(HttpStatusCode.OK, (await guest.GetAsync(PagePath(open.Id), CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.PostAsync($"{PagePath(open.Id)}/duplicate", null, CancellationToken)).StatusCode);
+        Assert.Equal(0L, await CountAsync("SELECT count(*) FROM wiki.pages WHERE project_id = ANY(@ids) AND title LIKE 'Copy of Handbook%'", _project.Id));
+    }
+
+    [Fact]
+    public async Task a_duplicate_keeps_its_images_after_the_original_is_deleted()
+    {
+        var page = await CreateAsync("Diagram", "placeholder");
+        var mine = await AttachToPageAsync(page.Id);
+        var unlinked = await AttachToPageAsync(page.Id);
+        var other = await CreateAsync("Elsewhere", "other");
+        var foreign = await AttachToPageAsync(other.Id);
+        string Link(Guid id) => $"/api/v1/orgs/wiki-tests/attachments/{id}/download";
+        var edit = await _client.PatchAsJsonAsync(PagePath(page.Id),
+            new UpdateWikiPageRequest(null, $"![a]({Link(mine)}) again ![a]({Link(mine)}) and [b]({Link(foreign)})", page.Version, null), ApiTestContext.Json, CancellationToken);
+        edit.EnsureSuccessStatusCode();
+
+        var copy = await DuplicateAsync(_client, page.Id);
+
+        // Its own copy of the page's file, linked in place of the original; a file that
+        // belongs elsewhere keeps its link, and a file the content no longer shows is not copied.
+        Assert.DoesNotContain(mine.ToString(), copy.ContentMarkdown);
+        Assert.Contains(Link(foreign), copy.ContentMarkdown);
+        Assert.Equal(1L, await CountAsync("SELECT count(*) FROM work.attachments WHERE wiki_page_id = ANY(@ids) AND status = 1", copy.Id));
+        Assert.Equal(2L, await CountAsync("SELECT count(*) FROM work.attachments WHERE id = ANY(@ids)", mine, unlinked));
+        var copied = Guid.Parse(copy.ContentMarkdown.Split("/attachments/")[1][..36]);
+        Assert.Equal(2, copy.ContentMarkdown.Split(Link(copied)).Length - 1);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync(PagePath(page.Id), CancellationToken)).StatusCode);
+        await using (var scope = _context.Factory.Services.CreateAsyncScope())
+            await new WikiPagesDeletedHandler(scope.ServiceProvider.GetRequiredService<WorkItemsDbContext>(),
+                    scope.ServiceProvider.GetRequiredService<AmbientCurrentTenant>(), scope.ServiceProvider.GetRequiredService<IBlobStorage>())
+                .HandleAsync(new WikiPagesDeleted(_organization.Id, _project.Id, [page.Id]), CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync(Link(mine), CancellationToken)).StatusCode);
+        var download = await _client.GetAsync(Link(copied), CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("notes", await download.Content.ReadAsStringAsync(CancellationToken));
+    }
+
+    private async Task<WikiPageView> DuplicateAsync(HttpClient client, Guid pageId)
+    {
+        var response = await client.PostAsync($"{PagePath(pageId)}/duplicate", null, CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(CancellationToken));
+        return (await response.Content.ReadFromJsonAsync<WikiPageView>(ApiTestContext.Json, CancellationToken))!;
     }
 
     private async Task<(string UserId, HttpClient Client)> JoinAsync(OrgRole role)

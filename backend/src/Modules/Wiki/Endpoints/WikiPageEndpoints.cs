@@ -58,6 +58,7 @@ public static partial class WikiPageEndpoints
         var pages = api.MapGroup("/orgs/{orgSlug}/wiki/pages").WithTags("Wiki").RequireAuthorization();
         pages.MapGet("/{pageId:guid}", Get).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         pages.MapPatch("/{pageId:guid}", Update).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        pages.MapPost("/{pageId:guid}/duplicate", Duplicate).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         pages.MapPost("/{pageId:guid}/move", Move).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         pages.MapDelete("/{pageId:guid}", Delete).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         pages.MapGet("/{pageId:guid}/revisions", Revisions).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
@@ -112,6 +113,78 @@ public static partial class WikiPageEndpoints
         // Access is cached per person for the whole tree, and a page it has never seen reads
         // as invisible: without this a sub-page under a page made a moment ago is a 404.
         await access.InvalidateAsync(project.Id, ct);
+        return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/wiki/pages/{page.Id}", View(page, revision));
+    }
+
+    /// <summary>
+    /// A copy of one page beside the original: same parent, last among its siblings, titled
+    /// "Copy of ...". It takes the current content, the page's own permission rules and its
+    /// own copies of the files the content shows; it takes neither the history nor the
+    /// subpages, and a copy of the Factory section's root is an ordinary page.
+    /// </summary>
+    private static async Task<IResult> Duplicate(Guid pageId, WikiDbContext db, ICurrentUser user, IWikiPageAccess access,
+        IProjectAccess projects, IWikiPageAttachments attachments, TimeProvider clock, IWorkItemLookup items,
+        TenancyDbContext tenancy, HttpContext http, CancellationToken ct)
+    {
+        var userId = user.UserId!;
+        var source = await FindVisibleAsync(db, access, userId, pageId, ct);
+        if (source is null) return Results.NotFound();
+        // The rights of creating a page, on a route that names a page instead of a project.
+        if (await projects.GetProjectRoleAsync(userId, source.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member))
+            return Results.Problem(title: "Duplicating a page needs the Member role in its project.", statusCode: StatusCodes.Status403Forbidden);
+        if (await WriteRefusalAsync(http, tenancy, source.ProjectId, ct) is { } readOnly) return readOnly;
+        if (source.ParentId is { } parentId && !await access.CanWriteAsync(parentId, source.ProjectId, userId, ct))
+            return Results.Problem(title: "You are not allowed to add pages beside this one.", statusCode: StatusCodes.Status403Forbidden);
+        var current = await db.PageRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.CurrentRevisionId, ct);
+        if (current is null) return Results.NotFound();
+
+        var title = $"Copy of {source.Title}";
+        if (title.Length > 500) title = title[..500].TrimEnd();
+        var now = clock.GetUtcNow();
+        var page = new WikiPage
+        {
+            OrganizationId = source.OrganizationId, ProjectId = source.ProjectId, ParentId = source.ParentId,
+            Slug = await UniqueSlugAsync(db, source.ProjectId, source.ParentId, title, null, ct), Title = title,
+            Position = await NextPositionAsync(db, source.ProjectId, source.ParentId, ct),
+            CreatedBy = userId, CreatedAt = now, UpdatedAt = now
+        };
+        // Files before the page: they are in another module's tables and the object store, so
+        // they cannot share the page's transaction. A refusal here has created nothing, and a
+        // page that then fails to save takes its copies back.
+        var files = await attachments.CopyAsync(source.ProjectId, source.Id, page.Id, userId, current.ContentMarkdown, ct);
+        if (files.Refusal is { } plan)
+            return Results.Problem(plan.Reason, title: "Plan limit reached.", type: ProblemTypes.PlanLimit,
+                statusCode: StatusCodes.Status402PaymentRequired,
+                extensions: new Dictionary<string, object?> { ["limit"] = plan.Limit, ["upgradeUrl"] = plan.UpgradeUrl });
+        var revision = NewRevision(page, 1, files.Markdown, userId, now, null);
+        try
+        {
+            page.CurrentRevisionId = revision.Id;
+            page.Updated(userId, "created");
+            db.Pages.Add(page); db.PageRevisions.Add(revision);
+            var rules = await db.PagePermissions.AsNoTracking().Where(rule => rule.PageId == source.Id).ToListAsync(ct);
+            // The same rules, so a restricted page's copy reaches nobody new. One exception
+            // keeps the copy usable: whoever may read the original but not write it gets
+            // write on their own copy - of content they could already read.
+            if (rules.Count > 0 && !await access.CanWriteAsync(source.Id, source.ProjectId, userId, ct))
+            {
+                rules.RemoveAll(rule => rule.SubjectKind == WikiPermissionSubjectKind.User && rule.SubjectId == userId);
+                rules.Add(new WikiPagePermission { SubjectKind = WikiPermissionSubjectKind.User, SubjectId = userId, Access = WikiPermissionAccess.Write });
+            }
+            foreach (var rule in rules) db.PagePermissions.Add(new WikiPagePermission
+            {
+                OrganizationId = page.OrganizationId, PageId = page.Id, SubjectKind = rule.SubjectKind,
+                SubjectId = rule.SubjectId, Access = rule.Access,
+            });
+            await ReplaceItemLinksAsync(db, page, revision, items, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            await attachments.DiscardAsync(page.ProjectId, page.Id, CancellationToken.None);
+            throw;
+        }
+        await access.InvalidateAsync(page.ProjectId, ct);
         return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/wiki/pages/{page.Id}", View(page, revision));
     }
 
