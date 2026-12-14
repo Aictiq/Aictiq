@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FilePlus, Loader2, Lock, Plus, RotateCcw, Trash2 } from '@lucide/vue'
+import { Copy, FilePlus, Loader2, Lock, Plus, RotateCcw, Trash2 } from '@lucide/vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
@@ -16,6 +16,7 @@ import { listTeams } from '@/api/teams'
 import {
   createWikiPage,
   deleteWikiPage,
+  duplicateWikiPage,
   getWikiPage,
   replaceWikiPermissions,
   restoreWikiRevision,
@@ -47,6 +48,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { useShortcut } from '@/composables/useShortcuts'
 import { useToast } from '@/composables/useToast'
+import { useProjectsStore } from '@/stores/projects'
 import { since } from '@/lib/claims'
 import { wikiOutline } from '@/lib/wiki'
 import { ConflictError } from '@/utils/api'
@@ -257,6 +259,28 @@ const create = useMutation({
     summary.value = ''
     recoveredDraft.value = null
     editing.value = true
+  },
+  onError: (error) => toast.error(error),
+})
+
+// Duplicating is creating a page, so it is offered to whoever may create one: a project
+// Member or above, in a project that is not archived. The API decides; this only hides a
+// button that would be refused.
+const projects = useProjectsStore()
+const canCreatePages = computed(() => {
+  const project = projects.projects.find((entry) => entry.key === props.projectKey)
+  return !!project && !project.isArchived && project.role !== 'guest'
+})
+
+/** The copy lands beside the original and opens for reading, ready to rename and edit. */
+const duplicate = useMutation({
+  mutationFn: (id: string) => duplicateWikiPage(props.slug, id),
+  onSuccess: async (value) => {
+    await client.invalidateQueries({ queryKey: ['wiki-tree', props.slug, props.projectKey] })
+    const original = current.value?.title ?? 'page'
+    client.setQueryData(['wiki-page', props.slug, value.id], value)
+    select(value.id)
+    toast.success(`Duplicated “${original}”.`)
   },
   onError: (error) => toast.error(error),
 })
@@ -578,6 +602,21 @@ async function savePermissions() {
               >
                 <FilePlus class="size-3.5" aria-hidden="true" />
                 Add subpage
+              </Button>
+              <Button
+                v-if="canCreatePages"
+                variant="outline"
+                size="sm"
+                :disabled="duplicate.isPending.value"
+                @click="duplicate.mutate(current.id)"
+              >
+                <Loader2
+                  v-if="duplicate.isPending.value"
+                  class="size-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+                Duplicate
               </Button>
               <Button variant="destructive" size="sm" @click="openDelete">
                 <Trash2 class="size-3.5" aria-hidden="true" />

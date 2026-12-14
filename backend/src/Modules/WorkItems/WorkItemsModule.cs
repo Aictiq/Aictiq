@@ -27,6 +27,7 @@ public static class WorkItemsModule
         services.AddModuleDbContext<WorkItemsDbContext>("work");
         services.AddScoped<IStorageUsageSource, WorkItemsStorageUsageSource>();
         services.AddScoped<IProjectChatAttachments, WorkItemsProjectChatAttachments>();
+        services.AddScoped<IWikiPageAttachments, WorkItemsWikiPageAttachments>();
         services.AddScoped<IWorkItemLookup, WorkItemLookup>();
         services.AddScoped<BoardMoveService>();
         services.AddScoped<IProjectWorkflowAccess, ProjectWorkflowAccess>();

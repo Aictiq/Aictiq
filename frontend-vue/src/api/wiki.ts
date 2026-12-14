@@ -15,6 +15,8 @@ export const wikiTree = (slug: string, key: string) => apiFetch<WikiTreePage[]>(
 export const createWikiPage = (slug: string, key: string, body: { parentId?: string | null; title: string; contentMd: string }) => apiFetch<WikiPage>(`${projectBase(slug, key)}/pages`, { method: 'POST', body })
 export const getWikiPage = (slug: string, id: string) => apiFetch<WikiPage>(pageBase(slug, id))
 export const updateWikiPage = (slug: string, id: string, body: { title?: string; contentMd?: string; version: number; summary?: string }) => apiFetch<WikiPage>(pageBase(slug, id), { method: 'PATCH', body })
+/** A copy beside the original: same parent, last sibling, titled `Copy of ...`, one fresh revision. */
+export const duplicateWikiPage = (slug: string, id: string) => apiFetch<WikiPage>(`${pageBase(slug, id)}/duplicate`, { method: 'POST' })
 export const deleteWikiPage = (slug: string, id: string) => apiFetch<void>(pageBase(slug, id), { method: 'DELETE' })
 export const moveWikiPage = (slug: string, id: string, body: { parentId: string | null; position: number; version: number }) => apiFetch<WikiPage>(`${pageBase(slug, id)}/move`, { method: 'POST', body })
 export const wikiRevisions = (slug: string, id: string) => apiFetch<WikiRevision[]>(`${pageBase(slug, id)}/revisions`)
