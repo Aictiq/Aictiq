@@ -225,6 +225,36 @@ secrets, and sending data to hosts other than the Aictiq API, the configured git
 and the model provider. The agent is instructed to refuse and flag an unsafe request
 in its result or an item comment while continuing the legitimate work.
 
+So that a run can add a dependency its work needs, the policy also allows downloads from
+a fixed list of package registries and build-tool hosts, and from registries the
+repository already configures in files committed on its default branch (`.npmrc`,
+`nuget.config`, `pip.conf` and similar):
+
+| For | Hosts |
+| --- | --- |
+| JavaScript | `registry.npmjs.org`, `registry.yarnpkg.com`, `nodejs.org` |
+| .NET | `api.nuget.org`, `www.nuget.org`, `builds.dotnet.microsoft.com`, `dotnetcli.azureedge.net`, `aka.ms` |
+| Python | `pypi.org`, `files.pythonhosted.org` |
+| Rust | `crates.io`, `index.crates.io`, `static.crates.io`, `static.rust-lang.org` |
+| Go | `proxy.golang.org`, `sum.golang.org` |
+| Java and Kotlin | `repo.maven.apache.org`, `repo1.maven.org`, `plugins.gradle.org`, `services.gradle.org` |
+| Ruby and PHP | `rubygems.org`, `repo.packagist.org`, `packagist.org` |
+| Test browsers | `cdn.playwright.dev`, `playwright.download.prss.microsoft.com` |
+| Container images | `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com`, `mcr.microsoft.com`, `ghcr.io` |
+| Release binaries fetched by install scripts | `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `raw.githubusercontent.com` |
+
+These hosts are download only, the GitHub hosts included. The policy forbids publishing
+or pushing to a registry, logging in to one, sending data to any of these hosts, and
+adding or changing registry sources, mirrors or their credentials. The agent is told to
+use the repository's own package manager, commit the lockfile changes, and prefer
+lockfile-based installs when it adds no dependency. The list is fixed in the server's
+code (`SecurityPreamble.DependencyDownloadHosts`); a project, playbook or item cannot
+extend it.
+
+The policy is an instruction to the agent, not a network block: nothing on the runner
+stops a connection to another host. Installing a package also runs its install scripts
+as the runner's OS user, so the list limits where packages come from, not what they do.
+
 The claim response supplies this policy separately as `systemPrompt` and also at the
 start of `prompt` for older runners. Claude receives the fixed policy through
 `--append-system-prompt`, with playbook and item text on stdin. Codex receives it first

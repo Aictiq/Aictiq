@@ -71,6 +71,18 @@ dedicated to one trusted organization, and run every setup command below as the 
 unprivileged account that will run the service. Do not put unrelated organizations' secrets
 or repositories on it.
 
+Every run starts with a code-owned security policy that tells the agent which hosts it may
+reach: the Aictiq API, the run's git host, the model provider, and a fixed list of package
+registries and build-tool hosts it may download dependencies from (npm, NuGet, PyPI,
+crates.io, the Go proxy, Maven Central, Gradle, RubyGems, Packagist, Playwright browsers,
+Docker Hub, MCR, GHCR and GitHub release downloads), plus registries the repository already
+configures in files committed on its default branch. Those hosts are download only: no
+publishing, no registry login, no changed registry sources. The
+[full list](cli.md#aictiq-runner---executing-factory-runs) is fixed in code and cannot be extended from a project,
+playbook or item. This policy is prompt text, not a firewall, and a package's install
+scripts run with the runner user's access, so the dedicated machine is still what contains
+a bad dependency.
+
 Install Node.js, Git, the GitHub CLI (`gh`), and Aictiq's CLI:
 
 ```bash
