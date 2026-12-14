@@ -399,6 +399,23 @@
   border-radius: var(--radius-md);
   cursor: pointer;
 }
+/* A drawn diagram keeps its natural size so its text stays readable; a wide one scrolls
+   inside its own box, like wide code, instead of widening the page. */
+.aictiq-markdown .aictiq-diagram {
+  margin-block: 0.75em;
+  overflow-x: auto;
+}
+.aictiq-markdown .aictiq-diagram img {
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+.aictiq-markdown .aictiq-diagram-error {
+  margin-top: -0.4em;
+  font-size: 0.85em;
+  color: var(--destructive);
+}
 .aictiq-markdown a img {
   cursor: pointer;
 }
