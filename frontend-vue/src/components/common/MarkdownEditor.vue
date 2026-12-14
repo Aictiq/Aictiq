@@ -13,12 +13,13 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import { EditorContent, Extension, useEditor } from '@tiptap/vue-3'
-import { Bold, Code, Hash, List, ListTodo, Minus, Paperclip, Plus, Table as TableIcon, Trash2 } from '@lucide/vue'
+import { Bold, Code, Eye, Hash, List, ListTodo, Minus, Paperclip, Pencil, Plus, Table as TableIcon, Trash2 } from '@lucide/vue'
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { routerKey, useRouter } from 'vue-router'
 
 import { searchProject, type SearchItem } from '@/api/search'
 import EmojiPicker from '@/components/common/EmojiPicker.vue'
+import MarkdownView from '@/components/common/Markdown.vue'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import { useResolvedItemKeys } from '@/composables/useResolvedItemKeys'
 import { useToast } from '@/composables/useToast'
@@ -50,6 +51,8 @@ const props = withDefaults(
     projectKey?: string
     /** Show `#KEY` references to existing tickets as links that open them. Needs slug and projectKey. */
     linkTickets?: boolean
+    /** Offer a toggle between editing and the page as readers will see it. Needs a router. */
+    preview?: boolean
   }>(),
   {
     placeholder: 'Write a description…',
@@ -62,6 +65,7 @@ const props = withDefaults(
     slug: undefined,
     projectKey: undefined,
     linkTickets: false,
+    preview: false,
   },
 )
 const emit = defineEmits<{ 'update:modelValue': [markdown: string]; blur: [] }>()
@@ -71,6 +75,9 @@ const uploading = ref(0)
 // editor mounted without a router still works and simply offers no link.
 const uploadRouter = props.upload ? inject(routerKey, null) : null
 const fileInput = ref<HTMLInputElement | null>(null)
+// The editor stays mounted behind the preview, so the cursor and undo history survive a look.
+const previewing = ref(false)
+const locked = computed(() => props.disabled || previewing.value)
 defineExpose({
   uploading: computed(() => uploading.value > 0),
   focus: () => editor.value?.commands.focus('end'),
@@ -447,14 +454,14 @@ onBeforeUnmount(() => editor.value?.destroy())
         class="text-muted-foreground hover:text-foreground hover:bg-accent inline-flex size-7 items-center justify-center rounded disabled:opacity-50"
         :aria-label="action.label"
         :title="action.label"
-        :disabled="disabled"
+        :disabled="locked"
         @click="action.run()"
       >
         <component :is="action.icon" class="size-4" aria-hidden="true" />
       </button>
-      <EmojiPicker :disabled="disabled || !editor?.isEditable" @open="rememberEmojiSelection" @select="insertEmoji" />
+      <EmojiPicker :disabled="locked || !editor?.isEditable" @open="rememberEmojiSelection" @select="insertEmoji" />
       <div
-        v-if="inTable && !disabled"
+        v-if="inTable && !locked"
         class="bg-primary text-primary-foreground ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-md whitespace-nowrap py-0.5 pr-0.5 pl-2 shadow-sm"
         role="group"
         aria-label="Table"
@@ -480,7 +487,7 @@ onBeforeUnmount(() => editor.value?.destroy())
         class="text-muted-foreground hover:text-foreground hover:bg-accent inline-flex size-7 items-center justify-center rounded disabled:opacity-50"
         aria-label="Insert ticket reference"
         title="Insert ticket reference"
-        :disabled="disabled || editor?.isActive('codeBlock') || editor?.isActive('code')"
+        :disabled="locked || editor?.isActive('codeBlock') || editor?.isActive('code')"
         @mousedown.prevent
         @click="insertTicketTrigger"
       >
@@ -492,7 +499,7 @@ onBeforeUnmount(() => editor.value?.destroy())
           class="text-muted-foreground hover:text-foreground hover:bg-accent inline-flex size-7 items-center justify-center rounded disabled:opacity-50"
           aria-label="Attach file"
           title="Attach file"
-          :disabled="disabled"
+          :disabled="locked"
           @click="fileInput?.click()"
         >
           <Paperclip class="size-4" aria-hidden="true" />
@@ -500,8 +507,27 @@ onBeforeUnmount(() => editor.value?.destroy())
         <input ref="fileInput" type="file" class="hidden" multiple :accept="accept" @change="pickFiles" />
         <span v-if="uploading" class="text-muted-foreground ml-auto px-2 text-xs" role="status">Uploading…</span>
       </template>
+      <button
+        v-if="preview"
+        type="button"
+        class="text-muted-foreground hover:text-foreground hover:bg-accent ml-auto inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium"
+        :aria-pressed="previewing"
+        data-testid="editor-preview-toggle"
+        @click="previewing = !previewing"
+      >
+        <component :is="previewing ? Pencil : Eye" class="size-3.5" aria-hidden="true" />
+        {{ previewing ? 'Edit' : 'Preview' }}
+      </button>
     </div>
-    <EditorContent :editor="editor" />
+    <EditorContent v-show="!previewing" :editor="editor" />
+    <MarkdownView
+      v-if="previewing"
+      :class="[compact ? 'min-h-20' : 'min-h-44', 'px-3 py-2']"
+      :source="modelValue"
+      :slug="slug"
+      :project-key="projectKey"
+      data-testid="editor-preview"
+    />
     <div
       v-if="ticket"
       class="bg-popover text-popover-foreground absolute z-50 w-80 max-w-full overflow-hidden rounded-md border py-1 text-sm shadow-md"
