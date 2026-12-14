@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Copy, FilePlus, Loader2, Lock, Plus, RotateCcw, Trash2 } from '@lucide/vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 import {
   attachmentAccept,
@@ -50,7 +50,12 @@ import { useShortcut } from '@/composables/useShortcuts'
 import { useToast } from '@/composables/useToast'
 import { useProjectsStore } from '@/stores/projects'
 import { since } from '@/lib/claims'
-import { wikiOutline } from '@/lib/wiki'
+import {
+  loadCollapsedWikiPages,
+  saveCollapsedWikiPages,
+  wikiAncestorIds,
+  wikiOutline,
+} from '@/lib/wiki'
 import { ConflictError } from '@/utils/api'
 
 /**
@@ -151,6 +156,47 @@ function select(id: string) {
   conflict.value = false
 }
 
+// ── Collapsing the tree ─────────────────────────────────────────────────────────────
+// Everything is expanded until someone collapses a branch; the choice stays in this browser,
+// per project.
+const collapsed = ref(loadCollapsedWikiPages(props.slug, props.projectKey))
+const treeScroller = ref<HTMLElement | null>(null)
+
+function setCollapsed(next: Set<string>) {
+  collapsed.value = next
+  saveCollapsedWikiPages(props.slug, props.projectKey, next)
+}
+
+function toggleCollapsed(id: string) {
+  const next = new Set(collapsed.value)
+  if (!next.delete(id)) next.add(id)
+  setCollapsed(next)
+}
+
+// The tree always shows the open page: however it was opened (click, link, direct URL), the
+// collapsed pages above it expand and its row scrolls into the tree's own view.
+watch(
+  [selectedId, tree.data],
+  async ([id, pages]) => {
+    if (!id || !pages) return
+    const hidden = wikiAncestorIds(pages, id).filter((ancestor) => collapsed.value.has(ancestor))
+    if (hidden.length) {
+      const next = new Set(collapsed.value)
+      for (const ancestor of hidden) next.delete(ancestor)
+      setCollapsed(next)
+    }
+    await nextTick()
+    const scroller = treeScroller.value
+    const row = scroller?.querySelector<HTMLElement>(`[data-wiki-page="${CSS.escape(id)}"]`)
+    if (!scroller || !row) return
+    const area = scroller.getBoundingClientRect()
+    const box = row.getBoundingClientRect()
+    if (box.top < area.top) scroller.scrollTop -= area.top - box.top
+    else if (box.bottom > area.bottom) scroller.scrollTop += box.bottom - area.bottom
+  },
+  { immediate: true },
+)
+
 // ── Edit / save / cancel ────────────────────────────────────────────────────────────
 let draftTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -158,6 +204,7 @@ watch(
   () => [props.slug, props.projectKey],
   () => {
     clearTimeout(draftTimer)
+    collapsed.value = loadCollapsedWikiPages(props.slug, props.projectKey)
     selectedId.value = props.pageId ?? ''
     editing.value = false
     conflict.value = false
@@ -535,13 +582,14 @@ async function savePermissions() {
 
 <template>
   <AppShell>
-    <main
-      class="grid grid-cols-1 md:min-h-[calc(100vh-4rem)] md:grid-cols-[16rem_minmax(0,1fr)_14rem]"
-    >
+    <!-- From md up the grid fills the shell's scroll area exactly and each column scrolls on its
+         own, so a long tree and a long page never move each other. -->
+    <main class="grid grid-cols-1 md:h-full md:grid-cols-[16rem_minmax(0,1fr)_14rem]">
       <aside
-        class="max-h-[40vh] overflow-y-auto border-b p-4 md:max-h-none md:border-r md:border-b-0"
+        class="flex max-h-[40vh] min-h-0 flex-col border-b md:max-h-none md:border-r md:border-b-0"
+        aria-label="Wiki pages"
       >
-        <div class="mb-3 flex items-center justify-between">
+        <div class="flex flex-none items-center justify-between px-4 pt-4 pb-3">
           <h1 class="font-semibold">Wiki</h1>
           <Button
             size="sm"
@@ -558,11 +606,18 @@ async function savePermissions() {
             New
           </Button>
         </div>
-        <WikiPageTree
-          :pages="tree.data.value ?? []"
-          :selected-id="selectedId"
-          @select="select($event.id)"
+        <div
+          ref="treeScroller"
+          class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4"
+          data-testid="wiki-tree"
         >
+          <WikiPageTree
+            :pages="tree.data.value ?? []"
+            :selected-id="selectedId"
+            :collapsed-ids="collapsed"
+            @select="select($event.id)"
+            @toggle="toggleCollapsed($event.id)"
+          >
           <template #actions="{ page: entry }">
             <button
               class="text-muted-foreground hover:text-foreground mr-1 flex-none rounded p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50"
@@ -574,10 +629,11 @@ async function savePermissions() {
               <Plus class="size-3.5" aria-hidden="true" />
             </button>
           </template>
-        </WikiPageTree>
+          </WikiPageTree>
+        </div>
       </aside>
 
-      <section class="min-w-0 p-4 sm:p-6">
+      <section class="min-w-0 p-4 sm:p-6 md:overflow-y-auto" data-testid="wiki-content">
         <p v-if="page.isLoading.value" class="text-muted-foreground">Loading page…</p>
 
         <template v-else-if="current">
@@ -666,7 +722,7 @@ async function savePermissions() {
         <p v-else class="text-muted-foreground">Select a page or create the first one.</p>
       </section>
 
-      <aside class="border-t p-4 md:border-t-0 md:border-l">
+      <aside class="border-t p-4 md:overflow-y-auto md:border-t-0 md:border-l">
         <h2 class="text-sm font-semibold">History</h2>
         <ol class="mt-3 space-y-1">
           <li v-for="revision in revisionList" :key="revision.number">
