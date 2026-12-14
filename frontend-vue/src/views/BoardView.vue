@@ -35,6 +35,7 @@ import PriorityIcon from '@/components/common/PriorityIcon.vue'
 import UserSelect from '@/components/common/UserSelect.vue'
 import AssigneeSelect from '@/components/items/AssigneeSelect.vue'
 import ItemFilterBar from '@/components/items/ItemFilterBar.vue'
+import SprintFilterSelect from '@/components/items/SprintFilterSelect.vue'
 import AppShell from '@/components/shell/AppShell.vue'
 import { useItemModal } from '@/composables/useItemModal'
 import { itemQueryError, useItemQueryParams } from '@/composables/useItemQueryParams'
@@ -638,6 +639,7 @@ watch(
           />
           <div class="flex items-center gap-1.5">
             <Filter class="text-muted-foreground size-4" aria-hidden="true" />
+            <SprintFilterSelect :filter="filter" @update:filter="updateQuery({ f: $event })" />
             <button
               type="button"
               class="border-input bg-background h-8 rounded-lg border px-2.5 text-sm whitespace-nowrap"
