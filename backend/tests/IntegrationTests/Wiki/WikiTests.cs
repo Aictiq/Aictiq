@@ -314,6 +314,22 @@ public sealed class WikiTests(PostgresFixture postgres, GarageFixture garage) : 
     }
 
     [Fact]
+    public async Task organization_search_names_the_project_of_each_page_even_an_archived_one()
+    {
+        await CreateItemAsync("Anything, so the project is searched");
+        var page = await CreateAsync("Deployment runbook", "Run the deployment checklist before releasing.");
+        (await _client.PostAsync($"/api/v1/orgs/wiki-tests/projects/{_project.Key}/archive", null, CancellationToken)).EnsureSuccessStatusCode();
+
+        var result = await _client.GetFromJsonAsync<SearchResponse>("/api/v1/orgs/wiki-tests/search?q=deployment", ApiTestContext.Json, CancellationToken);
+
+        var found = Assert.Single(result!.Pages);
+        Assert.Equal((page.Id, _project.Key, page.Slug), (found.Id, found.ProjectKey, found.Slug));
+        // What the link opens: the page itself and the tree beside it.
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync(PagePath(page.Id), CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync($"/api/v1/orgs/wiki-tests/projects/{found.ProjectKey}/wiki/tree", CancellationToken)).StatusCode);
+    }
+
+    [Fact]
     public async Task page_item_links_are_replaced_and_backlinks_are_exposed()
     {
         var item = await CreateItemAsync("Referenced item");

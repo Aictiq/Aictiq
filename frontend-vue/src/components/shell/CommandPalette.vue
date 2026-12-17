@@ -8,7 +8,9 @@ import KeyChip from '@/components/common/KeyChip.vue'
 import SearchSnippet from '@/components/common/SearchSnippet.vue'
 import { parsePaletteMode, useCommandStore, type Command } from '@/composables/useCommands'
 import { useFocusTrap } from '@/composables/useFocusTrap'
+import { useItemModal } from '@/composables/useItemModal'
 import { useShortcut } from '@/composables/useShortcuts'
+import { wikiPath } from '@/router/paths'
 import { useOrganizationsStore } from '@/stores/organizations'
 
 /**
@@ -23,6 +25,7 @@ import { useOrganizationsStore } from '@/stores/organizations'
 const store = useCommandStore()
 const organizations = useOrganizationsStore()
 const router = useRouter()
+const itemModal = useItemModal()
 
 const input = ref<HTMLInputElement | null>(null)
 const dialog = ref<HTMLElement | null>(null)
@@ -123,6 +126,16 @@ async function openSearch() {
   await router.push({ name: 'search', query: { q } })
 }
 
+function openItem(key: string, commentId?: string) {
+  store.hide()
+  itemModal.open(key, commentId)
+}
+
+/** The link itself navigates. A click that opens a new tab leaves the palette as it is. */
+function followedPage(event: MouseEvent) {
+  if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) store.hide()
+}
+
 function indexOf(command: Command) {
   return flat.value.indexOf(command)
 }
@@ -198,7 +211,7 @@ function indexOf(command: Command) {
               :key="item.id"
               type="button"
               class="hover:bg-accent/60 flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px]"
-              @click="openSearch"
+              @click="openItem(item.key)"
             >
               <KeyChip :label="item.key" /><span class="flex-1 truncate">{{ item.title }}</span>
             </button>
@@ -208,22 +221,22 @@ function indexOf(command: Command) {
               :key="comment.id"
               type="button"
               class="hover:bg-accent/60 flex w-full flex-col items-start gap-1 rounded px-2 py-1.5 text-left text-[13px]"
-              @click="openSearch"
+              @click="openItem(comment.itemKey, comment.id)"
             >
               <span class="flex items-center gap-2"><KeyChip :label="comment.itemKey" /><span class="truncate">{{ comment.itemTitle }}</span></span>
               <span class="text-muted-foreground line-clamp-1 text-xs"><SearchSnippet :snippet="comment.snippet" /></span>
             </button>
             <p v-if="searchResults.pages.length" class="font-label px-2 pt-3 pb-1">Pages</p>
-            <button
+            <RouterLink
               v-for="page in searchResults.pages"
               :key="page.id"
-              type="button"
+              :to="wikiPath(organizations.currentSlug!, page.projectKey, page.id, page.slug)"
               class="hover:bg-accent/60 flex w-full flex-col items-start gap-1 rounded px-2 py-1.5 text-left text-[13px]"
-              @click="openSearch"
+              @click="followedPage"
             >
               <span class="flex min-w-0 items-center gap-2"><FileText class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" /><span class="truncate">{{ page.title }}</span></span>
               <span v-if="page.snippet" class="text-muted-foreground line-clamp-1 text-xs"><SearchSnippet :snippet="page.snippet" /></span>
-            </button>
+            </RouterLink>
             <p v-if="searchResults.items.length + searchResults.comments.length + searchResults.pages.length === 0" class="text-muted-foreground px-2 py-5 text-center text-xs">No matches.</p>
             <button type="button" class="text-primary mt-2 w-full rounded px-2 py-1.5 text-left text-xs hover:underline" @click="openSearch">View all results</button>
           </template>

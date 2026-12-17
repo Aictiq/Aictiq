@@ -56,7 +56,7 @@ export interface CommentPage {
   items: WorkItemComment[]
   page: number
   pageSize: number
-  total: number
+  totalCount: number
 }
 
 const base = (slug: string, itemKey: string) => `/orgs/${slug}/items/${itemKey}/comments`
