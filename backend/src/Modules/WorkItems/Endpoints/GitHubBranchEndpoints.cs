@@ -35,7 +35,7 @@ public static partial class GitHubBranchEndpoints
         var binding = await integrations.RepoBindings.AsNoTracking().SingleOrDefaultAsync(x => x.ProjectId == item.ProjectId && x.RepoId == request.RepoId, ct);
         if (binding is null || !await integrations.GitHubInstallations.AnyAsync(x => x.InstallationId == binding.InstallationId && x.Status == GitHubInstallationStatus.Active, ct)) return Results.NotFound();
         var name = Aictiq.SharedKernel.Text.BranchNames.For(item.Key, item.Title);
-        var branch = await github.CreateDefaultBranchAsync(binding.InstallationId, binding.FullName, name, ct);
+        var branch = await github.CreateDefaultBranchAsync(binding.InstallationId, binding.RepoId, binding.FullName, name, ct);
         var externalId = $"{binding.RepoId}:{name}";
         var link = await work.ItemLinks.SingleOrDefaultAsync(x => x.ItemId == item.Id && x.Provider == "github" && x.Kind == ItemLinkKind.Branch && x.ExternalId == externalId, ct);
         if (link is null)

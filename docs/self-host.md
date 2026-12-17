@@ -525,6 +525,48 @@ without its keys cannot decrypt them, and every channel would need connecting ag
 HTTP client logging and tracing are off for chat requests, because their URLs are
 credentials.
 
+## GitHub App
+
+Optional. A GitHub App lets an organization bind repositories to its projects: runs clone
+and push with short-lived tokens, and branches can be created from items. Register one App
+per instance and set these on the API:
+
+| Setting | Holds |
+| --- | --- |
+| `GitHub:AppId`, `GitHub:AppSlug` | The App's numeric id, and its name in `github.com/apps/<slug>` |
+| `GitHub:PrivateKey` | The App's private key, in PEM form |
+| `GitHub:WebhookSecret` | The webhook secret. It also signs the state of the connect flow. |
+| `GitHub:ClientId`, `GitHub:ClientSecret` | The App's OAuth client. Without both, nobody can connect a GitHub account; those already connected keep working. |
+
+As environment variables the colon becomes a double underscore (`GitHub__AppId`). The
+bundled compose file does not pass them, so add them to the `api` service in an override.
+
+In the App's settings on GitHub:
+
+- **Callback URL:** `${AICTIQ_URL}/integrations/github/setup`. This is required: GitHub refuses
+  the authorization step when it is missing.
+- **Request user authorization (OAuth) during installation:** turn it on. Connecting then takes
+  one trip to GitHub. If you leave it off, set the **Setup URL** to the same address; Aictiq
+  asks for the authorization separately.
+- **Webhook URL:** `${AICTIQ_URL}/webhooks/github`.
+- **Repository permissions:** Contents and Pull requests, read and write. Metadata is
+  always included.
+
+Aictiq links an installation only when the GitHub user who connects it administers **every**
+repository in it, because linking gives the organization access to all of them. An owner of
+the GitHub account always qualifies. An installation with no repositories is refused: select
+at least one first. In an organization that enforces SAML single sign-on, that person needs
+an active SSO session.
+
+A run's token covers one bound repository, with Contents and Pull requests access and nothing
+else the App was granted. GitHub therefore refuses a push that changes files under
+`.github/workflows`.
+
+**Upgrading:** versions before this check linked an installation to any organization whose
+admin named its id. Compare `integrations.github_installations` with the GitHub accounts you
+expect each organization to own, and delete any row that does not belong. Disconnecting in
+the app is not enough: the row stays, and the rightful organization cannot link it.
+
 ## Rate limits
 
 The API rate-limits by client address, except for requests carrying a personal access

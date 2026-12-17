@@ -20,4 +20,12 @@ public sealed class GitHubOptions
         && !string.IsNullOrWhiteSpace(AppSlug)
         && !string.IsNullOrWhiteSpace(PrivateKey)
         && !string.IsNullOrWhiteSpace(WebhookSecret);
+
+    /// <summary>
+    /// The App's OAuth client. Linking an installation needs it, because only a GitHub user
+    /// token proves who is asking; an already linked installation works without it.
+    /// </summary>
+    public bool CanAuthorizeUsers => IsConfigured
+        && !string.IsNullOrWhiteSpace(ClientId)
+        && !string.IsNullOrWhiteSpace(ClientSecret);
 }
