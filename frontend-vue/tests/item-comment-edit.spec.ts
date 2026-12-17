@@ -91,6 +91,11 @@ async function mountDetail(options: {
   comments?: WorkItemComment[]
   update?: (body: { bodyMarkdown: string }) => Response | Promise<Response>
   remove?: () => Response | Promise<Response>
+  hash?: string
+  /** Serves the comments in pages of this size. */
+  pageSize?: number
+  /** Holds back the item itself, so its comments arrive first. */
+  itemReady?: Promise<void>
 } = {}) {
   let entries = options.comments ?? [comment(), comment({
     id: 'reply',
@@ -119,9 +124,14 @@ async function mountDetail(options: {
     }
     if (/\/items\/PROJ-\d+$/.test(url)) {
       if (init?.method === 'PATCH') itemWrites.push(url)
+      await options.itemReady
       return response({ ...item, key: url.split('/').at(-1) })
     }
-    if (url.endsWith('/comments')) return response({ items: entries })
+    if (url.endsWith('/comments')) {
+      const size = options.pageSize ?? 50
+      const page = Number(new URL(String(input), 'http://localhost').searchParams.get('page') ?? 1)
+      return response({ items: entries.slice((page - 1) * size, page * size), totalCount: entries.length })
+    }
     if (url.endsWith('/history')) return response({ items: [] })
     if (url.endsWith('/runs')) return response({ items: [], totalCount: 0 })
     if (url.endsWith('/projects/PROJ')) return response({
@@ -137,7 +147,7 @@ async function mountDetail(options: {
     history: createMemoryHistory(),
     routes: [{ path: '/o/:slug/p/:projectKey/items/:itemKey', component: { template: '<div />' } }],
   })
-  await router.push('/o/acme/p/PROJ/items/PROJ-1')
+  await router.push(`/o/acme/p/PROJ/items/PROJ-1${options.hash ?? ''}`)
   await router.isReady()
   const organizations = useOrganizationsStore()
   organizations.organizations = [{
@@ -468,3 +478,42 @@ describe('ItemDetail own comment deletion', () => {
   })
 })
 
+describe('ItemDetail linked comment', () => {
+  const numbered = ['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => comment({ id, bodyHtml: `<p>${id}</p>` }))
+  const scrolledTo = () => {
+    const scroll = vi.fn()
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scroll(this.id)
+    })
+    return scroll
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it('scrolls to the comment also when the comments arrive before the item', async () => {
+    const scroll = scrolledTo()
+    let finish!: () => void
+    const itemReady = new Promise<void>((resolve) => { finish = resolve })
+    await mountDetail({ hash: '#comment-reply', itemReady })
+    expect(scroll).not.toHaveBeenCalled()
+    finish()
+    await flushPromises()
+    expect(scroll.mock.calls).toEqual([['comment-reply']])
+  })
+
+  it('loads older pages only as far back as the linked comment', async () => {
+    const scroll = scrolledTo()
+    const { wrapper } = await mountDetail({ comments: numbered, pageSize: 2, hash: '#comment-c3' })
+    expect(scroll.mock.calls).toEqual([['comment-c3']])
+    expect(wrapper.find('#comment-c4').exists()).toBe(true)
+    expect(wrapper.find('#comment-c5').exists()).toBe(false)
+  })
+
+  it('finds an older comment linked to while the item is already open', async () => {
+    const scroll = scrolledTo()
+    const { wrapper, router } = await mountDetail({ comments: numbered, pageSize: 2 })
+    expect(wrapper.find('#comment-c5').exists()).toBe(false)
+    await router.push({ hash: '#comment-c5' })
+    await flushPromises()
+    expect(scroll.mock.calls).toEqual([['comment-c5']])
+  })
+})

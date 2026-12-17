@@ -22,6 +22,8 @@ export interface SearchComment {
 export interface SearchPage {
   id: string
   projectId: string
+  /** From the API rather than the projects store, which does not list archived projects. */
+  projectKey: string
   slug: string
   title: string
   /** HTML-escaped text with server-owned <mark> delimiters. */
