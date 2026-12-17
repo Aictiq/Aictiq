@@ -150,7 +150,7 @@ public sealed class PasskeyTests(PostgresFixture postgres, GarageFixture garage)
         return client;
     }
 
-    private static async Task<PasskeySummary> AddAsync(
+    internal static async Task<PasskeySummary> AddAsync(
         HttpClient client, FakeAuthenticator authenticator, string name, CancellationToken ct)
     {
         var optionsResponse = await client.PostAsync("/api/v1/me/passkeys/options", null, ct);

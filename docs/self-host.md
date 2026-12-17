@@ -264,13 +264,23 @@ per account.
 
 Some accounts arrive already confirmed and are never asked:
 
-- **Invitations.** Registering from an invitation link with the address the invitation
-  was mailed to proves the mailbox, so the account is signed in straight away. A
-  forwarded invitation registered under a different address confirms by mail like any
-  other sign-up, and the confirmation link leads back to the invitation.
 - Sign-ins through Google or GitHub, whose providers already verified the address.
 - The seeded administrator and agents.
 - Anyone who completes a password reset: the reset link proves the same thing.
+
+An **invitation** is not proof of the mailbox: whoever sent it chose the address, so
+registering from one confirms by mail like any other sign-up, and the confirmation link
+leads back to the invitation. For the same reason the API and the invite dialog show an
+invitation's link only while email is unconfigured; once it is, the link goes to the
+invited address alone.
+
+Two events hand an account to whoever controls its mailbox: a completed password reset, and
+the first Google or GitHub sign-in that links to an existing account by its address. Both
+end every session, revoke the account's personal access tokens, remove its passkeys and
+cancel a pending email change, and mail the owner when tokens or passkeys were revoked.
+Anything that uses such a token, the CLI included, needs a new one afterwards. Providers
+already linked stay linked; review them in **Settings → Security** after a suspected
+takeover.
 
 | Setting | Environment variable (compose) | Default | Meaning |
 | --- | --- | --- | --- |
@@ -300,6 +310,7 @@ for at registration or forced by an organization.
   use **Sign in with a passkey** on the login page.
 - Signing in with Google or GitHub does not ask for the second factor - the provider
   does its own. Personal access tokens (the CLI, MCP and agents) are not affected either.
+- A password reset removes the account's passkeys; add them again afterwards.
 - Turning two-factor on or off, generating new recovery codes, using a recovery code,
   and adding or removing a passkey each send the person a security email when email is
   configured.

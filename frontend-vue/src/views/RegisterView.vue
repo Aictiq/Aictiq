@@ -30,12 +30,6 @@ const formError = ref<string | null>(describeExternalError(route.query.error))
 
 const next = computed(() => (typeof route.query.next === 'string' ? route.query.next : undefined))
 
-/**
- * The invitation they came from, when `next` is one. Sent with the registration: signing
- * up from an invitation with the address it was mailed to needs no confirmation mail.
- */
-const invitationToken = computed(() => next.value?.match(/^\/invite\/([^/?#]+)$/)?.[1])
-
 const captcha = ref<string | null>(null)
 const widget = useTemplateRef<InstanceType<typeof TurnstileWidget>>('widget')
 /** Set once the account exists but waits for its confirmation link. */
@@ -53,7 +47,6 @@ async function submit() {
         lastName: lastName.value,
         email: email.value.trim(),
         password: password.value,
-        invitationToken: invitationToken.value,
         next: next.value,
       },
       captcha.value,

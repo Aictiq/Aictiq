@@ -199,9 +199,12 @@ test(
                             invitations.push(invitation)
                             return json({
                                 invitation,
-                                token: 'nonfunctional-fixture',
+                                // As the API answers: a mailed link is not returned to the inviter.
+                                token: scenario.emailSent ? null : 'nonfunctional-fixture',
                                 emailSent: scenario.emailSent,
-                                acceptUrl: `${baseURL}/invite/nonfunctional-fixture-${'x'.repeat(64)}-${writes.length}`,
+                                acceptUrl: scenario.emailSent
+                                    ? null
+                                    : `${baseURL}/invite/nonfunctional-fixture-${'x'.repeat(64)}-${writes.length}`,
                             })
                         }
                     }
@@ -244,25 +247,34 @@ test(
                 assert.equal(await page.getByRole('dialog').count(), 1)
                 assert.equal(
                     await dialog.getByRole('button', { name: /^Copy the link for / }).count(),
-                    scenario.count,
+                    scenario.emailSent ? 0 : scenario.count,
+                )
+                assert.equal(
+                    await dialog.getByText('Link sent by email', { exact: true }).count(),
+                    scenario.emailSent ? scenario.count : 0,
                 )
                 await dialog
                     .getByRole('heading', {
-                        name: scenario.emailSent ? 'Invitation links' : 'Share these links',
+                        name: scenario.emailSent ? 'Invitations sent' : 'Share these links',
                         exact: true,
                     })
                     .waitFor()
                 if (scenario.failure)
                     await dialog.getByText('This fixture address is already a member.').waitFor()
                 await assertContained(dialog)
-                const copy = dialog.getByRole('button', {
-                    name: `Copy the link for ${emails[0]}`,
-                    exact: true,
-                })
-                await copy.click()
-                assert.deepEqual(await page.evaluate(() => window.fixtureClipboard), [
-                    `${baseURL}/invite/nonfunctional-fixture-${'x'.repeat(64)}-1`,
-                ])
+                if (!scenario.emailSent) {
+                    const copy = dialog.getByRole('button', {
+                        name: `Copy the link for ${emails[0]}`,
+                        exact: true,
+                    })
+                    await copy.click()
+                }
+                assert.deepEqual(
+                    await page.evaluate(() => window.fixtureClipboard),
+                    scenario.emailSent
+                        ? []
+                        : [`${baseURL}/invite/nonfunctional-fixture-${'x'.repeat(64)}-1`],
+                )
                 await dialog
                     .getByRole('button', { name: 'Done', exact: true })
                     .scrollIntoViewIfNeeded()
@@ -275,8 +287,7 @@ test(
                 await page
                     .locator('[data-sonner-toast]')
                     .waitFor({ state: 'hidden', timeout: 15000 })
-                if (scenario.name !== 'desktop-share')
-                    screenshots.push([
+                screenshots.push([
                         `${scenario.name}.png`,
                         await page.screenshot({ animations: 'disabled' }),
                     ])

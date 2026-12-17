@@ -129,10 +129,3 @@ public sealed class NullProjectWorkflowAccess : IProjectWorkflowAccess
         Guid projectId, IReadOnlyCollection<(Guid ColumnId, Guid StateId)> columns,
         CancellationToken cancellationToken = default) => Task.FromResult(columns.Count == 0);
 }
-
-/// <summary>No Tenancy module means no invitations, so no registration is confirmed by one.</summary>
-public sealed class NullInvitationLookup : IInvitationLookup
-{
-    public Task<string?> FindPendingInviteeAsync(string? token, CancellationToken cancellationToken = default) =>
-        Task.FromResult<string?>(null);
-}

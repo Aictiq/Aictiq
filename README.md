@@ -113,7 +113,7 @@ See [the factory guide](docs/factory.md).
 
 A client or non-technical stakeholder should not need a call, a licence negotiation or a
 factory briefing. Invite them with the **Stakeholder** preset, pick one project, send the
-link: they get the board, comments and a run's visible status and pull request, and nothing
+invitation: they get the board, comments and a run's visible status and pull request, and nothing
 else. No access to other projects, no Factory area, no run prompts, logs or failure
 reasons.
 
