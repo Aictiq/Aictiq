@@ -4682,7 +4682,6 @@ export interface components {
         RegisterRequest: {
             email: null | string;
             firstName: null | string;
-            invitationToken?: null | string;
             lastName: null | string;
             next?: null | string;
             password: null | string;

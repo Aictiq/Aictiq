@@ -53,7 +53,7 @@ async function submit() {
   <AuthCard
     v-if="done"
     title="Password changed"
-    description="Every device that was signed in has been signed out. Sign in again with the new password."
+    description="Every device that was signed in has been signed out, and your access tokens and passkeys were revoked. Sign in again with the new password."
   >
     <Button class="w-full" @click="router.push('/login')">Sign in</Button>
   </AuthCard>

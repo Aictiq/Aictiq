@@ -562,7 +562,7 @@ public sealed class InvitationsTests(PostgresFixture postgres, GarageFixture gar
         return (await response.Content.ReadFromJsonAsync<InvitationLink>(ApiTestContext.Json, ct))!;
     }
 
-    private async Task<AcceptedInvitation> AcceptAsync(HttpClient client, string token, CancellationToken ct)
+    private async Task<AcceptedInvitation> AcceptAsync(HttpClient client, string? token, CancellationToken ct)
     {
         var response = await client.PostAsync($"/api/v1/invitations/{token}/accept", null, ct);
         response.EnsureSuccessStatusCode();
@@ -579,7 +579,7 @@ public sealed class InvitationsTests(PostgresFixture postgres, GarageFixture gar
     }
 
     /// <summary>The preview is the one endpoint here with no principal at all.</summary>
-    private async Task<HttpResponseMessage> PreviewAsync(string token, CancellationToken ct)
+    private async Task<HttpResponseMessage> PreviewAsync(string? token, CancellationToken ct)
     {
         using var anonymous = _context.Anonymous();
         var response = await anonymous.GetAsync($"/api/v1/invitations/{token}", ct);

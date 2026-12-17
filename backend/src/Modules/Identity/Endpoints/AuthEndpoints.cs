@@ -15,18 +15,13 @@ using Aictiq.SharedKernel.Turnstile;
 
 namespace Aictiq.Modules.Identity.Endpoints;
 
-/// <param name="InvitationToken">
-/// The invitation link the person arrived with, when they did. Registering from it with the
-/// very address it was mailed to is proof enough of the mailbox, so the account starts
-/// confirmed and signed in. Any other address - a forwarded link - confirms by mail as usual.
-/// </param>
 /// <param name="Next">
 /// Where the confirmation link should send them once the address is confirmed: a path on
 /// this origin, typically the invitation they have not accepted yet. Anything else is dropped.
 /// </param>
 public sealed record RegisterRequest(
     string? Email, string? Password, string? FirstName, string? LastName,
-    string? InvitationToken = null, string? Next = null);
+    string? Next = null);
 
 /// <summary>
 /// The 202 from registration when the address still has to be confirmed. No session: the
@@ -116,7 +111,6 @@ public static class AuthEndpoints
             IOptions<JwtOptions> jwtOptions,
             IConfiguration configuration,
             EmailConfirmationPolicy confirmation,
-            IInvitationLookup invitations,
             IdentityDbContext db,
             IOptions<EmailOptions> emailOptions,
             TimeProvider timeProvider,
@@ -139,20 +133,18 @@ public static class AuthEndpoints
                 return Results.ValidationProblem(errors);
             }
 
-            // The invitation was mailed to one address. Registering from its link with that
-            // same address proves the mailbox exactly as a confirmation link would.
             // Trimmed: a trailing space from autofill is not part of anybody's address.
             var email = request.Email!.Trim();
-            var invitee = await invitations.FindPendingInviteeAsync(request.InvitationToken, cancellationToken);
-            var confirmedByInvitation = invitee is not null
-                && string.Equals(invitee, email, StringComparison.OrdinalIgnoreCase);
 
             var now = timeProvider.GetUtcNow();
             var user = new ApplicationUser
             {
                 UserName = email,
                 Email = email,
-                EmailConfirmed = confirmedByInvitation,
+                // Never confirmed here, not even for somebody arriving from an invitation
+                // to this address: the inviter chose the address and may hold the link, so
+                // it proves nothing about the mailbox. Only a link mailed to it does.
+                EmailConfirmed = false,
                 FirstName = request.FirstName!.Trim(),
                 LastName = request.LastName!.Trim(),
                 CreatedAt = now
@@ -166,7 +158,7 @@ public static class AuthEndpoints
 
             await userManager.AddToRoleAsync(user, Roles.User);
 
-            if (!confirmedByInvitation && confirmation.Required)
+            if (confirmation.Required)
             {
                 // No session until the address is proven. A failure to queue the mail
                 // leaves an account that the resend form can still reach, so it is not

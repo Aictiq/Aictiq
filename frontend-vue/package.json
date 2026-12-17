@@ -39,6 +39,7 @@
     "grid-layout-plus": "^1.1.1",
     "katex": "^0.19.1",
     "markdown-it": "^15.0.3",
+    "mermaid": "^12.4.1",
     "ofetch": "^1.5.1",
     "pinia": "^4.1.0",
     "reka-ui": "^2.12.0",

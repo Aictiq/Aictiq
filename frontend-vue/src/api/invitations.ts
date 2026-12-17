@@ -34,14 +34,15 @@ export interface Invitation {
 }
 
 /**
- * The link, returned exactly once - when it is created and when it is resent. The API
- * stores only a hash of the token and cannot produce it again, which is also why
- * resending mints a new one and retires the old.
+ * What creating or resending an invitation returns. On an instance that cannot send mail it
+ * carries the link, exactly once: the API stores only a hash of the token and cannot produce
+ * it again, which is also why resending mints a new one and retires the old. When the link
+ * was mailed, `token` and `acceptUrl` are null - it is the recipient's alone.
  */
 export interface InvitationLink {
   invitation: Invitation
-  token: string
-  acceptUrl: string
+  token: string | null
+  acceptUrl: string | null
   /** False on an instance with no SMTP relay. Then the link is the whole delivery mechanism. */
   emailSent: boolean
 }

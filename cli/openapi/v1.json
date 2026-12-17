@@ -2297,12 +2297,6 @@
               "string"
             ]
           },
-          "invitationToken": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "lastName": {
             "type": [
               "null",

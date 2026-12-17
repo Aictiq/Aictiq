@@ -96,10 +96,7 @@ function failure(message: string): HTMLElement {
  * real size only in the view box. Read it from there and pin it on the root element.
  */
 function svgImage(svg: string): { src: string; width?: number; height?: number } {
-  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml')
-  const element = parsed.documentElement
-  if (element.localName !== 'svg' || parsed.querySelector('parsererror'))
-    throw new Error('The diagram could not be drawn.')
+  const element = parseSvg(svg)
 
   const box = (element.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number)
   const width = Math.ceil(box[2] ?? NaN)
@@ -115,6 +112,22 @@ function svgImage(svg: string): { src: string; width?: number; height?: number }
     src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`,
     ...(sized ? { width, height } : {}),
   }
+}
+
+/**
+ * Drawing libraries build their output in an HTML document and hand back its `innerHTML`, so
+ * a diagram with HTML labels can carry `<br>` or `&nbsp;`, which XML refuses. Read such output
+ * the way it was written, with the HTML parser, and let the serialiser make XML of it. Parsing
+ * is inert either way: a parsed document runs no script and loads nothing.
+ */
+function parseSvg(svg: string): Element {
+  const parser = new DOMParser()
+  const xml = parser.parseFromString(svg, 'image/svg+xml')
+  if (xml.documentElement.localName === 'svg' && !xml.querySelector('parsererror')) return xml.documentElement
+  const { body } = parser.parseFromString(svg, 'text/html')
+  const element = body.firstElementChild
+  if (body.childElementCount !== 1 || element?.localName !== 'svg') throw new Error('The diagram could not be drawn.')
+  return element
 }
 
 /** The first line of the library's message: enough to find the mistake, not a stack of text. */
