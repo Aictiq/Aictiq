@@ -4,29 +4,34 @@ using System.Text;
 namespace Aictiq.Modules.Integrations;
 
 /// <summary>
-/// Short-lived, signed state passed through GitHub's installation redirect. It names an
-/// organization but does not authenticate the caller; the callback independently checks
-/// that the signed-in user is an organization administrator.
+/// Short-lived, signed state passed through GitHub's redirects. It names the organization
+/// and the user who started, and on the authorization leg the installation being linked.
+/// It does not authenticate the caller and says nothing about who owns the installation:
+/// the callback checks both.
 /// </summary>
 public static class GitHubInstallState
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
-    public static string Create(Guid organizationId, string secret, TimeProvider clock)
+    /// <summary>What a valid state vouches for. No installation means GitHub has yet to name one.</summary>
+    public sealed record Claims(Guid OrganizationId, string UserId, long? InstallationId);
+
+    public static string Create(Claims claims, string secret, TimeProvider clock)
     {
         var expires = clock.GetUtcNow().Add(Lifetime).ToUnixTimeSeconds();
-        var payload = $"{organizationId:N}.{expires}";
+        // The user id goes last, so nothing it contains can shift another field.
+        var payload = $"{claims.OrganizationId:N}.{expires}.{claims.InstallationId ?? 0}.{claims.UserId}";
         var encoded = Base64Url(Encoding.UTF8.GetBytes(payload));
         return $"{encoded}.{Sign(encoded, secret)}";
     }
 
-    public static bool TryValidate(string? state, string secret, TimeProvider clock, out Guid organizationId)
+    /// <summary>The claims of a state this instance signed that has not expired, otherwise null.</summary>
+    public static Claims? Read(string? state, string secret, TimeProvider clock)
     {
-        organizationId = Guid.Empty;
         var parts = state?.Split('.', 2);
         if (parts is not [var payload, var signature] || payload.Length == 0 || signature.Length != 43)
         {
-            return false;
+            return null;
         }
 
         byte[] supplied;
@@ -38,22 +43,24 @@ public static class GitHubInstallState
         }
         catch (FormatException)
         {
-            return false;
+            return null;
         }
 
         if (supplied.Length != expected.Length || !CryptographicOperations.FixedTimeEquals(supplied, expected))
         {
-            return false;
+            return null;
         }
 
         string decoded;
         try { decoded = Encoding.UTF8.GetString(Base64UrlDecode(payload)); }
-        catch (FormatException) { return false; }
-        var fields = decoded.Split('.', 2);
-        return fields is [var id, var expiry]
-            && Guid.TryParseExact(id, "N", out organizationId)
+        catch (FormatException) { return null; }
+        return decoded.Split('.', 4) is [var organization, var expiry, var installation, { Length: > 0 } userId]
+            && Guid.TryParseExact(organization, "N", out var organizationId)
             && long.TryParse(expiry, out var expires)
-            && clock.GetUtcNow().ToUnixTimeSeconds() <= expires;
+            && long.TryParse(installation, out var installationId)
+            && clock.GetUtcNow().ToUnixTimeSeconds() <= expires
+                ? new Claims(organizationId, userId, installationId > 0 ? installationId : null)
+                : null;
     }
 
     private static string Sign(string value, string secret) =>
