@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { columnForState, destinationIsAtWipLimit, moveBoardCard, unmappedStates } from '@/lib/board'
+import {
+  columnForState,
+  destinationIsAtWipLimit,
+  effectiveBoardGrouping,
+  groupBoardCards,
+  moveBoardCard,
+  parseBoardGrouping,
+  replaceBoardCard,
+  unmappedStates,
+  type BoardGroup,
+} from '@/lib/board'
 import { boardStateLabels, type Board } from '@/api/boards'
 import type { WorkItem } from '@/api/items'
 
@@ -57,5 +67,114 @@ describe('board state labels', () => {
   it('falls back to workflow state names when boards cannot be read', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
     expect((await boardStateLabels('acme', 'WEB', states)).get('review')).toBe('In Review')
+  })
+})
+
+describe('board grouping choice', () => {
+  it('prefers the viewer, then the team default, then none', () => {
+    expect(effectiveBoardGrouping('', 'epic')).toBe('epic')
+    expect(effectiveBoardGrouping('label', 'epic')).toBe('label')
+    expect(effectiveBoardGrouping('none', 'epic')).toBe('none')
+    expect(effectiveBoardGrouping('', undefined)).toBe('none')
+  })
+  it('ignores a grouping it does not know and reads known ones without regard to case', () => {
+    expect(effectiveBoardGrouping('components', 'Priority')).toBe('priority')
+    expect(parseBoardGrouping('toString')).toBeNull()
+  })
+})
+
+describe('board groups', () => {
+  const make = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({ ...card(id, 'todo'), ...fields })
+  const label = (id: string, name: string, group: string | null = null) => ({ id, name, color: null, group })
+  const read = (groups: BoardGroup[]) =>
+    groups.map((group) => [group.label, group.entries.map((entry) => entry.card.id)])
+
+  it('keeps one unnamed group when the board is not grouped', () => {
+    expect(read(groupBoardCards([make('2'), make('1')], 'none'))).toEqual([[null, ['2', '1']]])
+    expect(groupBoardCards([], 'epic')).toEqual([])
+  })
+
+  it('names assignees, also ones who left, and never shows an id', () => {
+    const cards = [
+      make('1'),
+      make('2', { assigneeId: 'u-marko', assigneeName: 'Old name' }),
+      make('3', { assigneeId: 'u-left', assigneeName: 'Lena Leaver' }),
+      make('4', { assigneeId: 'u-ana' }),
+      make('5', { assigneeId: 'u-gone' }),
+      make('6', { assigneeId: 'u-marko' }),
+    ]
+    const members = [{ userId: 'u-marko', displayName: 'Marko' }, { userId: 'u-ana', displayName: 'ana' }]
+    expect(read(groupBoardCards(cards, 'assignee', { members }))).toEqual([
+      ['ana', ['4']],
+      ['Lena Leaver', ['3']],
+      ['Marko', ['2', '6']],
+      ['Unknown person', ['5']],
+      ['Unassigned', ['1']],
+    ])
+  })
+
+  it('keeps two people with the same name apart', () => {
+    const cards = [make('1', { assigneeId: 'b', assigneeName: 'Ana' }), make('2', { assigneeId: 'a', assigneeName: 'Ana' })]
+    expect(read(groupBoardCards(cards, 'assignee'))).toEqual([['Ana', ['2']], ['Ana', ['1']]])
+  })
+
+  it('shows epics and features as key and title, sorted by title', () => {
+    const cards = [
+      make('1', { epic: { key: 'WEB-9', title: 'Search' }, feature: null }),
+      make('2', { epic: null, feature: null }),
+      make('3', { epic: { key: 'WEB-20', title: 'Checkout' }, feature: { key: 'WEB-21', title: 'Payments' } }),
+    ]
+    expect(read(groupBoardCards(cards, 'epic'))).toEqual([
+      ['WEB-20 Checkout', ['3']],
+      ['WEB-9 Search', ['1']],
+      ['No epic', ['2']],
+    ])
+    expect(read(groupBoardCards(cards, 'feature'))).toEqual([
+      ['WEB-21 Payments', ['3']],
+      ['No feature', ['1', '2']],
+    ])
+  })
+
+  it('repeats a card under each of its labels with a slot of its own', () => {
+    const groups = groupBoardCards(
+      [make('1', { labels: [label('l-ui', 'ui'), label('l-api', 'api', 'area')] }), make('2'), make('3', { labels: [label('l-ui', 'ui')] })],
+      'label',
+    )
+    expect(read(groups)).toEqual([['area: api', ['1']], ['ui', ['1', '3']], ['No label', ['2']]])
+    expect(groups.flatMap((group) => group.entries.map((entry) => entry.slot))).toEqual(['1', '1:l-ui', '3', '2'])
+  })
+
+  it('orders priority from highest to lowest', () => {
+    const cards = (['none', 'low', 'urgent', 'medium', 'high'] as const).map((priority) => make(priority, { priority }))
+    expect(groupBoardCards(cards, 'priority').map((group) => group.label)).toEqual(['Urgent', 'High', 'Medium', 'Low', 'No priority'])
+  })
+
+  it('orders sprints by date, with cards outside any sprint last', () => {
+    const sprints = [{ id: 's-b', name: 'Alpha', startsOn: '2026-12-28' }, { id: 's-a', name: 'Zulu', startsOn: '2026-12-14' }]
+    const cards = [make('1'), make('2', { sprintId: 's-b' }), make('3', { sprintId: 's-x' }), make('4', { sprintId: 's-a' })]
+    expect(read(groupBoardCards(cards, 'sprint', { sprints }))).toEqual([
+      ['Zulu', ['4']],
+      ['Alpha', ['2']],
+      ['Unknown sprint', ['3']],
+      ['No sprint', ['1']],
+    ])
+    expect(groupBoardCards([make('2', { sprintId: 's-b' })], 'sprint')[0]?.label).toBe('Loading sprint…')
+  })
+
+  it('gives every column the same group order, whatever its cards', () => {
+    const epics = ['Delta', 'alpha', 'Charlie', 'bravo'].map((title, index) => ({ key: `WEB-${index}`, title }))
+    const order = (titles: string[]) =>
+      groupBoardCards(titles.map((title) => make(title, { epic: epics.find((epic) => epic.title === title) })), 'epic')
+        .map((group) => group.entries[0]!.card.id)
+    expect(order(['Delta', 'bravo', 'alpha'])).toEqual(['alpha', 'bravo', 'Delta'])
+    expect(order(['Charlie', 'Delta', 'bravo'])).toEqual(['bravo', 'Charlie', 'Delta'])
+  })
+
+  it('keeps what only the board knows when an edited card is put back', () => {
+    const source = board()
+    const epic = { key: 'WEB-9', title: 'Search' }
+    source.columns[0]!.cards[0] = { ...source.columns[0]!.cards[0]!, epic, scheduledRunAt: '2026-12-18T08:00:00Z' }
+    const next = replaceBoardCard(source, { ...card('1', 'todo'), assigneeId: 'u1', epic: null, scheduledRunAt: null })
+    expect(next.columns[0]!.cards[0]).toMatchObject({ assigneeId: 'u1', epic, scheduledRunAt: '2026-12-18T08:00:00Z' })
   })
 })

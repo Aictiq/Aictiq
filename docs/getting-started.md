@@ -59,6 +59,12 @@ created task to add details later. Escape or Cancel closes the input. This quick
 creation is available to project members in active projects, on both the item page
 and the item dialog, just as on the board.
 
+On the board, **Group** puts each column's cards under headings by assignee, epic,
+feature, label, priority or sprint. The choice is yours alone and is kept in the URL, so
+a shared link opens the same view. Project admins and team leads set what everyone sees
+before choosing under **Board settings → Default grouping**; pick **None** to turn it off
+for yourself.
+
 In descriptions, comments and wiki pages, type `#` or choose the `#` formatting button
 to reference a ticket from the current project. Search by key, number or title, then
 use arrow keys and Enter/Tab, or click a result. The saved Markdown contains plain
