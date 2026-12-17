@@ -45,7 +45,8 @@ Before touching the VPS:
    project-to-path mapping (`aictiq runner map`).
 3. Alternatively, choose **GitHub binding** after connecting a repository under the
    project's **Integrations** settings. A run then receives a short-lived GitHub App
-   installation credential for its clone and push.
+   installation credential for its clone and push. It reaches only that repository and cannot
+   change files under `.github/workflows`.
 
 An item must be visible to the selected agent and must not already be claimed. The database
 allows at most one queued, assigned, or running run for an item.
