@@ -25,15 +25,22 @@ public sealed record InvitationView(
     string? ProjectKey, bool CanOperateFactory);
 
 /// <param name="Token">
-/// The plaintext link, returned exactly once - on creation and on resend. Aictiq stores
-/// only its hash and cannot produce it again.
+/// The plaintext link, returned exactly once - on creation and on resend - and only on an
+/// instance that cannot mail it. Null when it was mailed: then it is between Aictiq and the
+/// invited mailbox, and the inviter has no use for a copy. Aictiq stores only its hash and
+/// cannot produce it again.
 /// </param>
+/// <param name="AcceptUrl">The link built from <paramref name="Token"/>, and null when that is.</param>
 /// <param name="EmailSent">
 /// False on an instance with no SMTP relay. Not an error: the deployment is supported, and
 /// the caller shares <paramref name="AcceptUrl"/> themselves instead.
 /// </param>
 public sealed record InvitationLink(
-    InvitationView Invitation, string Token, string AcceptUrl, bool EmailSent);
+    InvitationView Invitation, string? Token, string? AcceptUrl, bool EmailSent)
+{
+    internal static InvitationLink For(InvitationView invitation, string token, string acceptUrl, bool emailed) =>
+        emailed ? new(invitation, null, null, true) : new(invitation, token, acceptUrl, false);
+}
 
 /// <summary>
 /// What an anonymous visitor holding a link is told. Enough to decide whether to sign in;
@@ -226,7 +233,7 @@ public static class InvitationEndpoints
 
             return Results.Created(
                 $"/api/v1/orgs/{http.GetRouteValue("orgSlug")}/invitations/{invitation.Id}",
-                new InvitationLink(
+                InvitationLink.For(
                     ToView(invitation, inviters, ProjectKeyMap(invitation, projectKey), now),
                     token, acceptUrl, email.IsConfigured));
         })
@@ -279,7 +286,7 @@ public static class InvitationEndpoints
 
             var inviters = await directory.GetAsync([invitation.InvitedBy], cancellationToken);
             var projectKeys = await ProjectKeysAsync(db, [invitation], cancellationToken);
-            return Results.Ok(new InvitationLink(
+            return Results.Ok(InvitationLink.For(
                 ToView(invitation, inviters, projectKeys, now), token, acceptUrl, email.IsConfigured));
         })
         .RequireOrgRole(OrgRole.Admin)

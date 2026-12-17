@@ -11,8 +11,9 @@ namespace Aictiq.Modules.Identity.Auth;
 /// still be able to take its first sign-up. <c>Features:EmailConfirmation=false</c> turns
 /// it off for an operator who vets accounts some other way.
 ///
-/// Accounts that arrive already proven are never asked: an invitation accepted from the
-/// address it was sent to, a provider that verified the address, a seeded administrator.
+/// Accounts that arrive already proven are never asked: a provider that verified the
+/// address, a seeded administrator. An invitation is not proof: whoever sent it may hold
+/// its link too, so registering from one confirms by mail like any other sign-up.
 /// </summary>
 public sealed class EmailConfirmationPolicy(IConfiguration configuration, IEmailCapabilities email)
 {

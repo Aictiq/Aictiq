@@ -653,8 +653,8 @@ workflow or playbook.
 ## 7. Invite a stakeholder without factory access
 
 Open **Settings → Members → Invite people**, choose **Stakeholder**, select one project, and
-send or copy the invitation link. This preset creates an organization Member with project
-Member access and factory operation disabled.
+send the invitation (without email configured, copy its link). This preset creates an
+organization Member with project Member access and factory operation disabled.
 
 A stakeholder can see the project board, create items, comment, and follow a run's visible
 status and pull request. They cannot open the Factory area, start or cancel runs, or read a

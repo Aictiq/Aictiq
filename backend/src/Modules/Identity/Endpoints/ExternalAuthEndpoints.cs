@@ -10,6 +10,7 @@ using Aictiq.Modules.Identity.Domain;
 using Aictiq.Modules.Identity.External;
 using Aictiq.SharedKernel;
 using Aictiq.SharedKernel.Authorization;
+using Aictiq.SharedKernel.Email;
 
 namespace Aictiq.Modules.Identity.Endpoints;
 
@@ -131,7 +132,9 @@ public static class ExternalAuthEndpoints
             HttpContext http,
             UserManager<ApplicationUser> userManager,
             ITokenService tokenService,
+            IdentityDbContext db,
             IOptions<JwtOptions> jwtOptions,
+            IOptions<EmailOptions> emailOptions,
             TimeProvider timeProvider,
             CancellationToken cancellationToken) =>
         {
@@ -160,7 +163,8 @@ public static class ExternalAuthEndpoints
                 return await LinkAsync(userManager, external, linkTo, next);
             }
 
-            var (user, error) = await ResolveAsync(userManager, external, timeProvider);
+            var (user, error) = await ResolveAsync(
+                http, userManager, tokenService, db, external, emailOptions.Value, timeProvider, cancellationToken);
             if (user is null)
             {
                 return Redirect($"/login?error={error}");
@@ -257,13 +261,17 @@ public static class ExternalAuthEndpoints
     /// <item>Otherwise the provider must vouch for the address. An unverified one stops
     /// here: it is not evidence of anything.</item>
     /// <item>A local account with that address is linked only if <em>it</em> also proved
-    /// the address. Two unproven claims do not make a match.</item>
+    /// the address. Two unproven claims do not make a match. Linking then revokes every
+    /// token, passkey and session the account had: the person arriving has proved the
+    /// mailbox, and nothing says they are who created those.</item>
     /// <item>Nobody has it: create the account. The address is confirmed because the
     /// provider verified it, so there is no second confirmation to ask for.</item>
     /// </list>
     /// </summary>
     private static async Task<(ApplicationUser? User, string? Error)> ResolveAsync(
-        UserManager<ApplicationUser> userManager, ExternalIdentity external, TimeProvider timeProvider)
+        HttpContext http, UserManager<ApplicationUser> userManager, ITokenService tokenService,
+        IdentityDbContext db, ExternalIdentity external, EmailOptions emailOptions, TimeProvider timeProvider,
+        CancellationToken cancellationToken)
     {
         var linked = await userManager.FindByLoginAsync(external.Provider, external.ProviderKey);
         if (linked is not null)
@@ -286,7 +294,24 @@ public static class ExternalAuthEndpoints
                 return (null, LinkRequiredError);
             }
 
-            await userManager.AddLoginAsync(existing, Login(external));
+            var now = timeProvider.GetUtcNow();
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var added = await userManager.AddLoginAsync(existing, Login(external));
+            if (!added.Succeeded)
+            {
+                return (null, ProviderFailedError);
+            }
+
+            var revoked = await StandingCredentials.RevokeAllAsync(
+                db, tokenService, existing.Id, now, cancellationToken);
+            if (revoked.Any)
+            {
+                SecurityNotices.Queue(db, http, emailOptions, existing,
+                    SecurityNotice.CredentialsRevokedByProviderLink, now, revoked.Describe());
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
             return (existing, null);
         }
 

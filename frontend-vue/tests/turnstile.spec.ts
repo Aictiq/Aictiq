@@ -90,7 +90,6 @@ describe('session.register', () => {
       password: 'x'.repeat(12),
       firstName: 'I',
       lastName: 'N',
-      invitationToken: 'invite-token',
     })
 
     expect(outcome).toEqual({ status: 'signed-in' })

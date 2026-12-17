@@ -28,9 +28,11 @@ import { orgSettingsPath } from '@/router/paths'
 /**
  * Inviting people, one paste at a time.
  *
- * The dialog stays open after sending, because the links are the result. On an instance
+ * The dialog stays open after sending, because who was invited is the result. On an instance
  * with no SMTP relay nothing was delivered and the link *is* the invitation - so it is
- * shown, copyable, rather than hidden behind a "sent!" that would not be true.
+ * shown, copyable, rather than hidden behind a "sent!" that would not be true. When the link
+ * was mailed it is the recipient's alone: the API does not return it, and the list says who
+ * it went to.
  *
  * Each address is its own request: the API takes one at a time, and one bad address in a
  * paste of twenty should not cost the other nineteen.
@@ -64,6 +66,9 @@ const sending = ref(false)
 const results = ref<InvitationLink[]>([])
 const failures = ref<{ email: string; message: string; upgrade: boolean }[]>([])
 const copied = ref<string | null>(null)
+
+/** True when the links went out by mail, so there is nothing here to copy. */
+const mailed = computed(() => results.value.every((r) => r.emailSent))
 
 const addresses = computed(() => parseAddresses(input.value))
 
@@ -145,9 +150,8 @@ async function submit() {
 
   if (results.value.length > 0) {
     emit('invited')
-    const delivered = results.value.every((r) => r.emailSent)
     toast.success(
-      delivered
+      mailed.value
         ? `Invited ${results.value.length} ${results.value.length === 1 ? 'person' : 'people'}.`
         : 'Invitations created. Email is not configured here - share the links below.',
     )
@@ -155,6 +159,7 @@ async function submit() {
 }
 
 async function copy(link: InvitationLink) {
+  if (!link.acceptUrl) return
   try {
     await navigator.clipboard.writeText(link.acceptUrl)
     copied.value = link.invitation.id
@@ -303,7 +308,7 @@ async function copy(link: InvitationLink) {
 
       <div v-if="results.length" class="space-y-2">
         <h3 class="font-label text-xs">
-          {{ results.some((r) => r.emailSent) ? 'Invitation links' : 'Share these links' }}
+          {{ mailed ? 'Invitations sent' : 'Share these links' }}
         </h3>
         <div
           v-for="link in results"
@@ -312,11 +317,16 @@ async function copy(link: InvitationLink) {
         >
           <div class="min-w-0 flex-1">
             <div class="truncate text-xs font-medium">{{ link.invitation.email }}</div>
-            <div class="text-muted-foreground truncate font-mono text-[11px]">
+            <div
+              v-if="link.acceptUrl"
+              class="text-muted-foreground truncate font-mono text-[11px]"
+            >
               {{ link.acceptUrl }}
             </div>
+            <div v-else class="text-muted-foreground text-[11px]">Link sent by email</div>
           </div>
           <Button
+            v-if="link.acceptUrl"
             variant="ghost"
             size="icon"
             :aria-label="`Copy the link for ${link.invitation.email}`"

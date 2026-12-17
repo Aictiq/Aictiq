@@ -38,16 +38,14 @@ interface Credentials {
 interface Registration extends Credentials {
   firstName: string
   lastName: string
-  /** The invitation link they arrived with; from its own address it confirms the account. */
-  invitationToken?: string
   /** Where the confirmation link should lead once the address is confirmed. */
   next?: string
 }
 
 /**
- * What registering did. `signed-in` when the account needs no confirmation - an invitation
- * accepted from its own address, or an instance that cannot send mail. Otherwise the
- * account exists but waits for the link mailed to `email`, and there is no session yet.
+ * What registering did. `signed-in` when the instance asks for no confirmation, typically
+ * because it cannot send mail. Otherwise the account exists but waits for the link mailed to
+ * `email`, and there is no session yet.
  */
 export type RegistrationOutcome =
   | { status: 'signed-in' }

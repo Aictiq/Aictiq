@@ -108,8 +108,14 @@ and `MigrationRunner`, and mirror the integration tests under `tests/Integration
 - **`/auth/forgot` answers the same either way,** and a test asserts exactly that. So does
   `/auth/verify-email/resend`.
 - **An unconfirmed account cannot sign in** on an instance that can send mail, and says so
-  only after the password is right. The invitation link mailed to an address, followed with
-  that same address, counts as confirmation; so does a completed password reset.
+  only after the password is right. Only a link mailed to the address by that flow confirms
+  it: the confirmation link, or a completed password reset. An invitation token never does,
+  because the inviter chose the address and may hold the link.
+- **An invitation link is returned to the inviter only when it could not be mailed.** With
+  email configured, create and resend answer with a null `token` and `acceptUrl`.
+- **Claiming an account ends what it had.** A password reset and a provider sign-in that
+  links by verified address revoke every personal access token, passkey, session and pending
+  email change in the same transaction. Linked providers stay, and linking keeps the password.
 - **A Turnstile token is verified by the API, not trusted from the browser.** With Turnstile
   configured the anonymous credential endpoints refuse before doing any work unless
   Cloudflare vouches for the token and its action, and they fail closed when it cannot be asked.

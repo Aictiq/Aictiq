@@ -15,11 +15,14 @@ public enum SecurityNotice
     RecoveryCodeUsed,
     PasskeyAdded,
     PasskeyRemoved,
+    CredentialsRevokedByReset,
+    CredentialsRevokedByProviderLink,
 }
 
 /// <summary>
 /// "Something changed how you sign in" - mailed to the account's own address whenever a
-/// second factor or a passkey is added or removed, or a recovery code is spent.
+/// second factor or a passkey is added or removed, a recovery code is spent, or claiming
+/// the account revoked the access tokens and passkeys it had.
 ///
 /// The mail is the person's only chance to notice a change they did not make, so it goes
 /// through the outbox like every other email and is staged on the caller's context: it
@@ -69,6 +72,10 @@ public static class SecurityNotices
             $"A passkey{Named(detail)} was added. It can now be used to sign in without a password."),
         SecurityNotice.PasskeyRemoved => ("Passkey removed",
             $"A passkey{Named(detail)} was removed and can no longer be used to sign in."),
+        SecurityNotice.CredentialsRevokedByReset => ("Access tokens and passkeys revoked",
+            $"Your password was reset, which also revoked {detail}. Create new ones where you still need them."),
+        SecurityNotice.CredentialsRevokedByProviderLink => ("Access tokens and passkeys revoked",
+            $"A Google or GitHub account with this address signed in for the first time and was linked to yours, which also revoked {detail}. Create new ones where you still need them."),
         _ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
     };
 

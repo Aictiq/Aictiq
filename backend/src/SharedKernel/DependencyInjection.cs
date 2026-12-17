@@ -37,7 +37,6 @@ public static class DependencyInjection
         services.TryAddScoped<IProjectAccess, NullProjectAccess>();
         services.TryAddScoped<IUserDirectory, NullUserDirectory>();
         services.TryAddScoped<IExternalLoginLookup, NullExternalLoginLookup>();
-        services.TryAddScoped<IInvitationLookup, NullInvitationLookup>();
         services.TryAddScoped<IAgentIdentities, NullAgentIdentities>();
         services.TryAddSingleton<IRealtimePublisher, NullRealtimePublisher>();
         services.TryAddSingleton<IUserRealtimePublisher, NullRealtimePublisher>();
