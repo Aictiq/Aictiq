@@ -34,6 +34,10 @@ public sealed class AmbientCurrentTenant : ICurrentTenant
     // for exactly one thing: the Owner rows of that user's own memberships.
     public string? OwnerLookupUserId { get; private set; }
 
+    // A GitHub webhook names an installation, not an organization. Once its signature is
+    // verified, the installation id is a capability RLS admits for reading that one row.
+    public long? GitHubInstallationId { get; private set; }
+
     public void Set(Guid? organizationId) => OrganizationId = organizationId;
 
     /// <summary>
@@ -67,6 +71,18 @@ public sealed class AmbientCurrentTenant : ICurrentTenant
         var previous = OwnerLookupUserId;
         OwnerLookupUserId = userId;
         return new RestoreOwnerLookup(this, previous);
+    }
+
+    public IDisposable UseGitHubInstallation(long installationId)
+    {
+        var previous = GitHubInstallationId;
+        GitHubInstallationId = installationId;
+        return new RestoreGitHubInstallation(this, previous);
+    }
+
+    private sealed class RestoreGitHubInstallation(AmbientCurrentTenant tenant, long? previous) : IDisposable
+    {
+        public void Dispose() => tenant.GitHubInstallationId = previous;
     }
 
     private sealed class RestoreOwnerLookup(AmbientCurrentTenant tenant, string? previous) : IDisposable

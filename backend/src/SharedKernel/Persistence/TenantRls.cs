@@ -70,7 +70,11 @@ public static class TenantRls
             """);
     }
 
-    /// <summary>Protect assigned rows while retaining an explicitly global inbox.</summary>
+    /// <summary>
+    /// Protect assigned rows while retaining an explicitly global inbox. Every tenant can
+    /// read the unassigned rows, so do not use it for anything that belongs to someone:
+    /// github_deliveries did, and has used the strict policy since AICTIQ-155.
+    /// </summary>
     public static void EnableNullableTenant(MigrationBuilder migrationBuilder, string schema, string table)
     {
         var predicate = $"organization_id = NULLIF(current_setting('app.org_id', true), '')::uuid OR organization_id IS NULL";
