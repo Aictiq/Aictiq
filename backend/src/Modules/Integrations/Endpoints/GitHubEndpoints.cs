@@ -152,17 +152,19 @@ public static class GitHubEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> ListDeliveries(IntegrationsDbContext db, int page = 1, int pageSize = 50, CancellationToken ct = default)
+    private static async Task<IResult> ListDeliveries(IntegrationsDbContext db, ICurrentTenant tenant, int page = 1, int pageSize = 50, CancellationToken ct = default)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
-        var rows = await db.GitHubDeliveries.AsNoTracking().OrderByDescending(x => x.ReceivedAt).Skip((page - 1) * pageSize).Take(pageSize)
+        var organizationId = tenant.OrganizationId!.Value;
+        var rows = await db.GitHubDeliveries.AsNoTracking().Where(x => x.OrganizationId == organizationId).OrderByDescending(x => x.ReceivedAt).Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new GitHubDeliveryView(x.DeliveryId, x.InstallationId, x.EventType, null, "received", x.ReceivedAt, null, null)).ToListAsync(ct);
         return Results.Ok(rows);
     }
 
-    private static async Task<IResult> Reprocess(string deliveryId, IntegrationsDbContext db, CancellationToken ct)
+    private static async Task<IResult> Reprocess(string deliveryId, IntegrationsDbContext db, ICurrentTenant tenant, CancellationToken ct)
     {
-        if (!await db.GitHubDeliveries.AnyAsync(x => x.DeliveryId == deliveryId, ct)) return Results.NotFound();
+        var organizationId = tenant.OrganizationId!.Value;
+        if (!await db.GitHubDeliveries.AnyAsync(x => x.DeliveryId == deliveryId && x.OrganizationId == organizationId, ct)) return Results.NotFound();
         db.Set<OutboxMessage>().Add(OutboxMessage.From(new GitHubDeliveryReceived(deliveryId)));
         await db.SaveChangesAsync(ct);
         return Results.Accepted();
@@ -228,7 +230,7 @@ public static class GitHubEndpoints
         return Results.Ok(ToView(binding));
     }
 
-    private static async Task<IResult> ReceiveWebhook(HttpRequest request, IntegrationsDbContext db,
+    private static async Task<IResult> ReceiveWebhook(HttpRequest request, IntegrationsDbContext db, AmbientCurrentTenant tenant,
         IOptions<GitHubOptions> options, TimeProvider clock, CancellationToken ct)
     {
         var configured = options.Value;
@@ -252,11 +254,21 @@ public static class GitHubEndpoints
         }
         catch (JsonException) { return Results.BadRequest(); }
 
-        Guid? organizationId = null;
+        // One of the sanctioned pre-tenant reads: the signed installation id decides the
+        // tenant, and RLS admits exactly that row while the capability is in the session.
+        Guid? owner = null;
         if (installationId is { } id)
-            organizationId = await db.GitHubInstallations.IgnoreQueryFilters().Where(x => x.InstallationId == id)
-                .Select(x => (Guid?)x.OrganizationId).SingleOrDefaultAsync(ct);
-        if (eventType == "installation" && installationId is { } changedInstallationId)
+        {
+            using (tenant.UseGitHubInstallation(id))
+                owner = await db.GitHubInstallations.IgnoreQueryFilters().Where(x => x.InstallationId == id)
+                    .Select(x => (Guid?)x.OrganizationId).SingleOrDefaultAsync(ct);
+        }
+        // Nobody could see or process a delivery of an installation no organization linked.
+        // Not storing it also lets GitHub's redelivery work once the installation is linked.
+        if (owner is not { } organizationId) return Results.Ok();
+
+        using var scope = tenant.Use(organizationId);
+        if (eventType == "installation")
         {
             var status = action switch
             {
@@ -267,8 +279,10 @@ public static class GitHubEndpoints
             };
             if (status is { } nextStatus)
             {
-                var installation = await db.GitHubInstallations.IgnoreQueryFilters()
-                    .SingleOrDefaultAsync(x => x.InstallationId == changedInstallationId, ct);
+                // Disconnecting in Aictiq is final until someone connects again, so a
+                // suspension lifted on GitHub must not bring the installation back.
+                var installation = await db.GitHubInstallations.SingleOrDefaultAsync(
+                    x => x.InstallationId == installationId && x.Status != GitHubInstallationStatus.Deleted, ct);
                 if (installation is not null)
                 {
                     installation.Status = nextStatus;

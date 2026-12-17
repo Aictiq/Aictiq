@@ -82,7 +82,7 @@ parent, a Feature belongs to an Epic, a Task to a Story or Bug.
 | Table | Holds |
 | --- | --- |
 | `github_installations`, `repo_bindings` | the App installation and repository-to-project bindings |
-| `github_deliveries` | delivery id as primary key - webhook idempotency |
+| `github_deliveries` | delivery id as primary key - webhook idempotency; only deliveries of a linked installation are stored, under its organization |
 | `webhook_subscriptions`, `webhook_deliveries` | outgoing webhooks, hashed secret, per-attempt delivery record |
 
 ## analytics
