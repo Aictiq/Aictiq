@@ -79,6 +79,19 @@ describe('renderDiagrams', () => {
     expect(root.querySelector('[data-diagram="failed"]')).not.toBeNull()
   })
 
+  it('accepts SVG written as HTML, and turns it into a well-formed picture', async () => {
+    const root = mounted('```mermaid\ngraph TD\n```')
+    const html = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><foreignObject><div>one<br>two&nbsp;three</div></foreignObject></svg>'
+    await renderDiagrams(root, async () => async () => html, false)
+
+    const image = root.querySelector<HTMLImageElement>('[data-diagram="drawn"] img')!
+    const markup = decodeURIComponent(image.src.slice(image.src.indexOf(',') + 1))
+    const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml')
+    expect(parsed.querySelector('parsererror')).toBeNull()
+    expect(parsed.documentElement.textContent).toContain('one')
+    expect(root.querySelector('svg')).toBeNull()
+  })
+
   it('redraws in place, and a newer call wins over a slower earlier one', async () => {
     const root = mounted('```mermaid\ngraph TD\n```')
     let release!: (value: string) => void

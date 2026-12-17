@@ -53,6 +53,8 @@ const props = withDefaults(
     linkTickets?: boolean
     /** Offer a toggle between editing and the page as readers will see it. Needs a router. */
     preview?: boolean
+    /** Draw `mermaid` code blocks as diagrams in the preview. */
+    diagrams?: boolean
   }>(),
   {
     placeholder: 'Write a description…',
@@ -66,6 +68,7 @@ const props = withDefaults(
     projectKey: undefined,
     linkTickets: false,
     preview: false,
+    diagrams: false,
   },
 )
 const emit = defineEmits<{ 'update:modelValue': [markdown: string]; blur: [] }>()
@@ -526,6 +529,7 @@ onBeforeUnmount(() => editor.value?.destroy())
       :source="modelValue"
       :slug="slug"
       :project-key="projectKey"
+      :diagrams="diagrams"
       data-testid="editor-preview"
     />
     <div
