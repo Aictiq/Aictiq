@@ -4,6 +4,8 @@ using Aictiq.IntegrationTests.Storage;
 using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
+using Aictiq.SharedKernel.Authorization;
+using Npgsql;
 
 namespace Aictiq.IntegrationTests.WorkItems;
 
@@ -125,6 +127,55 @@ public sealed class BoardTests(PostgresFixture postgres, GarageFixture garage) :
     }
 
     [Fact]
+    public async Task board_cards_name_their_epic_feature_and_assignee_at_any_depth_also_for_a_guest()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
+        var epic = await CreateAsync(WorkItemType.Epic, "Checkout"); var feature = await CreateAsync(WorkItemType.Feature, "Payments", epic.Id);
+        var deep = await CreateAsync(WorkItemType.Story, "Under a feature", feature.Id); var direct = await CreateAsync(WorkItemType.Story, "Under the epic", epic.Id);
+        var bug = await CreateAsync(WorkItemType.Bug, "Under a story", deep.Id); var loose = await CreateAsync(WorkItemType.Story, "On its own");
+        await AssignAsync(team.Id, deep, direct, bug, loose);
+        var leaver = await Context.RegisterAsync($"leaver-{Guid.NewGuid():N}@test.local", "Lena", "Leaver"); await AddMemberAsync(leaver.User.Id, OrgRole.Member);
+        var mine = await GetAsync(loose.Key);
+        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/bulk", new BulkUpdateItemsRequest([mine.Key], new BulkItemSet(null, leaver.User.Id, null, null, null, null, null), new Dictionary<string, uint> { [mine.Key] = mine.Version }), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        (await Client.DeleteAsync($"/api/v1/orgs/work-items/members/{leaver.User.Id}", CancellationToken)).EnsureSuccessStatusCode();
+        var guest = await Context.RegisterAsync($"guest-{Guid.NewGuid():N}@test.local", "Gus", "Guest"); await AddMemberAsync(guest.User.Id, OrgRole.Guest);
+        using var guestClient = Context.ClientFor(guest);
+
+        foreach (var client in new[] { Client, guestClient })
+        {
+            var board = (await client.GetFromJsonAsync<BoardView>($"/api/v1/orgs/work-items/teams/{team.Id}/board", ApiTestContext.Json, CancellationToken))!;
+            var cards = board.Columns.SelectMany(x => x.Cards).ToDictionary(x => x.Key);
+
+            var epicRef = new ItemAncestorRef(epic.Key, "Checkout"); var featureRef = new ItemAncestorRef(feature.Key, "Payments");
+            Assert.Equal((epicRef, featureRef), (cards[deep.Key].Epic, cards[deep.Key].Feature));
+            Assert.Equal((epicRef, featureRef), (cards[bug.Key].Epic, cards[bug.Key].Feature));
+            Assert.Equal(epicRef, cards[direct.Key].Epic); Assert.Null(cards[direct.Key].Feature);
+            Assert.Null(cards[loose.Key].Epic); Assert.Null(cards[loose.Key].Feature);
+            // The assignee has left the organization; the card still names them.
+            Assert.Equal(leaver.User.Id, cards[loose.Key].AssigneeId); Assert.Equal("Lena Leaver", cards[loose.Key].AssigneeName);
+            Assert.Null(cards[deep.Key].AssigneeName);
+        }
+    }
+
+    [Fact]
+    public async Task board_default_grouping_accepts_every_offered_option_and_refuses_others()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
+        await WorkflowsAsync(); // A new board takes its columns from the workflow, which this creates.
+        var boardPath = $"/api/v1/orgs/work-items/teams/{team.Id}/board";
+        foreach (var grouping in new[] { "assignee", "epic", "feature", "label", "priority", "sprint", "none" })
+        {
+            var current = (await Client.GetFromJsonAsync<BoardView>(boardPath, ApiTestContext.Json, CancellationToken))!;
+            var saved = await Client.PutAsJsonAsync(boardPath, new UpdateBoardRequest(null, grouping, null, null, current.Version), ApiTestContext.Json, CancellationToken);
+            Assert.True(saved.IsSuccessStatusCode, $"{grouping}: {await saved.Content.ReadAsStringAsync(CancellationToken)}");
+            Assert.Equal(grouping, (await Client.GetFromJsonAsync<BoardView>(boardPath, ApiTestContext.Json, CancellationToken))!.Swimlane);
+        }
+        var version = (await Client.GetFromJsonAsync<BoardView>(boardPath, ApiTestContext.Json, CancellationToken))!.Version;
+        var refused = await Client.PutAsJsonAsync(boardPath, new UpdateBoardRequest(null, "component", null, null, version), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode); Assert.Contains("swimlane", await refused.Content.ReadAsStringAsync(CancellationToken));
+    }
+
+    [Fact]
     public async Task taskboard_aggregates_task_hours_under_its_story_and_keeps_unparented_tasks()
     {
         var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
@@ -143,6 +194,13 @@ public sealed class BoardTests(PostgresFixture postgres, GarageFixture garage) :
     {
         var versions = items.ToDictionary(x => x.Key, x => x.Version);
         var response = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/bulk", new BulkUpdateItemsRequest(items.Select(x => x.Key).ToList(), new BulkItemSet(null, null, null, teamId, null, null, null), versions), ApiTestContext.Json, CancellationToken); response.EnsureSuccessStatusCode();
+    }
+    private async Task AddMemberAsync(string userId, OrgRole role)
+    {
+        await using var connection = new NpgsqlConnection(Context.ConnectionString); await connection.OpenAsync(CancellationToken);
+        await using var command = new NpgsqlCommand("INSERT INTO tenancy.organization_members (organization_id, user_id, role, joined_at, can_operate_factory) VALUES (@org, @user, @role, now(), false)", connection);
+        command.Parameters.AddWithValue("org", Organization.Id); command.Parameters.AddWithValue("user", userId); command.Parameters.AddWithValue("role", (short)role);
+        await command.ExecuteNonQueryAsync(CancellationToken);
     }
     private async Task<SprintView> CreateSprintAsync(Guid teamId) { var response = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/teams/{teamId}/sprints", new CreateSprintRequest("Sprint", null, new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 8)), ApiTestContext.Json, CancellationToken); response.EnsureSuccessStatusCode(); return (await response.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!; }
     private async Task<WorkItemView> GetAsync(string key) => (await Client.GetFromJsonAsync<WorkItemView>(ItemPath(key), ApiTestContext.Json, CancellationToken))!;

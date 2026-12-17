@@ -63,7 +63,7 @@ The tenant boundary: who exists, where they belong and what they may do.
 | `item_templates`, `watchers`, `comment_reactions`, `saved_views` | per-project templates, per-item watchers, comment reactions and saved filters |
 | `csv_import_jobs` | import runs and their per-row outcome |
 | `sprints`, `sprint_scope_log`, `sprint_capacity` | one active sprint per team, no overlapping date ranges (a GiST exclusion constraint) |
-| `boards` | column-to-state mapping, WIP limits, swimlanes |
+| `boards` | column-to-state mapping, WIP limits, default grouping |
 
 Parent/child type compatibility is a trigger, not endpoint validation: an Epic takes no
 parent, a Feature belongs to an Epic, a Task to a Story or Bug.

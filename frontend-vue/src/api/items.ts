@@ -9,6 +9,11 @@ export interface ItemLabel {
   color: string | null
   group: string | null
 }
+/** An item above another one, as a board groups by it. */
+export interface ItemAncestorRef {
+  key: string
+  title: string
+}
 export interface WorkItem {
   id: string
   key: string
@@ -43,6 +48,11 @@ export interface WorkItem {
   /** When the item's run is booked to start, while it waits for that time. Only board
    *  cards carry it; a claim alone cannot say whether an agent is at work or booked. */
   scheduledRunAt?: string | null
+  /** Who `assigneeId` is, also after they left the project. Only board cards carry it. */
+  assigneeName?: string | null
+  /** The epic and feature above this item, however deep it sits. Only board cards carry them. */
+  epic?: ItemAncestorRef | null
+  feature?: ItemAncestorRef | null
   rollup: {
     totalCount: number
     completedCount: number

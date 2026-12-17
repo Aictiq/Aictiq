@@ -100,6 +100,16 @@ export interface WorkItemView {
   claimedBy: string | null
   claimedAt: string | null
   claimHeartbeatAt: string | null
+  /** Only board cards carry these three; every other view leaves them null. */
+  assigneeName?: string | null
+  epic?: ItemAncestorRef | null
+  feature?: ItemAncestorRef | null
+}
+
+/** An item above another one, as a board groups by it. */
+export interface ItemAncestorRef {
+  key: string
+  title: string
 }
 
 export interface WorkflowStateView {

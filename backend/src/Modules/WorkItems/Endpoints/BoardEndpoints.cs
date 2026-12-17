@@ -21,7 +21,8 @@ public sealed record TaskboardView(Guid SprintId, IReadOnlyList<TaskboardRowView
 
 public static class BoardEndpoints
 {
-    private static readonly HashSet<string> Swimlanes = new(StringComparer.OrdinalIgnoreCase) { "none", "epic", "feature", "assignee", "priority" };
+    // The team's default grouping. Each viewer may pick another one in the SPA, which never reaches the server.
+    private static readonly HashSet<string> Swimlanes = new(StringComparer.OrdinalIgnoreCase) { "none", "assignee", "epic", "feature", "label", "priority", "sprint" };
 
     public static IEndpointRouteBuilder MapBoardEndpoints(this IEndpointRouteBuilder api)
     {
@@ -70,8 +71,49 @@ public static class BoardEndpoints
         var cards = await WorkItemEndpoints.ViewsAsync(db, user.UserId!, items, states, ct);
         // A claim says an agent holds the item, not whether its run is booked for later: ask Automation.
         var scheduled = await scheduledRuns.WaitingAsync(pageIds, ct);
-        if (scheduled.Count > 0) cards = cards.Select(card => scheduled.TryGetValue(card.Id, out var at) ? card with { ScheduledRunAt = at } : card).ToList();
+        // Names for the board's groups: an assignee who has left the project is in no member list
+        // the client can read, and a card alone knows its parent only by id.
+        var assigneeIdsOnPage = items.Where(x => x.AssigneeId is not null).Select(x => x.AssigneeId!).Distinct().ToArray();
+        var people = await directory.GetAsync(assigneeIdsOnPage, ct);
+        var ancestors = await AncestorsAsync(db, pageIds, ct);
+        cards = cards.Select(card => card with
+        {
+            ScheduledRunAt = scheduled.TryGetValue(card.Id, out var at) ? at : null,
+            AssigneeName = card.AssigneeId is null ? null : people.GetValueOrDefault(card.AssigneeId)?.DisplayName,
+            Epic = Ancestor(WorkItemType.Epic, card.Id),
+            Feature = Ancestor(WorkItemType.Feature, card.Id),
+        }).ToList();
         return Results.Ok(ToView(board, items, cards, states, counts));
+
+        ItemAncestorRef? Ancestor(WorkItemType type, Guid cardId) =>
+            ancestors.GetValueOrDefault(cardId)?.FirstOrDefault(x => x.Type == type) is { } found ? new ItemAncestorRef(found.Key, found.Title) : null;
+    }
+
+    private sealed record CardAncestor(WorkItemType Type, string Key, string Title);
+
+    /// <summary>
+    /// Every card's parents, nearest first, in one query. Three levels reach the top of the
+    /// longest chain <see cref="ItemHierarchy"/> allows above a card: Bug, Story, Feature, Epic.
+    /// </summary>
+    private static async Task<Dictionary<Guid, List<CardAncestor>>> AncestorsAsync(WorkItemsDbContext db, List<Guid> cardIds, CancellationToken ct)
+    {
+        if (cardIds.Count == 0) return [];
+        var items = db.Items.AsNoTracking();
+        var rows = await (
+            from card in items.Where(x => cardIds.Contains(x.Id))
+            join parent in items on card.ParentId equals parent.Id
+            join second in items on parent.ParentId equals second.Id into seconds
+            from grandparent in seconds.DefaultIfEmpty()
+            join third in items on grandparent.ParentId equals third.Id into thirds
+            from top in thirds.DefaultIfEmpty()
+            select new
+            {
+                card.Id,
+                Parent = new CardAncestor(parent.Type, parent.ProjectKey + "-" + parent.Number, parent.Title),
+                Grandparent = grandparent == null ? null : new CardAncestor(grandparent.Type, grandparent.ProjectKey + "-" + grandparent.Number, grandparent.Title),
+                Top = top == null ? null : new CardAncestor(top.Type, top.ProjectKey + "-" + top.Number, top.Title),
+            }).ToListAsync(ct);
+        return rows.ToDictionary(x => x.Id, x => new[] { x.Parent, x.Grandparent, x.Top }.OfType<CardAncestor>().ToList());
     }
 
     private static async Task<IResult> Put(Guid teamId, UpdateBoardRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, ICurrentTenant tenant, CancellationToken ct)
@@ -166,7 +208,7 @@ public static class BoardEndpoints
         }).ToList(), board.Version);
     }
     private static async Task<Dictionary<string, string[]>?> ValidateConfigAsync(WorkItemsDbContext db, Guid projectId, BoardConfig config, CancellationToken ct)
-    { var errors = new Dictionary<string, string[]>(); if (config.Columns.Count == 0) errors["columns"] = ["At least one column is required."]; if (!Swimlanes.Contains(config.Swimlane)) errors["swimlane"] = ["Use none, epic, feature, assignee, or priority."]; if (config.Columns.Any(x => string.IsNullOrWhiteSpace(x.Name) || x.StateIds.Count == 0 || x.WipLimit < 1)) errors["columns"] = ["Columns need a name, one or more states, and a positive WIP limit."];
+    { var errors = new Dictionary<string, string[]>(); if (config.Columns.Count == 0) errors["columns"] = ["At least one column is required."]; if (!Swimlanes.Contains(config.Swimlane)) errors["swimlane"] = ["Use none, assignee, epic, feature, label, priority, or sprint."]; if (config.Columns.Any(x => string.IsNullOrWhiteSpace(x.Name) || x.StateIds.Count == 0 || x.WipLimit < 1)) errors["columns"] = ["Columns need a name, one or more states, and a positive WIP limit."];
         var ids = config.Columns.SelectMany(x => x.StateIds).ToArray(); var distinctIds = ids.Distinct().ToArray(); if (config.Columns.Any(x => x.Id == Guid.Empty) || config.Columns.Select(x => x.Id).Distinct().Count() != config.Columns.Count || config.Columns.Any(x => x.StateIds.Distinct().Count() != x.StateIds.Count) || await db.WorkflowStates.CountAsync(x => distinctIds.Contains(x.Id) && db.Workflows.Any(w => w.Id == x.WorkflowId && w.ProjectId == projectId), ct) != distinctIds.Length) errors["columns"] = ["Each column needs a unique id, and each state must belong to this project and appear only once in that column."];
         if (config.Types is { Count: > 0 } && config.Types.Any(x => x is not (WorkItemType.Story or WorkItemType.Bug))) errors["types"] = ["Boards may show Stories and Bugs."]; return errors.Count == 0 ? null : errors; }
     private static Dictionary<Guid, int>? ParseExpand(string? raw)
