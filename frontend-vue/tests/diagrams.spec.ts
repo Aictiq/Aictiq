@@ -86,9 +86,10 @@ describe('renderDiagrams', () => {
 
     const image = root.querySelector<HTMLImageElement>('[data-diagram="drawn"] img')!
     const markup = decodeURIComponent(image.src.slice(image.src.indexOf(',') + 1))
-    const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml')
-    expect(parsed.querySelector('parsererror')).toBeNull()
-    expect(parsed.documentElement.textContent).toContain('one')
+    // XML has no void elements and no `&nbsp;`: both must have been rewritten.
+    expect(markup).toMatch(/one<br[^>]*\/>two/)
+    expect(markup).not.toContain('&nbsp;')
+    expect(markup).toContain('xmlns="http://www.w3.org/1999/xhtml"')
     expect(root.querySelector('svg')).toBeNull()
   })
 

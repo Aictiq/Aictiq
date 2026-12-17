@@ -13,11 +13,11 @@ minimumReleaseAge: 2880
 # GHSA-2883-xcg3-v3hh: force the patched 4.x version without violating Redocly's
 # declared ^4 dependency range. GHSA-jqcg-44mw-7w3h (proxy-addr, via the MCP SDK's
 # express) and GHSA-68fv-2mgg-jv7q (source-map-js, via vitest's postcss): same, inside
-# each dependent's declared range. GHSA-587h-7wmj-h5pm (vite 8.2.0-8.2.3, via vitest):
+# each dependent's declared range. GHSA-587h-7wmj-h5pm and GHSA-p4f5-76q4-ffq7 (vite, via vitest):
 # the web app's vite, inside vitest's ^8 range.
 overrides:
   js-yaml: 4.3.2
-  vite: 8.3.4
+  vite: 8.4.1
   proxy-addr: 2.0.8
   source-map-js: 1.2.2
   # GHSA-mrhx-c7xc-m3w5: the MCP SDK's zod (^3.25 || ^4) resolved to a vulnerable 4.5.4.
