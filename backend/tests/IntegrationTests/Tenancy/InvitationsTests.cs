@@ -337,6 +337,64 @@ public sealed class InvitationsTests(PostgresFixture postgres, GarageFixture gar
         Assert.True(second.Invitation.ExpiresAt >= first.Invitation.ExpiresAt);
     }
 
+    /// <summary>
+    /// Resending returns a fresh token to the caller, so an Admin who could resend an
+    /// Owner's Admin invitation could redeem it from a second account and hold an Admin
+    /// identity the Owner never approved. Resend and revoke ask what creating did.
+    /// </summary>
+    [Fact]
+    public async Task an_admin_cannot_resend_or_revoke_an_owners_admin_invitation()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var link = await InviteAsync(_owner, "erin@test.local", OrgRole.Admin, ct);
+
+        var resend = await _admin.PostAsync(
+            $"/api/v1/orgs/{Acme}/invitations/{link.Invitation.Id}/resend", null, ct);
+        var revoke = await _admin.DeleteAsync($"/api/v1/orgs/{Acme}/invitations/{link.Invitation.Id}", ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, resend.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, revoke.StatusCode);
+        // The Owner's link is untouched: still the one that works, and still open.
+        Assert.Equal(HttpStatusCode.OK, (await PreviewAsync(link.Token, ct)).StatusCode);
+        Assert.Contains(await ListAsync(_owner, ct), i => i.Id == link.Invitation.Id);
+    }
+
+    [Fact]
+    public async Task an_admin_cannot_take_over_an_expired_admin_invitation_either()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var link = await InviteAsync(_owner, "erin@test.local", OrgRole.Admin, ct);
+        await ExpireAsync(link.Invitation.Id, ct);
+
+        var resend = await _admin.PostAsync(
+            $"/api/v1/orgs/{Acme}/invitations/{link.Invitation.Id}/resend", null, ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, resend.StatusCode);
+    }
+
+    [Fact]
+    public async Task an_admin_still_resends_and_revokes_member_invitations_and_an_owner_admin_ones()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // An Admin manages what they could have sent, whoever sent it.
+        var member = await InviteAsync(_owner, "dana@test.local", OrgRole.Member, ct);
+        var admin = await InviteAsync(_owner, "erin@test.local", OrgRole.Admin, ct);
+
+        var resentByAdmin = await _admin.PostAsync(
+            $"/api/v1/orgs/{Acme}/invitations/{member.Invitation.Id}/resend", null, ct);
+        var revokedByAdmin = await _admin.DeleteAsync(
+            $"/api/v1/orgs/{Acme}/invitations/{member.Invitation.Id}", ct);
+        var resentByOwner = await _owner.PostAsync(
+            $"/api/v1/orgs/{Acme}/invitations/{admin.Invitation.Id}/resend", null, ct);
+        var revokedByOwner = await _owner.DeleteAsync(
+            $"/api/v1/orgs/{Acme}/invitations/{admin.Invitation.Id}", ct);
+
+        Assert.Equal(HttpStatusCode.OK, resentByAdmin.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, revokedByAdmin.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, resentByOwner.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, revokedByOwner.StatusCode);
+    }
+
     [Fact]
     public async Task a_revoked_address_can_be_invited_again()
     {

@@ -44,6 +44,15 @@ const slug = computed(() => org.slug.value)
  */
 const mayManage = computed(() => hasOrgRole(org.record.value?.role, 'admin'))
 
+/**
+ * Resending hands out a working link, so it asks what inviting asked: an Admin manages the
+ * Member and Guest invitations, and an Admin invitation stays with the Owners. The API
+ * refuses the rest; this only spares an Admin buttons that would be refused.
+ */
+function mayActOn(invitation: Invitation) {
+  return org.record.value?.role === 'owner' || !hasOrgRole(invitation.role, 'admin')
+}
+
 const statusTone: Record<InvitationStatus, string> = {
   pending: 'text-muted-foreground',
   accepted: 'text-success',
@@ -207,6 +216,13 @@ async function revoke(invitation: Invitation) {
                 class="text-muted-foreground inline size-4 animate-spin"
                 aria-hidden="true"
               />
+              <span
+                v-else-if="!mayActOn(invitation)"
+                class="text-muted-foreground text-xs"
+                title="Only an owner can resend or revoke an admin invitation."
+              >
+                Owner only
+              </span>
               <div
                 v-else-if="invitation.status === 'pending' || invitation.status === 'expired'"
                 class="flex items-center justify-end gap-1"
