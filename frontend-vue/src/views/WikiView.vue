@@ -697,7 +697,7 @@ async function savePermissions() {
           </div>
 
           <div v-if="editing">
-            <MarkdownEditor v-model="markdown" preview :slug="slug" :project-key="projectKey" :upload="uploadToPage" :accept="acceptedFiles" />
+            <MarkdownEditor v-model="markdown" preview diagrams :slug="slug" :project-key="projectKey" :upload="uploadToPage" :accept="acceptedFiles" />
             <Input v-model="summary" class="mt-3" placeholder="Save summary (optional)" />
             <p v-if="conflict" class="mt-2 text-sm text-destructive">
               Someone saved first. Refresh the page, merge your draft, then save again.
@@ -716,7 +716,7 @@ async function savePermissions() {
               >
             </div>
           </div>
-          <Markdown v-else :slug="slug" :project-key="projectKey" :source="current.contentMarkdown" />
+          <Markdown v-else diagrams :slug="slug" :project-key="projectKey" :source="current.contentMarkdown" />
         </template>
 
         <p v-else class="text-muted-foreground">Select a page or create the first one.</p>
@@ -820,6 +820,7 @@ async function savePermissions() {
             :slug="slug"
             :project-key="projectKey"
             class="p-3"
+            diagrams
             :source="firstRevision.data.value.contentMarkdown"
           />
           <p
