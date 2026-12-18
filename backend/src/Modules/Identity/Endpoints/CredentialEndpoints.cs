@@ -313,9 +313,11 @@ public static class CredentialEndpoints
 
         group.MapPost("/reset", async Task<IResult> (
             ResetPasswordRequest request,
+            HttpContext http,
             UserManager<ApplicationUser> userManager,
             IdentityDbContext db,
             ITokenService tokens,
+            IOptions<EmailOptions> emailOptions,
             TimeProvider timeProvider,
             CancellationToken cancellationToken) =>
         {
@@ -351,6 +353,9 @@ public static class CredentialEndpoints
                 return LinkNoLongerValid();
             }
 
+            // The new password and the end of every other way in commit together.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
             // Set in one write rather than remove-then-add: the two-step version has a
             // window in which the account has no password at all, and a failure inside it
             // would lock somebody out of their own account permanently.
@@ -378,8 +383,17 @@ public static class CredentialEndpoints
             await userManager.SetLockoutEndDateAsync(user, null);
 
             // Everywhere, this time: the premise of a reset is that the old password may
-            // be in somebody else's hands, and so may the sessions it opened.
-            await tokens.RevokeAllForUserExceptAsync(user.Id, null, cancellationToken);
+            // be in somebody else's hands, and so may the sessions it opened and the access
+            // tokens and passkeys those sessions created.
+            var revoked = await StandingCredentials.RevokeAllAsync(db, tokens, user.Id, now, cancellationToken);
+            if (revoked.Any)
+            {
+                SecurityNotices.Queue(db, http, emailOptions.Value, user,
+                    SecurityNotice.CredentialsRevokedByReset, now, revoked.Describe());
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
 
             return Results.NoContent();
         });

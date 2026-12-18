@@ -12,9 +12,13 @@ export function useItemModal() {
 
   const openKey = computed(() => (typeof route.query.item === 'string' ? route.query.item : null))
 
-  // Pushed rather than replaced so the browser's Back closes the dialog.
-  function open(key: string) {
-    void router.push({ query: { ...route.query, item: key } })
+  // Pushed rather than replaced so the browser's Back closes the dialog. The hash is the one
+  // emails use for a comment; the item scrolls to it once its comments are in.
+  function open(key: string, commentId?: string) {
+    void router.push({
+      query: { ...route.query, item: key },
+      hash: commentId ? `#comment-${commentId}` : '',
+    })
   }
 
   function close() {

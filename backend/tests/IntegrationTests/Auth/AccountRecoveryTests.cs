@@ -217,6 +217,37 @@ public sealed class AccountRecoveryTests(PostgresFixture postgres, GarageFixture
     }
 
     [Fact]
+    public async Task a_reset_revokes_access_tokens_and_passkeys_and_drops_a_pending_email_change()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var token = await AccessTokenClientAsync(_client, ct);
+        using var authenticator = new FakeAuthenticator();
+        _client.DefaultRequestHeaders.Add("Origin", FakeAuthenticator.Origin);
+        await PasskeyTests.AddAsync(_client, authenticator, "Left behind", ct);
+        var emailChange = await RequestEmailChangeAsync("elsewhere@test.local", ct);
+
+        // Somebody else's token is none of this account's business.
+        using var grace = _context.ClientFor(await _context.RegisterAsync("grace@test.local", "Grace", "Hopper"));
+        using var graceToken = await AccessTokenClientAsync(grace, ct);
+
+        Assert.Equal(HttpStatusCode.OK, (await token.GetAsync("/api/v1/auth/session", ct)).StatusCode);
+        var reset = await RequestResetAsync(ct);
+        Assert.Equal(HttpStatusCode.NoContent, (await ResetAsync(reset, NewPassword, ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await token.GetAsync("/api/v1/auth/session", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await graceToken.GetAsync("/api/v1/auth/session", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ConfirmAsync(emailChange, ct)).StatusCode);
+
+        using var signedIn = _context.ClientFor(await _context.LoginAsync(Email, NewPassword));
+        Assert.Empty((await signedIn.GetFromJsonAsync<List<AccessTokenView>>(
+            "/api/v1/me/tokens", ApiTestContext.Json, ct))!);
+        Assert.Empty((await signedIn.GetFromJsonAsync<List<PasskeySummary>>("/api/v1/me/passkeys", ct))!);
+
+        // And the owner is told why their CLI stopped working.
+        Assert.Contains("1 personal access token and 1 passkey", await LastNoticeAsync(ct), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task a_reset_clears_a_lockout()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -374,6 +405,30 @@ public sealed class AccountRecoveryTests(PostgresFixture postgres, GarageFixture
         var url = (string?)await command.ExecuteScalarAsync(ct);
         Assert.NotNull(url);
         return url![(url.LastIndexOf('/') + 1)..];
+    }
+
+    private async Task<HttpClient> AccessTokenClientAsync(HttpClient owner, CancellationToken ct)
+    {
+        var created = await owner.PostAsJsonAsync("/api/v1/me/tokens",
+            new CreateAccessTokenRequest("cli", [], null, null), ct);
+        created.EnsureSuccessStatusCode();
+        var secret = (await created.Content.ReadFromJsonAsync<AccessTokenCreated>(ApiTestContext.Json, ct))!.Secret;
+        var client = _context.Anonymous();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+        return client;
+    }
+
+    private async Task<string> LastNoticeAsync(CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(_context.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT payload -> 'Variables' ->> 'summary'
+            FROM shared.outbox_messages
+            WHERE payload -> 'Variables' ->> 'headline' = 'Access tokens and passkeys revoked'
+            """, connection);
+        return Assert.IsType<string>(await command.ExecuteScalarAsync(ct));
     }
 
     private Task<HttpResponseMessage> ResetAsync(string token, string password, CancellationToken ct) =>

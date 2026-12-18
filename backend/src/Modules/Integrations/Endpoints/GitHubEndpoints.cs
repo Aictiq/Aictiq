@@ -11,6 +11,7 @@ using Aictiq.Modules.Integrations.Domain;
 using Aictiq.SharedKernel;
 using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Contracts;
+using Aictiq.SharedKernel.Email;
 using Aictiq.SharedKernel.Outbox;
 using Aictiq.SharedKernel.Tenancy;
 
@@ -28,6 +29,8 @@ public sealed record GitHubDeliveryView(string DeliveryId, long? InstallationId,
 
 public static class GitHubEndpoints
 {
+    private const string SetupPath = "/integrations/github/setup";
+
     /// <summary>Maps versioned, authenticated organization/project routes.</summary>
     public static IEndpointRouteBuilder MapGitHubApiEndpoints(this IEndpointRouteBuilder api)
     {
@@ -50,13 +53,13 @@ public static class GitHubEndpoints
     }
 
     /// <summary>
-    /// Maps the unversioned redirect endpoint expected by the GitHub App setup URL. It
-    /// must not be inside an organization route: GitHub only returns installation_id and
-    /// the signed state carries the organization selected before leaving Aictiq.
+    /// Maps the unversioned redirect endpoint, which is both the GitHub App's setup URL and
+    /// its user authorization callback. It must not be inside an organization route: the
+    /// signed state carries the organization selected before leaving Aictiq.
     /// </summary>
     public static IEndpointRouteBuilder MapGitHubSetupEndpoint(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/integrations/github/setup", Setup).WithTags("GitHub").RequireAuthorization().RequireScope(Scopes.Admin);
+        endpoints.MapGet(SetupPath, Setup).WithTags("GitHub").RequireAuthorization().RequireScope(Scopes.Admin);
         return endpoints;
     }
 
@@ -67,42 +70,92 @@ public static class GitHubEndpoints
         return endpoints;
     }
 
-    private static IResult InstallUrl(ICurrentTenant tenant, IOptions<GitHubOptions> options, TimeProvider clock)
+    private static IResult InstallUrl(ICurrentTenant tenant, ICurrentUser user, IOptions<GitHubOptions> options, TimeProvider clock)
     {
         var configured = options.Value;
-        if (!configured.IsConfigured) return Results.NotFound();
-        var state = GitHubInstallState.Create(tenant.OrganizationId!.Value, configured.WebhookSecret!, clock);
+        if (!configured.IsConfigured || user.UserId is not { } userId) return Results.NotFound();
+        if (!configured.CanAuthorizeUsers) return CannotAuthorizeUsers();
+        var state = GitHubInstallState.Create(new(tenant.OrganizationId!.Value, userId, null), configured.WebhookSecret!, clock);
         return Results.Ok(new { url = $"https://github.com/apps/{configured.AppSlug}/installations/new?state={Uri.EscapeDataString(state)}" });
     }
 
+    /// <summary>
+    /// Links an installation to the organization in the signed state. The installation_id on
+    /// the URL is only a claim - GitHub documents that it can be spoofed - so nothing is
+    /// linked until a GitHub user token shows that this person administers it. GitHub sends
+    /// the code for that token along when the App requests user authorization during
+    /// installation; when it does not, the browser goes back once to ask for it.
+    /// </summary>
     private static async Task<IResult> Setup(
         long? installation_id,
+        string? code,
+        string? error,
         string? state,
+        HttpContext http,
         IntegrationsDbContext db,
+        AmbientCurrentTenant tenant,
         ICurrentUser user,
         IProjectAccess access,
         GitHubAppClient github,
         IOptions<GitHubOptions> options,
+        IOptions<EmailOptions> email,
         TimeProvider clock,
         CancellationToken ct)
     {
         var configured = options.Value;
         if (!configured.IsConfigured) return Results.NotFound();
-        if (installation_id is not > 0 || !GitHubInstallState.TryValidate(state, configured.WebhookSecret!, clock, out var organizationId))
+        if (!configured.CanAuthorizeUsers) return CannotAuthorizeUsers();
+        if (GitHubInstallState.Read(state, configured.WebhookSecret!, clock) is not { } started)
             return Results.BadRequest(new { error = "Invalid or expired GitHub installation state." });
-        if (user.UserId is not { } userId || await access.GetOrgRoleAsync(userId, organizationId, ct) is not { } role || !role.Satisfies(OrgRole.Admin))
+        var organizationId = started.OrganizationId;
+        // Only the person who started can finish, and a token bound to one organization
+        // cannot link an installation to another.
+        if (user.UserId is not { } userId || userId != started.UserId
+            || (user.OrganizationId is { } bound && bound != organizationId)
+            || await access.GetOrgRoleAsync(userId, organizationId, ct) is not { } role || !role.Satisfies(OrgRole.Admin))
             return Results.NotFound();
+        if (!string.IsNullOrEmpty(error)) return InstallationRefused();
+        // The signed id wins: it is the one the authorization was requested for.
+        if ((started.InstallationId ?? installation_id) is not { } installationId || installationId <= 0)
+            return Results.BadRequest(new { error = "GitHub did not name an installation." });
 
-        var account = await github.GetInstallationAsync(installation_id.Value, ct);
-        var installation = await db.GitHubInstallations.IgnoreQueryFilters()
-            .SingleOrDefaultAsync(x => x.InstallationId == installation_id.Value, ct);
+        if (string.IsNullOrEmpty(code))
+        {
+            var next = GitHubInstallState.Create(started with { InstallationId = installationId }, configured.WebhookSecret!, clock);
+            var origin = string.IsNullOrWhiteSpace(email.Value.BaseUrl)
+                ? $"{http.Request.Scheme}://{http.Request.Host}"
+                : email.Value.BaseUrl.TrimEnd('/');
+            return Results.Redirect("https://github.com/login/oauth/authorize"
+                + $"?client_id={Uri.EscapeDataString(configured.ClientId!)}"
+                + $"&redirect_uri={Uri.EscapeDataString($"{origin}{SetupPath}")}"
+                + $"&state={Uri.EscapeDataString(next)}");
+        }
+
+        GitHubAccount? account;
+        try
+        {
+            if (await github.ExchangeUserCodeAsync(code, ct) is not { Length: > 0 } userToken)
+                return Results.BadRequest(new { error = "Invalid or expired GitHub authorization code." });
+            account = await github.FindAdministeredInstallationAsync(userToken, installationId, ct);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem(title: "GitHub could not be reached.",
+                detail: "The installation was not linked. Connect GitHub again.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
+        if (account is null) return InstallationRefused();
+
+        // A browser callback has no organization route, so nothing has set the tenant yet.
+        using var scope = tenant.Use(organizationId);
+        var installation = await db.GitHubInstallations.SingleOrDefaultAsync(x => x.InstallationId == installationId, ct);
         var now = clock.GetUtcNow();
         if (installation is null)
         {
             db.GitHubInstallations.Add(new GitHubInstallation
             {
                 OrganizationId = organizationId,
-                InstallationId = installation_id.Value,
+                InstallationId = installationId,
                 AccountLogin = account.Login,
                 AccountType = account.Type,
                 Status = GitHubInstallationStatus.Active,
@@ -110,22 +163,34 @@ public static class GitHubEndpoints
                 UpdatedAt = now,
             });
         }
-        else if (installation.OrganizationId == organizationId)
+        else
         {
             installation.AccountLogin = account.Login;
             installation.AccountType = account.Type;
             installation.Status = GitHubInstallationStatus.Active;
             installation.UpdatedAt = now;
         }
-        else
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            // An installation belongs to one Aictiq organization. Do not silently move
-            // it when a stale/forged-looking browser callback names another organization.
+            // An installation belongs to one Aictiq organization, and another one's row is
+            // invisible here: only the unique index can tell.
             return Results.Conflict(new { error = "This GitHub installation is already linked to another organization." });
         }
-        await db.SaveChangesAsync(ct);
-        return Results.Ok(new { installationId = installation_id.Value, accountLogin = account.Login });
+        return Results.Ok(new { installationId, accountLogin = account.Login });
     }
+
+    /// <summary>One answer for "no such installation" and "not yours", so ids cannot be probed.</summary>
+    private static IResult InstallationRefused() => Results.Problem(
+        title: "This GitHub installation cannot be linked.",
+        detail: "GitHub did not confirm that you administer every repository in this installation. "
+            + "Ask an owner of the GitHub account to connect it.",
+        statusCode: StatusCodes.Status403Forbidden);
+
+    private static IResult CannotAuthorizeUsers() => Results.Problem(
+        title: "GitHub user authorization is not configured.",
+        detail: "Set GitHub:ClientId and GitHub:ClientSecret on this instance to connect GitHub accounts.",
+        statusCode: StatusCodes.Status409Conflict);
 
     private static async Task<IResult> ListInstallations(IntegrationsDbContext db, CancellationToken ct) =>
         Results.Ok(await db.GitHubInstallations.AsNoTracking().OrderBy(x => x.AccountLogin)
@@ -152,17 +217,19 @@ public static class GitHubEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> ListDeliveries(IntegrationsDbContext db, int page = 1, int pageSize = 50, CancellationToken ct = default)
+    private static async Task<IResult> ListDeliveries(IntegrationsDbContext db, ICurrentTenant tenant, int page = 1, int pageSize = 50, CancellationToken ct = default)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
-        var rows = await db.GitHubDeliveries.AsNoTracking().OrderByDescending(x => x.ReceivedAt).Skip((page - 1) * pageSize).Take(pageSize)
+        var organizationId = tenant.OrganizationId!.Value;
+        var rows = await db.GitHubDeliveries.AsNoTracking().Where(x => x.OrganizationId == organizationId).OrderByDescending(x => x.ReceivedAt).Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new GitHubDeliveryView(x.DeliveryId, x.InstallationId, x.EventType, null, "received", x.ReceivedAt, null, null)).ToListAsync(ct);
         return Results.Ok(rows);
     }
 
-    private static async Task<IResult> Reprocess(string deliveryId, IntegrationsDbContext db, CancellationToken ct)
+    private static async Task<IResult> Reprocess(string deliveryId, IntegrationsDbContext db, ICurrentTenant tenant, CancellationToken ct)
     {
-        if (!await db.GitHubDeliveries.AnyAsync(x => x.DeliveryId == deliveryId, ct)) return Results.NotFound();
+        var organizationId = tenant.OrganizationId!.Value;
+        if (!await db.GitHubDeliveries.AnyAsync(x => x.DeliveryId == deliveryId && x.OrganizationId == organizationId, ct)) return Results.NotFound();
         db.Set<OutboxMessage>().Add(OutboxMessage.From(new GitHubDeliveryReceived(deliveryId)));
         await db.SaveChangesAsync(ct);
         return Results.Accepted();
@@ -228,7 +295,7 @@ public static class GitHubEndpoints
         return Results.Ok(ToView(binding));
     }
 
-    private static async Task<IResult> ReceiveWebhook(HttpRequest request, IntegrationsDbContext db,
+    private static async Task<IResult> ReceiveWebhook(HttpRequest request, IntegrationsDbContext db, AmbientCurrentTenant tenant,
         IOptions<GitHubOptions> options, TimeProvider clock, CancellationToken ct)
     {
         var configured = options.Value;
@@ -252,11 +319,21 @@ public static class GitHubEndpoints
         }
         catch (JsonException) { return Results.BadRequest(); }
 
-        Guid? organizationId = null;
+        // One of the sanctioned pre-tenant reads: the signed installation id decides the
+        // tenant, and RLS admits exactly that row while the capability is in the session.
+        Guid? owner = null;
         if (installationId is { } id)
-            organizationId = await db.GitHubInstallations.IgnoreQueryFilters().Where(x => x.InstallationId == id)
-                .Select(x => (Guid?)x.OrganizationId).SingleOrDefaultAsync(ct);
-        if (eventType == "installation" && installationId is { } changedInstallationId)
+        {
+            using (tenant.UseGitHubInstallation(id))
+                owner = await db.GitHubInstallations.IgnoreQueryFilters().Where(x => x.InstallationId == id)
+                    .Select(x => (Guid?)x.OrganizationId).SingleOrDefaultAsync(ct);
+        }
+        // Nobody could see or process a delivery of an installation no organization linked.
+        // Not storing it also lets GitHub's redelivery work once the installation is linked.
+        if (owner is not { } organizationId) return Results.Ok();
+
+        using var scope = tenant.Use(organizationId);
+        if (eventType == "installation")
         {
             var status = action switch
             {
@@ -267,8 +344,10 @@ public static class GitHubEndpoints
             };
             if (status is { } nextStatus)
             {
-                var installation = await db.GitHubInstallations.IgnoreQueryFilters()
-                    .SingleOrDefaultAsync(x => x.InstallationId == changedInstallationId, ct);
+                // Disconnecting in Aictiq is final until someone connects again, so a
+                // suspension lifted on GitHub must not bring the installation back.
+                var installation = await db.GitHubInstallations.SingleOrDefaultAsync(
+                    x => x.InstallationId == installationId && x.Status != GitHubInstallationStatus.Deleted, ct);
                 if (installation is not null)
                 {
                     installation.Status = nextStatus;

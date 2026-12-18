@@ -7,6 +7,8 @@ import console from 'node:console'
 import { mkdir, writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { setTimeout } from 'node:timers'
+
+import { joinOrganization } from './invited-account.mjs'
 const { fetch } = globalThis
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -57,11 +59,10 @@ try {
   for (const which of ['hotmail', 'gmail']) {
     const context = await browser.newContext({ baseURL })
     const email = `namesake-${which}-${stamp.toLowerCase()}@example.test`
-    const invitation = await api(author, 'POST', `/orgs/${slug}/invitations/`, { email, role: 'member' })
-    await api(context, 'POST', '/auth/register', {
-      email, password: 'FixtureNamesake123!', firstName: 'Blago', lastName: 'Culjak', invitationToken: invitation.token,
+    await joinOrganization({
+      api, inviter: author, context, slug, role: 'member',
+      account: { email, password: 'FixtureNamesake123!', firstName: 'Blago', lastName: 'Culjak' },
     })
-    await api(context, 'POST', `/invitations/${invitation.token}/accept`)
     const me = await api(context, 'GET', '/auth/me')
     namesakes.push({ id: me.id ?? me.user?.id, email })
     await context.close()

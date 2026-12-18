@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -28,15 +30,64 @@ public sealed class GitHubAppClient(
         LocalCacheExpiration = TimeSpan.FromMinutes(50),
     };
 
-    public async Task<GitHubAccount> GetInstallationAsync(long installationId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Trades the code GitHub put on a redirect for that person's token. Null when GitHub
+    /// refuses it: expired, already used, or not issued to this App.
+    /// </summary>
+    public async Task<string?> ExchangeUserCodeAsync(string code, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"app/installations/{installationId}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CreateAppJwt());
-        using var response = await clients.CreateClient(IntegrationsModule.GitHubHttpClientName).SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
-        var account = document.RootElement.GetProperty("account");
-        return new GitHubAccount(account.GetProperty("login").GetString()!, account.GetProperty("type").GetString()!);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://github.com/login/oauth/access_token");
+        // Without this exact type GitHub answers form-encoded.
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = options.Value.ClientId!,
+            ["client_secret"] = options.Value.ClientSecret!,
+            ["code"] = code,
+        });
+        using var document = await SendAsync(request, cancellationToken);
+        // A refused code is a 200 with an error instead of a token.
+        return document.RootElement.TryGetProperty("access_token", out var token) ? token.GetString() : null;
+    }
+
+    /// <summary>
+    /// The installation's account, if the GitHub user behind the token administers every
+    /// repository it reaches; otherwise null.
+    ///
+    /// The App's own JWT can read any installation, so it proves nothing about the person
+    /// asking. Nor is being listed by /user/installations enough: GitHub lists an
+    /// installation to anyone who can read a single repository in it, while linking hands
+    /// over all of them.
+    /// </summary>
+    public async Task<GitHubAccount?> FindAdministeredInstallationAsync(
+        string userToken, long installationId, CancellationToken cancellationToken)
+    {
+        GitHubAccount? account = null;
+        await foreach (var installation in PagesAsync("user/installations", "installations", userToken, cancellationToken))
+        {
+            if (installation.GetProperty("id").GetInt64() != installationId) continue;
+            // A suspended installation has no repositories to check against.
+            if (installation.TryGetProperty("suspended_at", out var suspended) && suspended.ValueKind == JsonValueKind.String) return null;
+            var node = installation.GetProperty("account");
+            account = new GitHubAccount(node.GetProperty("login").GetString()!, node.GetProperty("type").GetString()!);
+            break;
+        }
+        if (account is null) return null;
+
+        var administered = new HashSet<long>();
+        await foreach (var repository in PagesAsync($"user/installations/{installationId}/repositories", "repositories", userToken, cancellationToken))
+        {
+            if (repository.TryGetProperty("permissions", out var permissions)
+                && permissions.TryGetProperty("admin", out var admin) && admin.ValueKind == JsonValueKind.True)
+            {
+                administered.Add(repository.GetProperty("id").GetInt64());
+            }
+        }
+
+        // Read fresh: a cached list could miss a repository added a minute ago. An empty
+        // installation proves nothing about anyone, so it is refused too.
+        var reachable = await ListRepositoriesUncachedAsync(installationId, cancellationToken);
+        return reachable.Count > 0 && reachable.All(x => administered.Contains(x.Id)) ? account : null;
     }
 
     public async Task<IReadOnlyList<GitHubRepository>> ListRepositoriesAsync(long installationId, CancellationToken cancellationToken) =>
@@ -49,61 +100,102 @@ public sealed class GitHubAppClient(
 
     private async Task<IReadOnlyList<GitHubRepository>> ListRepositoriesUncachedAsync(long installationId, CancellationToken cancellationToken)
     {
-        var token = await InstallationTokenAsync(installationId, cancellationToken);
+        var token = await InstallationTokenAsync(installationId, null, TokenScope.Read, cancellationToken);
         var result = new List<GitHubRepository>();
-        for (var page = 1; ; page++)
+        await foreach (var repository in PagesAsync("installation/repositories", "repositories", token, cancellationToken))
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get,
-                $"installation/repositories?per_page=100&page={page}");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var response = await clients.CreateClient(IntegrationsModule.GitHubHttpClientName).SendAsync(request, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
-            var repositories = document.RootElement.GetProperty("repositories");
-            foreach (var repository in repositories.EnumerateArray())
-            {
-                result.Add(new GitHubRepository(repository.GetProperty("id").GetInt64(),
-                    repository.GetProperty("full_name").GetString()!, installationId));
-            }
-            if (repositories.GetArrayLength() < 100) break;
+            result.Add(new GitHubRepository(repository.GetProperty("id").GetInt64(),
+                repository.GetProperty("full_name").GetString()!, installationId));
         }
         return result;
     }
 
-    private async Task<string> InstallationTokenAsync(long installationId, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// The token a runner clones and pushes with: one repository, and only what a run needs
+    /// there. GitHub answers 422 when the installation no longer reaches the repository.
+    /// </summary>
+    public Task<string> GetRepositoryTokenAsync(long installationId, long repoId, CancellationToken cancellationToken) =>
+        InstallationTokenAsync(installationId, repoId, TokenScope.Run, cancellationToken);
+
+    private async Task<string> InstallationTokenAsync(long installationId, long? repoId, TokenScope scope, CancellationToken cancellationToken) =>
         await cache.GetOrCreateAsync(
-            $"github:installation:{installationId}:token",
-            (client: this, installationId),
-            static async (state, ct) => await state.client.CreateInstallationTokenAsync(state.installationId, ct),
+            // The repository and the scope belong in the key: a token must never be handed to
+            // a caller that asked for less.
+            $"github:installation:{installationId}:token:{scope.Name}:{repoId?.ToString(CultureInfo.InvariantCulture) ?? "all"}",
+            (client: this, installationId, repoId, scope),
+            static async (state, ct) => await state.client.CreateInstallationTokenAsync(state.installationId, state.repoId, state.scope, ct),
             CacheForFiftyMinutes,
             cancellationToken: cancellationToken);
 
-    /// <summary>
-    /// The token a runner clones and pushes with. Same cache as every other
-    /// caller: one installation token lives an hour, and minting a fresh one per request
-    /// would be both slower and the kind of credential sprawl a run never needs.
-    /// </summary>
-    public Task<string> GetInstallationTokenAsync(long installationId, CancellationToken cancellationToken) =>
-        InstallationTokenAsync(installationId, cancellationToken);
-
-    private async Task<string> CreateInstallationTokenAsync(long installationId, CancellationToken cancellationToken)
+    private async Task<string> CreateInstallationTokenAsync(long installationId, long? repoId, TokenScope scope, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"app/installations/{installationId}/access_tokens");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CreateAppJwt());
-        using var response = await clients.CreateClient(IntegrationsModule.GitHubHttpClientName).SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
+        var body = new Dictionary<string, object>
+        {
+            ["permissions"] = await GrantedAsync(installationId, scope, cancellationToken),
+        };
+        if (repoId is { } id) body["repository_ids"] = new[] { id };
+        using var request = Authorized(HttpMethod.Post, $"app/installations/{installationId}/access_tokens", CreateAppJwt());
+        request.Content = JsonContent.Create(body);
+        using var document = await SendAsync(request, cancellationToken);
         return document.RootElement.GetProperty("token").GetString()
             ?? throw new InvalidOperationException("GitHub did not return an installation token.");
+    }
+
+    /// <summary>
+    /// The scope, limited to what the installation was granted: GitHub refuses the whole
+    /// token when one permission is missing. Metadata is always granted and always asked
+    /// for, because an empty set would mean every permission the App has.
+    /// </summary>
+    private async Task<Dictionary<string, string>> GrantedAsync(long installationId, TokenScope scope, CancellationToken cancellationToken)
+    {
+        var permissions = new Dictionary<string, string> { ["metadata"] = "read" };
+        if (scope.Writes.Count == 0) return permissions;
+        using var request = Authorized(HttpMethod.Get, $"app/installations/{installationId}", CreateAppJwt());
+        using var document = await SendAsync(request, cancellationToken);
+        var granted = document.RootElement.GetProperty("permissions");
+        foreach (var name in scope.Writes)
+        {
+            if (granted.TryGetProperty(name, out var level)) permissions[name] = level.GetString() == "read" ? "read" : "write";
+        }
+        return permissions;
+    }
+
+    /// <summary>What one kind of caller needs from a token, besides reading metadata.</summary>
+    private sealed record TokenScope(string Name, IReadOnlyList<string> Writes)
+    {
+        public static readonly TokenScope Read = new("read", []);
+        public static readonly TokenScope Branch = new("branch", ["contents"]);
+        public static readonly TokenScope Run = new("run", ["contents", "pull_requests"]);
+    }
+
+    /// <summary>Every element of a paged GitHub list.</summary>
+    private async IAsyncEnumerable<JsonElement> PagesAsync(
+        string path, string property, string token, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        for (var page = 1; ; page++)
+        {
+            using var request = Authorized(HttpMethod.Get, $"{path}?per_page=100&page={page}", token);
+            using var document = await SendAsync(request, cancellationToken);
+            var items = document.RootElement.GetProperty(property);
+            foreach (var item in items.EnumerateArray()) yield return item;
+            if (items.GetArrayLength() < 100) yield break;
+        }
+    }
+
+    private async Task<JsonDocument> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using var response = await clients.CreateClient(IntegrationsModule.GitHubHttpClientName).SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
     }
 
     /// <summary>Creates a branch from the repository default branch.  GitHub returning the
     /// existing-reference conflict is intentionally a successful retry: the local link is
     /// still written by the caller, closing the crash window after a remote create.</summary>
-    public async Task<GitHubBranch> CreateDefaultBranchAsync(long installationId, string fullName, string branchName,
+    public async Task<GitHubBranch> CreateDefaultBranchAsync(long installationId, long repoId, string fullName, string branchName,
         CancellationToken cancellationToken)
     {
-        var token = await InstallationTokenAsync(installationId, cancellationToken);
+        var token = await InstallationTokenAsync(installationId, repoId, TokenScope.Branch, cancellationToken);
         var http = clients.CreateClient(IntegrationsModule.GitHubHttpClientName);
         using var repositoryRequest = Authorized(HttpMethod.Get, $"repos/{fullName}", token);
         using var repositoryResponse = await http.SendAsync(repositoryRequest, cancellationToken);

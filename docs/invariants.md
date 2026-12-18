@@ -40,12 +40,13 @@ and `MigrationRunner`, and mirror the integration tests under `tests/Integration
 - `IgnoreQueryFilters()` is the only way past it, and it is rare, deliberate and greppable.
   The sanctioned uses are the ones that *decide* the tenant or span every tenant: the
   membership check the tenant middleware runs before a tenant exists, `GET /orgs`, the
-  invitation-token preview, the runner secret lookup, and the free tier's "which
+  invitation-token preview, the runner secret lookup, the signed GitHub webhook's
+  installation lookup, and the free tier's "which
   organizations does this person own" (`TenancyPeopleSource`). Each carries a user-id or
   unique-token predicate - that, not the filter, is what keeps it safe - and RLS admits
   each only through a capability set for that one read (`app.user_id`,
-  `app.invitation_token_hash`, `app.runner_token_hash`, `app.owner_lookup`, the last
-  limited to Owner rows of one user).
+  `app.invitation_token_hash`, `app.runner_token_hash`, `app.github_installation_id`,
+  `app.owner_lookup`, the last limited to Owner rows of one user).
 - Postgres row-level security is the second guard, for the runtime application role.
 
 ## Authorization
@@ -108,8 +109,14 @@ and `MigrationRunner`, and mirror the integration tests under `tests/Integration
 - **`/auth/forgot` answers the same either way,** and a test asserts exactly that. So does
   `/auth/verify-email/resend`.
 - **An unconfirmed account cannot sign in** on an instance that can send mail, and says so
-  only after the password is right. The invitation link mailed to an address, followed with
-  that same address, counts as confirmation; so does a completed password reset.
+  only after the password is right. Only a link mailed to the address by that flow confirms
+  it: the confirmation link, or a completed password reset. An invitation token never does,
+  because the inviter chose the address and may hold the link.
+- **An invitation link is returned to the inviter only when it could not be mailed.** With
+  email configured, create and resend answer with a null `token` and `acceptUrl`.
+- **Claiming an account ends what it had.** A password reset and a provider sign-in that
+  links by verified address revoke every personal access token, passkey, session and pending
+  email change in the same transaction. Linked providers stay, and linking keeps the password.
 - **A Turnstile token is verified by the API, not trusted from the browser.** With Turnstile
   configured the anonymous credential endpoints refuse before doing any work unless
   Cloudflare vouches for the token and its action, and they fail closed when it cannot be asked.

@@ -8,6 +8,7 @@ import KeyChip from '@/components/common/KeyChip.vue'
 import SearchSnippet from '@/components/common/SearchSnippet.vue'
 import AppShell from '@/components/shell/AppShell.vue'
 import { useItemModal } from '@/composables/useItemModal'
+import { wikiPath } from '@/router/paths'
 import { useOrganizationsStore } from '@/stores/organizations'
 
 const route = useRoute()
@@ -19,6 +20,10 @@ const results = ref<SearchResponse | null>(null)
 const loading = ref(false)
 const error = ref(false)
 const query = computed(() => (typeof route.query.q === 'string' ? route.query.q.trim() : ''))
+
+/** Title and snippet are one target. The negative margin keeps the text on the page's edge. */
+const resultClass =
+  'group hover:bg-accent/60 -mx-2 block w-[calc(100%+1rem)] rounded px-2 py-2 text-left [overflow-wrap:anywhere]'
 
 async function load() {
   const slug = organizations.currentSlug
@@ -55,23 +60,29 @@ watch(query, (value) => { input.value = value })
       <div v-else-if="results" class="mt-7 space-y-8">
         <section v-if="results.items.length">
           <h2 class="font-label mb-2">Items</h2>
-          <article v-for="item in results.items" :key="item.id" class="border-border border-b py-3">
-            <button type="button" class="flex items-center gap-2 text-left" @click="itemModal.open(item.key)"><KeyChip :label="item.key" /><span class="text-sm font-medium hover:underline">{{ item.title }}</span></button>
-            <p v-if="item.snippet" class="text-muted-foreground mt-1 text-sm"><SearchSnippet :snippet="item.snippet" /></p>
+          <article v-for="item in results.items" :key="item.id" class="border-border border-b py-1">
+            <button type="button" :class="resultClass" @click="itemModal.open(item.key)">
+              <span class="flex items-center gap-2"><KeyChip :label="item.key" class="shrink-0" /><span class="min-w-0 text-sm font-medium group-hover:underline">{{ item.title }}</span></span>
+              <SearchSnippet v-if="item.snippet" :snippet="item.snippet" class="text-muted-foreground mt-1 block text-sm" />
+            </button>
           </article>
         </section>
         <section v-if="results.comments.length">
           <h2 class="font-label mb-2">Comments</h2>
-          <article v-for="comment in results.comments" :key="comment.id" class="border-border border-b py-3">
-            <button type="button" class="flex items-center gap-2 text-left" @click="itemModal.open(comment.itemKey)"><KeyChip :label="comment.itemKey" /><span class="text-sm font-medium hover:underline">{{ comment.itemTitle }}</span></button>
-            <p class="text-muted-foreground mt-1 text-sm"><SearchSnippet :snippet="comment.snippet" /></p>
+          <article v-for="comment in results.comments" :key="comment.id" class="border-border border-b py-1">
+            <button type="button" :class="resultClass" @click="itemModal.open(comment.itemKey, comment.id)">
+              <span class="flex items-center gap-2"><KeyChip :label="comment.itemKey" class="shrink-0" /><span class="min-w-0 text-sm font-medium group-hover:underline">{{ comment.itemTitle }}</span></span>
+              <SearchSnippet :snippet="comment.snippet" class="text-muted-foreground mt-1 block text-sm" />
+            </button>
           </article>
         </section>
         <section v-if="results.pages.length">
           <h2 class="font-label mb-2">Pages</h2>
-          <article v-for="page in results.pages" :key="page.id" class="border-border border-b py-3">
-            <div class="flex items-center gap-2"><FileText class="text-muted-foreground size-4" aria-hidden="true" /><span class="text-sm font-medium">{{ page.title }}</span></div>
-            <p v-if="page.snippet" class="text-muted-foreground mt-1 text-sm"><SearchSnippet :snippet="page.snippet" /></p>
+          <article v-for="page in results.pages" :key="page.id" class="border-border border-b py-1">
+            <RouterLink :to="wikiPath(organizations.currentSlug!, page.projectKey, page.id, page.slug)" :class="resultClass">
+              <span class="flex items-center gap-2"><FileText class="text-muted-foreground size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 text-sm font-medium group-hover:underline">{{ page.title }}</span></span>
+              <SearchSnippet v-if="page.snippet" :snippet="page.snippet" class="text-muted-foreground mt-1 block text-sm" />
+            </RouterLink>
           </article>
         </section>
       </div>

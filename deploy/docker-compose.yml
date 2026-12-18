@@ -177,8 +177,7 @@ services:
       Auth__GitHub__ClientSecret: ${AUTH_GITHUB_CLIENT_SECRET:-}
 
       # New password accounts confirm their address by mail before they can sign in.
-      # Only in force when email is configured above; an invitation accepted from the
-      # address it was sent to is already confirmed.
+      # Only in force when email is configured above.
       Features__EmailConfirmation: ${EMAIL_CONFIRMATION_ENABLED:-true}
 
       # Optional Cloudflare Turnstile on sign-in, sign-up, password reset and the

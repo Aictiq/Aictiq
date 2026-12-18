@@ -27,6 +27,7 @@ import {
   type WorkItemType,
 } from '@/api/items'
 import { listProjectMembers } from '@/api/projects'
+import { listSprints } from '@/api/sprints'
 import ItemTypeIcon from '@/components/common/ItemTypeIcon.vue'
 import ClaimGlyph from '@/components/common/ClaimGlyph.vue'
 import KeyChip from '@/components/common/KeyChip.vue'
@@ -34,6 +35,7 @@ import LabelChip from '@/components/common/LabelChip.vue'
 import PriorityIcon from '@/components/common/PriorityIcon.vue'
 import UserSelect from '@/components/common/UserSelect.vue'
 import AssigneeSelect from '@/components/items/AssigneeSelect.vue'
+import BoardGroupSelect from '@/components/items/BoardGroupSelect.vue'
 import ItemFilterBar from '@/components/items/ItemFilterBar.vue'
 import SprintFilterSelect from '@/components/items/SprintFilterSelect.vue'
 import AppShell from '@/components/shell/AppShell.vue'
@@ -43,7 +45,17 @@ import { useProjectRealtime } from '@/composables/useProjectRealtime'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { useToast } from '@/composables/useToast'
 import { vNearEnd } from '@/lib/nearEnd'
-import { destinationIsAtWipLimit, moveBoardCard, unmappedStates } from '@/lib/board'
+import {
+  boardGroupings,
+  destinationIsAtWipLimit,
+  effectiveBoardGrouping,
+  groupBoardCards,
+  moveBoardCard,
+  parseBoardGrouping,
+  replaceBoardCard,
+  unmappedStates,
+  type BoardGrouping,
+} from '@/lib/board'
 import { createTicket } from '@/composables/useCreateTicket'
 import { typeLabels } from '@/lib/hierarchy'
 import { cardScheduledLabel, msUntilNextSchedule } from '@/lib/runs'
@@ -62,11 +74,11 @@ const route = useRoute()
 const itemModal = useItemModal()
 const client = useQueryClient()
 const toast = useToast()
-const { filter, search, update: updateQuery } = useItemQueryParams()
+const { filter, search, group: groupChoice, update: updateQuery } = useItemQueryParams()
 const assigneeFilterIds = ref<string[]>([])
 const dragged = ref<WorkItem | null>(null)
 const collapsed = ref(new Set<string>())
-const dropTarget = ref<{ column: string; cardId?: string; placement?: 'before' | 'after' } | null>(
+const dropTarget = ref<{ column: string; slot?: string; placement?: 'before' | 'after' } | null>(
   null,
 )
 const moved = ref(new Set<string>())
@@ -80,12 +92,12 @@ const pendingWip = ref<{
 } | null>(null)
 const boardRoot = ref<HTMLElement | null>(null)
 const settingsDialog = ref<HTMLElement | null>(null)
-const focusedCardId = ref<string | null>(null)
+const focusedSlot = ref<string | null>(null)
 const assigningCardIds = ref(new Set<string>())
 const cardChildren = ref<Record<string, WorkItem[]>>({})
 const expandedChildWork = ref(new Set<string>())
 const loadingChildWork = ref(new Set<string>())
-const subtaskDraft = ref<{ parent: WorkItem; title: string } | null>(null)
+const subtaskDraft = ref<{ parent: WorkItem; slot: string; title: string } | null>(null)
 const creatingSubtask = ref(false)
 const subtaskInput = ref<HTMLInputElement[]>([])
 
@@ -168,6 +180,33 @@ const visibleBoard = board
 // New work starts in the first column; the others are reached by moving it there.
 const firstColumn = computed(() => visibleBoard.value?.columns[0]?.name ?? null)
 const cards = computed(() => visibleBoard.value?.columns.flatMap((column) => column.cards) ?? [])
+// Grouping is each viewer's own and lives in the URL; the board carries only the team default.
+const grouping = computed(() => effectiveBoardGrouping(groupChoice.value, board.value?.swimlane))
+const sprintsQuery = useQuery({
+  queryKey: computed(() => [slug.value, teamId.value, 'sprint', 'sprints']),
+  enabled: computed(() => enabled.value && grouping.value === 'sprint'),
+  queryFn: () => listSprints(slug.value, teamId.value),
+})
+const groupsByColumn = computed(() => {
+  const names = {
+    members: projectMembers.value,
+    sprints: sprintsQuery.data.value ?? (sprintsQuery.isError.value ? [] : undefined),
+  }
+  return new Map(
+    (visibleBoard.value?.columns ?? []).map((column) => [
+      column.id,
+      groupBoardCards(column.cards, grouping.value, names),
+    ]),
+  )
+})
+// The one card Tab lands on: the last focused one while it is on screen, else the first.
+const tabStop = computed(() => {
+  const slots = (visibleBoard.value?.columns ?? [])
+    .filter((column) => !collapsed.value.has(column.name))
+    .flatMap((column) => groupsByColumn.value.get(column.id) ?? [])
+    .flatMap((group) => group.entries.map((entry) => entry.slot))
+  return focusedSlot.value && slots.includes(focusedSlot.value) ? focusedSlot.value : slots[0]
+})
 const generalStateCounts = computed(() => {
   const totals = { new: 0, doing: 0, done: 0 }
   for (const column of visibleBoard.value?.columns ?? []) totals[column.generalState] += column.count
@@ -210,21 +249,6 @@ function cardHours(card: WorkItem) {
 }
 function openCard(card: WorkItem) {
   itemModal.open(card.key)
-}
-function lane(card: WorkItem) {
-  if (board.value?.swimlane === 'assignee') return card.assigneeId ?? 'Unassigned'
-  if (board.value?.swimlane === 'priority') return card.priority
-  return ''
-}
-function lanes(cards: WorkItem[]) {
-  if (!board.value?.swimlane || board.value.swimlane === 'none') return [{ name: '', cards }]
-  return Object.entries(
-    cards.reduce<Record<string, WorkItem[]>>((groups, card) => {
-      const name = lane(card)
-      ;(groups[name] ??= []).push(card)
-      return groups
-    }, {}),
-  ).map(([name, grouped]) => ({ name, cards: grouped }))
 }
 const isOnlyMine = computed(
   () => assigneeFilterIds.value.length === 1 && assigneeFilterIds.value[0] === session.user?.id,
@@ -270,8 +294,8 @@ async function loadChildren(card: WorkItem) {
 function isChildComplete(child: WorkItem) {
   return child.stateCategory === 'completed'
 }
-function startSubtask(parent: WorkItem) {
-  subtaskDraft.value = { parent, title: '' }
+function startSubtask(parent: WorkItem, slot: string) {
+  subtaskDraft.value = { parent, slot, title: '' }
 }
 async function createSubtask() {
   const draft = subtaskDraft.value
@@ -289,7 +313,7 @@ async function createSubtask() {
       [draft.parent.id]: [...cardChildItems(draft.parent), created],
     }
     // Keep the lightweight composer open for a run of related tasks: type, Enter, type.
-    subtaskDraft.value = { parent: draft.parent, title: '' }
+    subtaskDraft.value = { parent: draft.parent, slot: draft.slot, title: '' }
     await nextTick()
     subtaskInput.value.at(-1)?.focus()
     await client.invalidateQueries({ queryKey: ['board', slug.value, projectKey.value, teamId.value] })
@@ -316,14 +340,7 @@ async function changeAssignee(card: WorkItem, assigneeId: string | null) {
     const updated = await editItem(slug.value, card, { assigneeId })
     client.setQueryData<Board>(
       key.value,
-      (current) =>
-        current && {
-          ...current,
-          columns: current.columns.map((column) => ({
-            ...column,
-            cards: column.cards.map((entry) => (entry.id === updated.id ? updated : entry)),
-          })),
-        },
+      (current) => current && replaceBoardCard(current, updated),
     )
     await client.invalidateQueries({
       queryKey: ['board', slug.value, projectKey.value, teamId.value],
@@ -393,12 +410,12 @@ function clearDrag() {
 function setColumnDrop(column: string) {
   if (dragged.value) dropTarget.value = { column }
 }
-function setCardDrop(event: DragEvent, column: string, card: WorkItem) {
+function setCardDrop(event: DragEvent, column: string, card: WorkItem, slot: string) {
   if (!dragged.value || dragged.value.id === card.id) return
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
   dropTarget.value = {
     column,
-    cardId: card.id,
+    slot,
     placement: event.clientY - bounds.top < bounds.height / 2 ? 'before' : 'after',
   }
 }
@@ -440,7 +457,10 @@ function keyboardMove(event: KeyboardEvent, card: WorkItem) {
     event.key === 'Home' ||
     event.key === 'End'
   ) {
-    const currentIndex = cards.value.findIndex((candidate) => candidate.id === card.id)
+    // Walk the cards as they stand on screen: groups reorder them, and a card under several
+    // labels is there more than once.
+    const shown = [...(boardRoot.value?.querySelectorAll<HTMLElement>('[data-board-card]') ?? [])]
+    const currentIndex = shown.indexOf(event.currentTarget as HTMLElement)
     if (currentIndex < 0) return
     const targetIndex =
       event.key === 'ArrowDown'
@@ -449,13 +469,9 @@ function keyboardMove(event: KeyboardEvent, card: WorkItem) {
           ? currentIndex - 1
           : event.key === 'Home'
             ? 0
-            : cards.value.length - 1
-    const target = cards.value[Math.max(0, Math.min(targetIndex, cards.value.length - 1))]
-    if (!target) return
+            : shown.length - 1
     event.preventDefault()
-    focusedCardId.value = target.id
-    const buttons = boardRoot.value?.querySelectorAll<HTMLElement>('[data-board-card]')
-    ;[...(buttons ?? [])].find((button) => button.dataset.boardCard === target.id)?.focus()
+    shown[Math.max(0, Math.min(targetIndex, shown.length - 1))]?.focus()
     return
   }
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -472,7 +488,7 @@ function keyboardMove(event: KeyboardEvent, card: WorkItem) {
 
 const settings = ref<{
   columns: BoardColumnConfig[]
-  swimlane: string
+  swimlane: BoardGrouping
   cardFields: string[]
   types: WorkItemType[]
 }>({
@@ -497,7 +513,7 @@ function editSettings() {
       generalState: column.generalState,
       wipLimit: column.wipLimit,
     })),
-    swimlane: current.swimlane,
+    swimlane: parseBoardGrouping(current.swimlane) ?? 'none',
     cardFields: [...current.cardFields],
     types: [...current.types],
   }
@@ -661,6 +677,10 @@ watch(
               :loading="projectMembersQuery.isPending.value"
               @update:model-value="setAssigneeFilter"
             />
+            <BoardGroupSelect
+              :model-value="grouping"
+              @update:model-value="updateQuery({ group: $event })"
+            />
           </div>
           <button
             class="border-input inline-flex items-center gap-2 rounded border px-3 text-sm"
@@ -787,21 +807,23 @@ watch(
               </div>
             </form>
             <section
-              v-for="group in lanes(column.cards)"
-              :key="group.name || 'all'"
+              v-for="group in groupsByColumn.get(column.id) ?? []"
+              :key="group.key"
               class="space-y-2"
             >
-              <p
-                v-if="group.name"
-                class="text-muted-foreground px-1 text-xs font-medium capitalize"
+              <h3
+                v-if="group.label !== null"
+                data-testid="board-group-heading"
+                class="text-muted-foreground line-clamp-2 px-1 text-xs font-medium break-words"
+                :title="group.label"
               >
-                {{ group.name }}
-              </p>
+                {{ group.label }}
+              </h3>
               <article
-                v-for="card in group.cards"
-                :key="card.id"
-                :data-board-card="card.id"
-                :tabindex="(focusedCardId ?? cards[0]?.id) === card.id ? 0 : -1"
+                v-for="{ card, slot } in group.entries"
+                :key="slot"
+                :data-board-card="slot"
+                :tabindex="tabStop === slot ? 0 : -1"
                 draggable="true"
                 role="button"
                 class="bg-background border-border hover:border-primary/50 w-full rounded-md border p-3 text-left shadow-sm transition"
@@ -812,22 +834,22 @@ watch(
                       ? 'border-l-4 border-l-success'
                       : '',
                   moved.has(card.key) && 'ring-primary animate-pulse ring-1',
-                  dropTarget?.cardId === card.id &&
+                  dropTarget?.slot === slot &&
                     (dropTarget.placement === 'before'
                       ? 'border-t-primary ring-primary/50 -translate-y-0.5 ring-2'
                       : 'border-b-primary translate-y-0.5 ring-primary/50 ring-2'),
                 ]"
                 @dragstart="startDrag($event, card)"
                 @dragend="clearDrag"
-                @dragover.stop.prevent="setCardDrop($event, column.name, card)"
+                @dragover.stop.prevent="setCardDrop($event, column.name, card, slot)"
                 @drop.stop.prevent="
                   drop(
                     column,
                     card,
-                    dropTarget?.cardId === card.id ? dropTarget.placement : undefined,
+                    dropTarget?.slot === slot ? dropTarget.placement : undefined,
                   )
                 "
-                @focus="focusedCardId = card.id"
+                @focus="focusedSlot = slot"
                 @click="openCard(card)"
                 @keydown.self="keyboardMove($event, card)"
               >
@@ -891,7 +913,7 @@ watch(
                           type="button"
                           class="text-muted-foreground hover:text-foreground flex min-w-0 flex-1 items-center gap-1 text-xs font-medium"
                           :aria-expanded="expandedChildWork.has(card.id)"
-                          :aria-controls="`subtasks-${card.id}`"
+                          :aria-controls="`subtasks-${slot}`"
                           @click.stop="toggleChildWork(card)"
                         >
                           <ChevronRight v-if="!expandedChildWork.has(card.id)" class="size-3" />
@@ -904,14 +926,14 @@ watch(
                           class="text-muted-foreground hover:text-foreground hover:bg-muted rounded p-0.5"
                           :aria-label="`Add subtask to ${card.key}`"
                           title="Add subtask"
-                          @click.stop="startSubtask(card)"
+                          @click.stop="startSubtask(card, slot)"
                         >
                           <Plus class="size-3" />
                         </button>
                       </div>
                       <ul
                         v-if="expandedChildWork.has(card.id)"
-                        :id="`subtasks-${card.id}`"
+                        :id="`subtasks-${slot}`"
                         class="mt-1 space-y-0.5 pl-4"
                       >
                         <li
@@ -932,13 +954,13 @@ watch(
                         </li>
                       </ul>
                       <form
-                        v-if="expandedChildWork.has(card.id) && subtaskDraft?.parent.id === card.id"
+                        v-if="expandedChildWork.has(card.id) && subtaskDraft?.slot === slot"
                         class="mt-2 flex gap-1"
                         @submit.stop.prevent="createSubtask"
                       >
-                        <label class="sr-only" :for="`subtask-title-${card.id}`">Subtask title</label>
+                        <label class="sr-only" :for="`subtask-title-${slot}`">Subtask title</label>
                         <input
-                          :id="`subtask-title-${card.id}`"
+                          :id="`subtask-title-${slot}`"
                           ref="subtaskInput"
                           v-model="subtaskDraft.title"
                           autofocus
@@ -1060,17 +1082,19 @@ watch(
           </button>
         </div>
         <label class="mt-4 block text-sm"
-          >Swimlanes<select
+          >Default grouping<select
             v-model="settings.swimlane"
+            aria-describedby="board-default-grouping-hint"
             class="border-input mt-1 block w-full rounded border p-2"
           >
-            <option value="none">None</option>
-            <option value="assignee">Assignee</option>
-            <option value="priority">Priority</option>
-            <option value="epic">Epic</option>
-            <option value="feature">Feature</option>
+            <option v-for="option in boardGroupings" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
           </select></label
         >
+        <p id="board-default-grouping-hint" class="text-muted-foreground mt-1 text-xs">
+          How the board is grouped for everyone who has not picked something else under Group.
+        </p>
         <fieldset class="mt-4">
           <legend class="text-sm">Card fields</legend>
           <label

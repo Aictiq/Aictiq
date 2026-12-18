@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 using Aictiq.IntegrationTests.Storage;
@@ -12,8 +13,8 @@ namespace Aictiq.IntegrationTests.Identity;
 
 /// <summary>
 /// A password account on an instance that can send mail has to prove its address before
-/// it can sign in - unless it registered from an invitation mailed to that very address,
-/// in which case the invitation already proved it.
+/// it can sign in. An invitation to that very address changes nothing: the inviter picked
+/// the address, so holding the link proves nothing about who reads its mail.
 ///
 /// The instance under test is configured to send (the relay is never dialled: the API only
 /// queues through the outbox, and Workers is not running), so the links are read from the
@@ -92,38 +93,84 @@ public sealed class EmailConfirmationTests(PostgresFixture postgres, GarageFixtu
     }
 
     [Fact]
-    public async Task registering_from_an_invitation_to_the_same_address_is_already_confirmed()
+    public async Task an_inviter_cannot_take_over_an_address_before_its_owner_arrives()
     {
         var ct = TestContext.Current.CancellationToken;
-        const string email = "invited@test.local";
-        var link = await InviteAsync(email, ct);
+        const string victim = "victim@company.test";
 
-        // Case and whitespace are not a different address.
-        var registered = await RegisterAsync(" Invited@Test.local ", invitationToken: link.Token, ct: ct);
+        // Anybody can have an organization, and so can invite anybody.
+        await InviteAsync(victim, ct);
+        // Suppose the attacker has the link all the same: the registration is what must hold.
+        var token = await InvitationTokenAsync(victim, ct);
+        var registered = await _anonymous.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = victim, password = Password, firstName = "Not", lastName = "Theirs",
+            invitationToken = token, next = $"/invite/{token}",
+        }, ct);
 
-        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
-        var auth = await registered.Content.ReadFromJsonAsync<AuthResponse>(ct);
-        Assert.NotEmpty(auth!.AccessToken!);
-        Assert.Null(await LastConfirmationUrlAsync(email, ct));
+        // An account nobody can use: no session to create an access token with, and no sign-in.
+        Assert.Equal(HttpStatusCode.Accepted, registered.StatusCode);
+        Assert.False(registered.Headers.Contains("Set-Cookie"));
+        Assert.DoesNotContain("accessToken", await registered.Content.ReadAsStringAsync(ct), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Forbidden, (await LoginAsync(victim, Password, ct)).StatusCode);
 
-        using var client = _context.ClientFor(auth);
-        (await client.PostAsync($"/api/v1/invitations/{link.Token}/accept", null, ct)).EnsureSuccessStatusCode();
-        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(email, Password, ct)).StatusCode);
+        // The owner of the mailbox takes it with a reset, and the attacker's password is gone.
+        const string theirs = "The.Victims.Own.Password.1";
+        (await _anonymous.PostAsJsonAsync("/api/v1/auth/forgot", new ForgotPasswordRequest(victim), ct))
+            .EnsureSuccessStatusCode();
+        (await _anonymous.PostAsJsonAsync("/api/v1/auth/reset",
+            new ResetPasswordRequest(await LastLinkTokenAsync("resetUrl", victim, ct), theirs), ct))
+            .EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(victim, Password, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(victim, theirs, ct)).StatusCode);
     }
 
     [Fact]
-    public async Task a_forwarded_invitation_confirms_by_mail_and_the_link_leads_back_to_it()
+    public async Task the_inviter_is_not_given_a_link_that_was_mailed()
     {
         var ct = TestContext.Current.CancellationToken;
-        var link = await InviteAsync("original@test.local", ct);
+        const string email = "mailed@test.local";
 
-        var registered = await RegisterAsync(
-            "forwardee@test.local", invitationToken: link.Token, next: $"/invite/{link.Token}", ct: ct);
+        var created = await InviteAsync(email, ct);
+        Assert.True(created.EmailSent);
+        Assert.Null(created.Token);
+        Assert.Null(created.AcceptUrl);
+        var first = await InvitationTokenAsync(email, ct);
+
+        var response = await _context.Admin.PostAsync(
+            $"/api/v1/orgs/{Acme}/invitations/{created.Invitation.Id}/resend", null, ct);
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadAsStringAsync(ct);
+        var second = await InvitationTokenAsync(email, ct);
+
+        Assert.NotEqual(first, second);
+        Assert.DoesNotContain(second, body, StringComparison.Ordinal);
+        var resent = JsonSerializer.Deserialize<InvitationLink>(body, ApiTestContext.Json)!;
+        Assert.True(resent.EmailSent);
+        Assert.Null(resent.Token);
+        Assert.Null(resent.AcceptUrl);
+    }
+
+    [Fact]
+    public async Task an_invited_person_confirms_by_mail_and_the_link_leads_back_to_the_invitation()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string email = "invited@test.local";
+        await InviteAsync(email, ct);
+        var token = await InvitationTokenAsync(email, ct);
+
+        var registered = await RegisterAsync(email, next: $"/invite/{token}", ct: ct);
 
         Assert.Equal(HttpStatusCode.Accepted, registered.StatusCode);
-        var url = await LastConfirmationUrlAsync("forwardee@test.local", ct);
+        var url = await LastConfirmationUrlAsync(email, ct);
         Assert.StartsWith("https://aictiq.test/verify-email/", url, StringComparison.Ordinal);
-        Assert.EndsWith($"?next={Uri.EscapeDataString($"/invite/{link.Token}")}", url, StringComparison.Ordinal);
+        Assert.EndsWith($"?next={Uri.EscapeDataString($"/invite/{token}")}", url, StringComparison.Ordinal);
+
+        (await VerifyAsync(await LastConfirmationTokenAsync(email, ct), ct)).EnsureSuccessStatusCode();
+        var login = await LoginAsync(email, Password, ct);
+        login.EnsureSuccessStatusCode();
+        using var client = _context.ClientFor((await login.Content.ReadFromJsonAsync<AuthResponse>(ct))!);
+        (await client.PostAsync($"/api/v1/invitations/{token}/accept", null, ct)).EnsureSuccessStatusCode();
     }
 
     [Theory]
@@ -139,20 +186,6 @@ public sealed class EmailConfirmationTests(PostgresFixture postgres, GarageFixtu
 
         var url = await LastConfirmationUrlAsync(email, ct);
         Assert.DoesNotContain("next=", url, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task a_spent_or_revoked_invitation_confirms_nothing()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        const string email = "revoked@test.local";
-        var link = await InviteAsync(email, ct);
-        (await _context.Admin.DeleteAsync(
-            $"/api/v1/orgs/{Acme}/invitations/{link.Invitation.Id}", ct)).EnsureSuccessStatusCode();
-
-        var registered = await RegisterAsync(email, invitationToken: link.Token, ct: ct);
-
-        Assert.Equal(HttpStatusCode.Accepted, registered.StatusCode);
     }
 
     [Fact]
@@ -225,9 +258,9 @@ public sealed class EmailConfirmationTests(PostgresFixture postgres, GarageFixtu
     // ---------------------------------------------------------------------------- helpers
 
     private Task<HttpResponseMessage> RegisterAsync(
-        string email, string? invitationToken = null, string? next = null, CancellationToken ct = default) =>
+        string email, string? next = null, CancellationToken ct = default) =>
         _anonymous.PostAsJsonAsync("/api/v1/auth/register",
-            new RegisterRequest(email, Password, "New", "Person", invitationToken, next), ct);
+            new RegisterRequest(email, Password, "New", "Person", next), ct);
 
     private Task<HttpResponseMessage> LoginAsync(string email, string password, CancellationToken ct) =>
         _anonymous.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, password), ct);
@@ -245,6 +278,10 @@ public sealed class EmailConfirmationTests(PostgresFixture postgres, GarageFixtu
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<InvitationLink>(ApiTestContext.Json, ct))!;
     }
+
+    /// <summary>Out of the mail, which is the only place the link goes on an instance that can send one.</summary>
+    private Task<string> InvitationTokenAsync(string email, CancellationToken ct) =>
+        LastLinkTokenAsync("acceptUrl", email, ct);
 
     private Task<string?> LastConfirmationUrlAsync(string email, CancellationToken ct) =>
         LastLinkAsync("confirmUrl", email, ct);

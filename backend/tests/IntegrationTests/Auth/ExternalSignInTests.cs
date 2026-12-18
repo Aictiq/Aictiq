@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Web;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -7,6 +8,8 @@ using Npgsql;
 using Aictiq.IntegrationTests.Storage;
 using Aictiq.Modules.Identity.Endpoints;
 using Aictiq.Modules.Identity.External;
+using Aictiq.Modules.Tenancy.Endpoints;
+using Aictiq.SharedKernel.Authorization;
 
 namespace Aictiq.IntegrationTests.Auth;
 
@@ -133,6 +136,66 @@ public sealed class ExternalSignInTests(PostgresFixture postgres, GarageFixture 
         Assert.Equal("/", landing);
         Assert.Equal(1, await CountAccountsAsync("ada@test.local", ct));
         Assert.Equal(1, await CountLoginsAsync("ada@test.local", ct));
+    }
+
+    [Fact]
+    public async Task linking_by_address_ends_whatever_the_account_had_before()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var before = await _context.RegisterAsync("ada@test.local", "Ada", "Lovelace");
+        await ConfirmEmailAsync("ada@test.local", ct);
+        using var holder = _context.ClientFor(before);
+        holder.DefaultRequestHeaders.Add("Origin", FakeAuthenticator.Origin);
+        using var token = await AccessTokenClientAsync(holder, ct);
+        using var authenticator = new FakeAuthenticator();
+        await PasskeyTests.AddAsync(holder, authenticator, "Left behind", ct);
+
+        using var browser = Browser();
+        Assert.Equal("/", await SignInAsync(browser, ExternalProviders.Google, ct: ct));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await token.GetAsync("/api/v1/auth/session", ct)).StatusCode);
+        using var anonymous = _context.Anonymous();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/api/v1/auth/refresh",
+            new RefreshRequest(before.RefreshToken), ct)).StatusCode);
+
+        // The one who just proved the address is signed in, with a clean account.
+        Assert.Empty((await browser.GetFromJsonAsync<List<PasskeySummary>>("/api/v1/me/passkeys", ct))!);
+        var fresh = await browser.PostAsJsonAsync("/api/v1/me/tokens",
+            new CreateAccessTokenRequest("cli", [], null, null), ct);
+        fresh.EnsureSuccessStatusCode();
+
+        // Only the first sign-in links, so only the first one revokes.
+        using var again = Browser();
+        await SignInAsync(again, ExternalProviders.Google, ct: ct);
+        Assert.Single((await again.GetFromJsonAsync<List<AccessTokenView>>(
+            "/api/v1/me/tokens", ApiTestContext.Json, ct))!);
+    }
+
+    [Fact]
+    public async Task an_account_made_from_an_invitation_link_is_not_handed_to_the_invited_person()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // No relay here, so the inviter does hold the link - and can register with it.
+        (await _context.Admin.PostAsJsonAsync("/api/v1/orgs",
+            new CreateOrganizationRequest("Trap", "trap", null, null), ct)).EnsureSuccessStatusCode();
+        var invited = await _context.Admin.PostAsJsonAsync("/api/v1/orgs/trap/invitations",
+            new CreateInvitationRequest("ada@test.local", OrgRole.Member, null, null), ApiTestContext.Json, ct);
+        invited.EnsureSuccessStatusCode();
+        var link = (await invited.Content.ReadFromJsonAsync<InvitationLink>(ApiTestContext.Json, ct))!;
+        Assert.NotNull(link.Token);
+        using var attacker = _context.Anonymous();
+        (await attacker.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = "ada@test.local", password = ApiTestContext.DefaultPassword,
+            firstName = "Not", lastName = "Ada", invitationToken = link.Token,
+        }, ct)).EnsureSuccessStatusCode();
+
+        using var browser = Browser();
+        var landing = await SignInAsync(browser, ExternalProviders.Google, ct: ct);
+
+        Assert.False((await ReadAccountAsync("ada@test.local", ct)).Confirmed);
+        Assert.Equal($"/login?error={ExternalAuthEndpoints.LinkRequiredError}", landing);
+        Assert.Equal(0, await CountLoginsAsync("ada@test.local", ct));
     }
 
     [Fact]
@@ -334,6 +397,17 @@ public sealed class ExternalSignInTests(PostgresFixture postgres, GarageFixture 
         });
         client.DefaultRequestHeaders.Add(
             Aictiq.Modules.Identity.Auth.AuthCookies.RequestHeaderName, "1");
+        return client;
+    }
+
+    private async Task<HttpClient> AccessTokenClientAsync(HttpClient owner, CancellationToken ct)
+    {
+        var created = await owner.PostAsJsonAsync("/api/v1/me/tokens",
+            new CreateAccessTokenRequest("cli", [], null, null), ct);
+        created.EnsureSuccessStatusCode();
+        var secret = (await created.Content.ReadFromJsonAsync<AccessTokenCreated>(ApiTestContext.Json, ct))!.Secret;
+        var client = _context.Anonymous();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         return client;
     }
 

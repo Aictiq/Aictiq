@@ -152,6 +152,46 @@ public sealed class IdentityAgentIdentities(
                 set => set.SetProperty(u => u.AgentOwnerUserId, newOwnerId), cancellationToken);
     }
 
+    public async Task<int> HandOverAsync(
+        IReadOnlyCollection<string> agentIds, string previousOwnerId, string newOwnerId,
+        CancellationToken cancellationToken = default)
+    {
+        if (agentIds.Count == 0)
+        {
+            return 0;
+        }
+
+        // Taken before anything is read, so a token the new owner mints after the handover
+        // commits is always newer than this and survives a second, concurrent delivery.
+        var now = timeProvider.GetUtcNow();
+        var ids = agentIds.Distinct().ToArray();
+
+        // Both halves or neither: a new owner whose agent still answers to the old owner's
+        // token is the state this exists to end.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var moving = await db.Users
+            .Where(u => ids.Contains(u.Id) && u.IsAgent && u.AgentOwnerUserId == previousOwnerId)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+        if (moving.Count == 0)
+        {
+            return 0;
+        }
+
+        var moved = await db.Users
+            .Where(u => moving.Contains(u.Id) && u.AgentOwnerUserId == previousOwnerId)
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(u => u.AgentOwnerUserId, newOwnerId), cancellationToken);
+
+        await db.PersonalAccessTokens
+            .Where(t => moving.Contains(t.UserId) && t.RevokedAt == null && t.CreatedAt <= now)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, now), cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return moved;
+    }
+
     public async Task<AgentTokenIssued> IssueTokenAsync(
         string agentId, Guid organizationId, string name, IReadOnlyCollection<string> scopes,
         DateTimeOffset? expiresAt, CancellationToken cancellationToken = default)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
+import { useEventListener, useResizeObserver, useTimeoutFn } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -128,10 +129,35 @@ const item = useQuery({
   queryKey: computed(() => [props.slug, props.itemKey]),
   queryFn: () => getItem(props.slug, props.itemKey),
 })
+/** The comment a link names with `#comment-<id>`, as an email or a search result does. */
+const linkedCommentId = computed(() => /^#comment-(.+)$/.exec(route.hash)?.[1] ?? null)
 const comments = useQuery({
   queryKey: computed(() => [props.slug, props.itemKey, 'comments']),
-  queryFn: () => listComments(props.slug, props.itemKey, { order: 'desc' }),
+  queryFn: () => loadComments(),
 })
+/** The newest page, and older ones only as far back as the comment the URL links to. */
+async function loadComments() {
+  const { slug, itemKey } = props
+  const linked = linkedCommentId.value
+  const newest = await listComments(slug, itemKey, { order: 'desc' })
+  const loaded = new Map(newest.items.map((entry) => [entry.id, entry]))
+  for (let page = 2; linked && !loaded.has(linked) && loaded.size < newest.totalCount; page++) {
+    const older = await listComments(slug, itemKey, { page, order: 'desc' })
+    if (older.items.length === 0) break
+    // A comment added meanwhile shifts the pages, so one entry can arrive twice.
+    for (const entry of older.items) loaded.set(entry.id, entry)
+  }
+  return { ...newest, items: [...loaded.values()] }
+}
+// Comments already in the cache were loaded without this link in mind.
+watch(
+  linkedCommentId,
+  (id) => {
+    const cached = comments.data.value
+    if (id && cached && !cached.items.some((entry) => entry.id === id)) void comments.refetch()
+  },
+  { immediate: true },
+)
 const history = useQuery({
   queryKey: computed(() => [props.slug, props.itemKey, 'history']),
   queryFn: () => itemHistory(props.slug, props.itemKey),
@@ -1270,23 +1296,35 @@ async function sendReply() {
   }
 }
 
-// An email links to `#comment-<id>`: once the comments are in, bring that one into view.
+// Once the item and its comments are both in, bring the comment the URL links to into view.
+const root = ref<HTMLElement | null>(null)
 const highlighted = ref<string | null>(null)
+const linkedComment = shallowRef<Element | null>(null)
+const settle = useTimeoutFn(() => { linkedComment.value = null }, 3000, { immediate: false })
+function showLinkedComment() {
+  linkedComment.value?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
 watch(
-  [commentItems, () => route.hash],
-  ([items, hash]) => {
-    const id = /^#comment-(.+)$/.exec(hash)?.[1]
-    if (!id || highlighted.value === id || !items.some((entry) => entry.id === id)) return
+  [commentItems, linkedCommentId, () => currentItem.value !== null],
+  ([items, id, shown]) => {
+    if (!id || !shown || highlighted.value === id || !items.some((entry) => entry.id === id)) return
     tab.value = 'comments'
     highlighted.value = id
-    void nextTick(() =>
-      document
-        .getElementById(`comment-${id}`)
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
-    )
+    void nextTick(() => {
+      // Searched within this item: its dialog can be open over its own page, same ids and all.
+      linkedComment.value = root.value?.querySelector(`[id="comment-${id}"]`) ?? null
+      showLinkedComment()
+      settle.start()
+    })
   },
   { immediate: true },
 )
+// Subtasks, runs and images above the comments load after them and push the comment away, so
+// it is followed for a moment - unless the reader starts scrolling or typing.
+useResizeObserver(root, showLinkedComment)
+useEventListener(window, ['wheel', 'touchstart', 'pointerdown', 'keydown'], () => {
+  linkedComment.value = null
+}, { passive: true, capture: true })
 
 async function copy(value: string) {
   await navigator.clipboard.writeText(value)
@@ -1381,6 +1419,7 @@ function logged(updated: TimeTrackingItem) {
 <template>
   <div
     v-if="currentItem"
+    ref="root"
     class="grid min-w-0 w-full grid-cols-1 gap-0 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-x-8"
     :class="modal ? 'p-5' : 'px-5 py-8'"
     :style="{ '--editor-toolbar-top': `${stickyTop}px` }"

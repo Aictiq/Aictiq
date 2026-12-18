@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import {
+  agentMayHoldRole,
   canAssignRole,
   canRemoveMember,
   canSetFactoryOperator,
@@ -105,6 +106,7 @@ function isMe(member: Member) {
 }
 
 function mayAssign(member: Member, desired: OrgRole) {
+  if (member.isAgent && !agentMayHoldRole(desired)) return false
   return myRole.value !== undefined && canAssignRole(myRole.value, member.role, desired)
 }
 

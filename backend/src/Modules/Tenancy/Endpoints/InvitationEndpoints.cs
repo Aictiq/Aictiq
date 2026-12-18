@@ -25,15 +25,22 @@ public sealed record InvitationView(
     string? ProjectKey, bool CanOperateFactory);
 
 /// <param name="Token">
-/// The plaintext link, returned exactly once - on creation and on resend. Aictiq stores
-/// only its hash and cannot produce it again.
+/// The plaintext link, returned exactly once - on creation and on resend - and only on an
+/// instance that cannot mail it. Null when it was mailed: then it is between Aictiq and the
+/// invited mailbox, and the inviter has no use for a copy. Aictiq stores only its hash and
+/// cannot produce it again.
 /// </param>
+/// <param name="AcceptUrl">The link built from <paramref name="Token"/>, and null when that is.</param>
 /// <param name="EmailSent">
 /// False on an instance with no SMTP relay. Not an error: the deployment is supported, and
 /// the caller shares <paramref name="AcceptUrl"/> themselves instead.
 /// </param>
 public sealed record InvitationLink(
-    InvitationView Invitation, string Token, string AcceptUrl, bool EmailSent);
+    InvitationView Invitation, string? Token, string? AcceptUrl, bool EmailSent)
+{
+    internal static InvitationLink For(InvitationView invitation, string token, string acceptUrl, bool emailed) =>
+        emailed ? new(invitation, null, null, true) : new(invitation, token, acceptUrl, false);
+}
 
 /// <summary>
 /// What an anonymous visitor holding a link is told. Enough to decide whether to sign in;
@@ -136,12 +143,7 @@ public static class InvitationEndpoints
                 return Results.ValidationProblem(errors, type: ProblemTypes.Validation);
             }
 
-            var actorRole = await db.Members
-                .AsNoTracking()
-                .Where(m => m.UserId == user.UserId)
-                .Select(m => (OrgRole?)m.Role)
-                .FirstOrDefaultAsync(cancellationToken);
-
+            var actorRole = await ActorRoleAsync(db, user, cancellationToken);
             if (actorRole is null)
             {
                 return TenancyResults.NotFound();
@@ -226,7 +228,7 @@ public static class InvitationEndpoints
 
             return Results.Created(
                 $"/api/v1/orgs/{http.GetRouteValue("orgSlug")}/invitations/{invitation.Id}",
-                new InvitationLink(
+                InvitationLink.For(
                     ToView(invitation, inviters, ProjectKeyMap(invitation, projectKey), now),
                     token, acceptUrl, email.IsConfigured));
         })
@@ -254,6 +256,14 @@ public static class InvitationEndpoints
                 return TenancyResults.NotFound();
             }
 
+            // Resending hands the caller a working link, so it is inviting again and asks
+            // the same question creating did. Without it an Admin could reissue an Owner's
+            // Admin invitation, take the new token and redeem it from an account of their own.
+            if (await RefuseUnlessMayInviteAsync(db, user, invitation, cancellationToken) is { } refused)
+            {
+                return refused;
+            }
+
             var now = timeProvider.GetUtcNow();
             var status = invitation.StatusAt(now);
             if (status is InvitationStatus.Accepted or InvitationStatus.Revoked)
@@ -279,7 +289,7 @@ public static class InvitationEndpoints
 
             var inviters = await directory.GetAsync([invitation.InvitedBy], cancellationToken);
             var projectKeys = await ProjectKeysAsync(db, [invitation], cancellationToken);
-            return Results.Ok(new InvitationLink(
+            return Results.Ok(InvitationLink.For(
                 ToView(invitation, inviters, projectKeys, now), token, acceptUrl, email.IsConfigured));
         })
         .RequireOrgRole(OrgRole.Admin)
@@ -288,6 +298,7 @@ public static class InvitationEndpoints
         group.MapDelete("/{invitationId:guid}", async (
             Guid invitationId,
             TenancyDbContext db,
+            ICurrentUser user,
             TimeProvider timeProvider,
             CancellationToken cancellationToken) =>
         {
@@ -297,6 +308,13 @@ public static class InvitationEndpoints
             if (invitation is null)
             {
                 return TenancyResults.NotFound();
+            }
+
+            // Withdrawing an offer is a decision about it, and the person who could not have
+            // made the offer does not get to take it back either.
+            if (await RefuseUnlessMayInviteAsync(db, user, invitation, cancellationToken) is { } refused)
+            {
+                return refused;
             }
 
             if (invitation.AcceptedAt is not null)
@@ -681,6 +699,34 @@ public static class InvitationEndpoints
 
     private static Dictionary<Guid, string> ProjectKeyMap(Invitation invitation, string? projectKey) =>
         invitation.ProjectId is { } id && projectKey is not null ? new() { [id] = projectKey } : [];
+
+    private static Task<OrgRole?> ActorRoleAsync(
+        TenancyDbContext db, ICurrentUser user, CancellationToken cancellationToken) =>
+        db.Members
+            .AsNoTracking()
+            .Where(m => m.UserId == user.UserId)
+            .Select(m => (OrgRole?)m.Role)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>
+    /// Resend and revoke act on an invitation someone else may have sent, so they ask
+    /// <see cref="MembershipRules.CanInvite"/> about the invitation's role, not the caller's
+    /// own: an Admin manages the Member and Guest invitations, and an Owner's Admin
+    /// invitations stay the Owner's. Null when the caller may go ahead.
+    /// </summary>
+    private static async Task<IResult?> RefuseUnlessMayInviteAsync(
+        TenancyDbContext db, ICurrentUser user, Invitation invitation, CancellationToken cancellationToken)
+    {
+        var actorRole = await ActorRoleAsync(db, user, cancellationToken);
+        if (actorRole is null)
+        {
+            return TenancyResults.NotFound();
+        }
+
+        return MembershipRules.CanInvite(actorRole.Value, invitation.Role)
+            ? null
+            : TenancyResults.Forbidden("Only an owner can resend or revoke an admin invitation.");
+    }
 
     private static IResult Conflict(string detail) =>
         Results.Problem(

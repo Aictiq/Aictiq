@@ -17,7 +17,8 @@ namespace Aictiq.Modules.WorkItems.Endpoints;
 
 public sealed record SearchItemResult(Guid Id, string Key, string Title, string Snippet, float Rank);
 public sealed record SearchCommentResult(Guid Id, string ItemKey, string ItemTitle, string Snippet, float Rank);
-public sealed record SearchPageResult(Guid Id, Guid ProjectId, string Slug, string Title, string Snippet, float Rank);
+/// <param name="ProjectKey">What a link to the page needs. Clients cannot always look it up themselves: the project list leaves archived projects out.</param>
+public sealed record SearchPageResult(Guid Id, Guid ProjectId, string ProjectKey, string Slug, string Title, string Snippet, float Rank);
 public sealed record SearchResponse(IReadOnlyList<SearchItemResult> Items, IReadOnlyList<SearchCommentResult> Comments, IReadOnlyList<SearchPageResult> Pages);
 
 /// <summary>Full-text search stays in WorkItems: it owns both documents and never joins Tenancy tables.</summary>
@@ -96,12 +97,27 @@ public static class SearchEndpoints
                 await FactoryVisibility.HiddenAgentsAsync(access, directory, userId, organizationId,
                     db.Comments.AsNoTracking().Where(x => db.Items.Any(i => i.Id == x.ItemId && projectIds.Contains(i.ProjectId))), ct) ?? [], ct)
             : [];
-        var pages = includePages ? (await wiki.SearchAsync(projectIds, query, take, userId, ct)).Select(x => new SearchPageResult(x.Id, x.ProjectId, x.Slug, x.Title, x.Snippet, x.Rank)).ToList() : [];
+        var pages = includePages ? await PagesAsync(wiki, access, projectIds, query, take, userId, ct) : [];
         // pg_trgm is deliberately a fallback. A correct lexical result must never lose to a
         // fuzzy one, and the index only exists on titles where a typo is most likely.
         if (items.Count == 0 && comments.Count == 0 && includeItems && !(itemSuggestions && identifierQuery))
             items = await TrigramItemsAsync(db, projectIds, query, take, ct);
         return Results.Ok(new SearchResponse(items, comments, pages));
+    }
+
+    private static async Task<List<SearchPageResult>> PagesAsync(IWikiSearch wiki, IProjectAccess access,
+        IReadOnlyList<Guid> projects, string query, int limit, string userId, CancellationToken ct)
+    {
+        var matches = await wiki.SearchAsync(projects, query, limit, userId, ct);
+        var keys = new Dictionary<Guid, string>();
+        // One at a time, like the role checks above: one scoped TenancyDbContext answers them.
+        foreach (var projectId in matches.Select(match => match.ProjectId).Distinct())
+        {
+            if (await access.GetProjectAsync(projectId, ct) is { } project) keys[projectId] = project.Key;
+        }
+        return matches.Where(match => keys.ContainsKey(match.ProjectId))
+            .Select(match => new SearchPageResult(match.Id, match.ProjectId, keys[match.ProjectId], match.Slug, match.Title, match.Snippet, match.Rank))
+            .ToList();
     }
 
     private static bool TryTypes(string? value, out bool items, out bool comments, out bool pages)

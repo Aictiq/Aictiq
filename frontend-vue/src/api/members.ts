@@ -55,6 +55,14 @@ export function canAssignRole(actor: OrgRole, target: OrgRole, desired: OrgRole)
 }
 
 /**
+ * The roles an agent may hold: member or guest. An admin or owner agent would let whoever
+ * may mint its tokens hand out that role. The same rule the API enforces.
+ */
+export function agentMayHoldRole(role: OrgRole): boolean {
+  return !hasOrgRole(role, 'admin')
+}
+
+/**
  * Whether operating the AI factory is a choice for this person at all. For everyone but a
  * member the role decides: owners and admins always operate, guests never do.
  */

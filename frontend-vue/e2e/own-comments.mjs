@@ -1,12 +1,14 @@
 // Run against a local, disposable seeded API and Vite server. No production data.
 // PLAYWRIGHT_MODULE=/path/to/playwright-core/index.mjs node e2e/own-comments.mjs
-// Optional: E2E_BASE_URL, E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD, E2E_ORG_SLUG,
+// Optional: E2E_BASE_URL, E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD, E2E_ORG_SLUG, E2E_MAILPIT_URL,
 // E2E_SCREENSHOT_DIR. Screenshots are written only after every assertion passes.
 import assert from 'node:assert/strict'
 import console from 'node:console'
 import { mkdir, writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { setTimeout } from 'node:timers'
+
+import { joinOrganization } from './invited-account.mjs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const baseURL = process.env.E2E_BASE_URL || 'http://localhost:5173'
@@ -66,14 +68,13 @@ try {
   const item = await api(author, 'POST', `/orgs/${slug}/projects/${project.key}/items/`, {
     type: 'story', title: 'Review the release checklist', descriptionMarkdown: 'Fixture data for comment editing and deletion.',
   })
-  const invitation = await api(author, 'POST', `/orgs/${slug}/invitations/`, {
-    email: `comment-reviewer-${stamp.toLowerCase()}@example.test`, role: 'admin',
+  await joinOrganization({
+    api, inviter: author, context: observer, slug, role: 'admin',
+    account: {
+      email: `comment-reviewer-${stamp.toLowerCase()}@example.test`, password: 'FixtureReviewer123!',
+      firstName: 'Fixture', lastName: 'Reviewer',
+    },
   })
-  await api(observer, 'POST', '/auth/register', {
-    email: invitation.invitation.email, password: 'FixtureReviewer123!',
-    firstName: 'Fixture', lastName: 'Reviewer', invitationToken: invitation.token,
-  })
-  await api(observer, 'POST', `/invitations/${invitation.token}/accept`)
   const commentsPath = `/orgs/${slug}/items/${item.key}/comments`
   const root = await api(author, 'POST', commentsPath, {
     bodyMarkdown: 'The release checklist is ready for review.\n\n- Confirm the release date\n- Notify the team',

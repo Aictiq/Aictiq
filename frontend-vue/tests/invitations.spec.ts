@@ -102,7 +102,7 @@ describe('the management endpoints', () => {
   })
 
   it('resends by invitation id and revokes with DELETE', async () => {
-    const fetchMock = stubFetch({ invitation: {}, token: 't', acceptUrl: 'u', emailSent: true })
+    const fetchMock = stubFetch({ invitation: {}, token: null, acceptUrl: null, emailSent: true })
 
     await resendInvitation('acme', 'inv-1')
     await revokeInvitation('acme', 'inv-1')

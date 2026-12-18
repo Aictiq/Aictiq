@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { Check, Copy, Loader2 } from '@lucide/vue'
+import { Check, Loader2, Send } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 
 import {
@@ -43,6 +43,15 @@ const slug = computed(() => org.slug.value)
  * this rather than a request that is certain to be refused.
  */
 const mayManage = computed(() => hasOrgRole(org.record.value?.role, 'admin'))
+
+/**
+ * Resending hands out a working link, so it asks what inviting asked: an Admin manages the
+ * Member and Guest invitations, and an Admin invitation stays with the Owners. The API
+ * refuses the rest; this only spares an Admin buttons that would be refused.
+ */
+function mayActOn(invitation: Invitation) {
+  return org.record.value?.role === 'owner' || !hasOrgRole(invitation.role, 'admin')
+}
 
 const statusTone: Record<InvitationStatus, string> = {
   pending: 'text-muted-foreground',
@@ -90,7 +99,9 @@ async function resend(invitation: Invitation) {
   busyId.value = invitation.id
   try {
     const link = await resendInvitation(slug.value, invitation.id)
-    await copyLink(link.acceptUrl, invitation.id)
+    // Only an instance that cannot send mail returns the link; otherwise it went straight to
+    // the recipient and there is nothing to put on the clipboard.
+    if (link.acceptUrl) await copyLink(link.acceptUrl, invitation.id)
     // Worth saying out loud: the previous link stops working, because only its hash was
     // ever stored and a resend has to mint a new one.
     toast.success(
@@ -205,14 +216,21 @@ async function revoke(invitation: Invitation) {
                 class="text-muted-foreground inline size-4 animate-spin"
                 aria-hidden="true"
               />
+              <span
+                v-else-if="!mayActOn(invitation)"
+                class="text-muted-foreground text-xs"
+                title="Only an owner can resend or revoke an admin invitation."
+              >
+                Owner only
+              </span>
               <div
                 v-else-if="invitation.status === 'pending' || invitation.status === 'expired'"
                 class="flex items-center justify-end gap-1"
               >
                 <!-- Resend, not "copy link": the stored token is a hash, so there is no
-                     existing link to copy - a fresh one has to be minted, and it is put
-                     on the clipboard because an instance without SMTP has no other way
-                     to deliver it. -->
+                     existing link to copy - a fresh one has to be minted. It is mailed, or
+                     put on the clipboard on an instance without SMTP, which has no other
+                     way to deliver it. -->
                 <Button
                   variant="ghost"
                   size="icon"
@@ -220,7 +238,7 @@ async function revoke(invitation: Invitation) {
                   @click="resend(invitation)"
                 >
                   <Check v-if="copiedId === invitation.id" class="size-4" aria-hidden="true" />
-                  <Copy v-else class="size-4" aria-hidden="true" />
+                  <Send v-else class="size-4" aria-hidden="true" />
                 </Button>
                 <Button variant="ghost" size="sm" @click="revoke(invitation)">Revoke</Button>
               </div>
