@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  agentMayHoldRole,
   canAssignRole,
   canRemoveMember,
   canSetFactoryOperator,
@@ -77,6 +78,12 @@ describe('who may change whose role', () => {
     expect(canRemoveMember('admin', 'member')).toBe(true)
     expect(canRemoveMember('admin', 'admin')).toBe(false)
     expect(canRemoveMember('admin', 'owner')).toBe(false)
+  })
+})
+
+describe('which roles an agent may hold', () => {
+  it('is a member or a guest, never a role that administers the organization', () => {
+    expect(roles.filter(agentMayHoldRole)).toEqual(['member', 'guest'])
   })
 })
 

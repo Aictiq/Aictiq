@@ -402,7 +402,142 @@ public sealed class AgentTests(PostgresFixture postgres, GarageFixture garage) :
         Assert.Equal(agent.UserId, listed.UserId);
     }
 
+    // ------------------------------------------------------------------- demotion
+
+    [Fact]
+    public async Task a_demoted_owner_can_no_longer_mint_tokens_for_their_agent()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // Bob is an admin and makes an agent, so it is his. Then he is made a guest.
+        var agent = await CreateAsync(_admin, "bobs-bot", ct: ct);
+        await SetRoleAsync(_adminId, OrgRole.Guest, ct);
+
+        // Before the handler has run: owning it is not a role of its own, so the refusal
+        // must not wait for the handover.
+        var minted = await _admin.PostAsJsonAsync(
+            $"/api/v1/orgs/{Acme}/agents/{agent.UserId}/tokens",
+            new CreateAgentTokenRequest("CI", [], null), ApiTestContext.Json, ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, minted.StatusCode);
+        Assert.Empty(await ListTokensAsync(_owner, agent.UserId, ct));
+    }
+
+    [Fact]
+    public async Task a_demoted_owner_loses_the_agent_and_every_token_minted_while_they_could()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agent = await CreateAsync(_admin, "bobs-bot", ct: ct);
+        var issued = await IssueTokenAsync(_admin, agent.UserId, "CI", [], ct);
+        using var bot = TokenClient(issued.Secret);
+        (await bot.GetAsync("/api/v1/auth/session", ct)).EnsureSuccessStatusCode();
+
+        await SetRoleAsync(_adminId, OrgRole.Guest, ct);
+        await DispatchOwnershipHandlerAsync(_adminId, OrgRole.Guest, OrgRole.Admin, ct);
+
+        var listed = Assert.Single(await ListAsync(_owner, ct));
+        Assert.Equal(_ownerId, listed.OwnerUserId);
+        Assert.Equal(0, listed.TokenCount);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await bot.GetAsync("/api/v1/auth/session", ct)).StatusCode);
+
+        // The new owner's token is newer than the handover, so a replay leaves it alone.
+        var fresh = await IssueTokenAsync(_owner, agent.UserId, "CI", [], ct);
+        await DispatchOwnershipHandlerAsync(_adminId, OrgRole.Guest, OrgRole.Admin, ct);
+        using var rotated = TokenClient(fresh.Secret);
+        (await rotated.GetAsync("/api/v1/auth/session", ct)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task a_demotion_that_still_covers_the_agents_role_leaves_it_with_its_owner()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agent = await CreateAsync(_admin, "bobs-bot", ct: ct);
+        var issued = await IssueTokenAsync(_admin, agent.UserId, "CI", [], ct);
+
+        // Admin to Member: still a member, and the agent is a member too.
+        await SetRoleAsync(_adminId, OrgRole.Member, ct);
+        await DispatchOwnershipHandlerAsync(_adminId, OrgRole.Member, OrgRole.Admin, ct);
+
+        Assert.Equal(_adminId, Assert.Single(await ListAsync(_owner, ct)).OwnerUserId);
+        using var bot = TokenClient(issued.Secret);
+        (await bot.GetAsync("/api/v1/auth/session", ct)).EnsureSuccessStatusCode();
+        // And, as a member owning a member, he may still rotate its token himself.
+        await IssueTokenAsync(_admin, agent.UserId, "laptop", [], ct);
+        Assert.Equal(2, (await ListTokensAsync(_admin, agent.UserId, ct)).Count);
+    }
+
+    [Fact]
+    public async Task a_demotion_replayed_after_a_promotion_back_takes_nothing_away()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agent = await CreateAsync(_admin, "bobs-bot", ct: ct);
+        var issued = await IssueTokenAsync(_admin, agent.UserId, "CI", [], ct);
+
+        await SetRoleAsync(_adminId, OrgRole.Guest, ct);
+        await SetRoleAsync(_adminId, OrgRole.Admin, ct);
+        // The demotion is delivered late: judged against the role Bob has now, not then.
+        await DispatchOwnershipHandlerAsync(_adminId, OrgRole.Guest, OrgRole.Admin, ct);
+
+        Assert.Equal(_adminId, Assert.Single(await ListAsync(_owner, ct)).OwnerUserId);
+        using var bot = TokenClient(issued.Secret);
+        (await bot.GetAsync("/api/v1/auth/session", ct)).EnsureSuccessStatusCode();
+    }
+
+    [Theory]
+    [InlineData(OrgRole.Admin)]
+    [InlineData(OrgRole.Owner)]
+    public async Task an_agent_cannot_be_given_a_role_that_administers_the_organization(OrgRole role)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agent = await CreateAsync(_owner, "claude-dev", ct: ct);
+
+        var promoted = await _owner.PutAsJsonAsync($"/api/v1/orgs/{Acme}/members/{agent.UserId}",
+            new UpdateMemberRequest(role), ApiTestContext.Json, ct);
+        var demoted = await _owner.PutAsJsonAsync($"/api/v1/orgs/{Acme}/members/{agent.UserId}",
+            new UpdateMemberRequest(OrgRole.Guest), ApiTestContext.Json, ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, promoted.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, demoted.StatusCode);
+        Assert.Equal(OrgRole.Guest, Assert.Single(await ListAsync(_owner, ct)).Role);
+    }
+
+    [Fact]
+    public async Task an_admin_cannot_mint_a_token_for_an_agent_that_outranks_them()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agent = await CreateAsync(_admin, "bobs-bot", ct: ct);
+        // No longer reachable through the API; an agent made Owner before it was refused.
+        await ForceRoleAsync(agent.UserId, OrgRole.Owner);
+
+        var byAdmin = await _admin.PostAsJsonAsync(
+            $"/api/v1/orgs/{Acme}/agents/{agent.UserId}/tokens",
+            new CreateAgentTokenRequest("CI", [], null), ApiTestContext.Json, ct);
+        var byOwner = await _owner.PostAsJsonAsync(
+            $"/api/v1/orgs/{Acme}/agents/{agent.UserId}/tokens",
+            new CreateAgentTokenRequest("CI", [], null), ApiTestContext.Json, ct);
+
+        // Bob owns the agent and is an admin; neither makes an Owner-role token his to mint.
+        Assert.Equal(HttpStatusCode.Forbidden, byAdmin.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, byOwner.StatusCode);
+    }
+
     // --------------------------------------------------------------------------- helpers
+
+    private async Task SetRoleAsync(string userId, OrgRole role, CancellationToken ct) =>
+        (await _owner.PutAsJsonAsync($"/api/v1/orgs/{Acme}/members/{userId}",
+            new UpdateMemberRequest(role), ApiTestContext.Json, ct)).EnsureSuccessStatusCode();
+
+    private async Task ForceRoleAsync(string userId, OrgRole role)
+    {
+        await using var connection = new NpgsqlConnection(_context.ConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE tenancy.organization_members SET role = @role WHERE organization_id = @org AND user_id = @user",
+            connection);
+        command.Parameters.AddWithValue("org", _acmeId);
+        command.Parameters.AddWithValue("user", userId);
+        command.Parameters.AddWithValue("role", (short)role);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
 
     private HttpClient TokenClient(string secret)
     {
@@ -457,7 +592,11 @@ public sealed class AgentTests(PostgresFixture postgres, GarageFixture garage) :
     /// running - and what is under test is the handler's decision, not the outbox, which
     /// has tests of its own.
     /// </summary>
-    private async Task DispatchOwnershipHandlerAsync(string departedUserId, CancellationToken ct)
+    private Task DispatchOwnershipHandlerAsync(string departedUserId, CancellationToken ct) =>
+        DispatchOwnershipHandlerAsync(departedUserId, null, OrgRole.Admin, ct);
+
+    private async Task DispatchOwnershipHandlerAsync(
+        string userId, OrgRole? role, OrgRole previousRole, CancellationToken ct)
     {
         using var scope = _context.Factory.Services.CreateScope();
         var handler = ActivatorUtilities.CreateInstance<
@@ -465,7 +604,7 @@ public sealed class AgentTests(PostgresFixture postgres, GarageFixture garage) :
 
         await handler.HandleAsync(
             new Aictiq.Modules.Tenancy.Contracts.OrganizationMembershipChanged(
-                _acmeId, departedUserId, null, OrgRole.Admin, _ownerId),
+                _acmeId, userId, role, previousRole, _ownerId),
             ct);
     }
 
