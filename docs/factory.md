@@ -78,7 +78,10 @@ registries and build-tool hosts it may download dependencies from (npm, NuGet, P
 crates.io, the Go proxy, Maven Central, Gradle, RubyGems, Packagist, Playwright browsers,
 Docker Hub, MCR, GHCR and GitHub release downloads), plus registries the repository already
 configures in files committed on its default branch. Those hosts are download only: no
-publishing, no registry login, no changed registry sources. The
+publishing, no registry login, no changed registry sources. To run and test the work, the
+agent may also use services on the runner's own machine (`localhost`) that the repository's
+configuration points at, such as a local database or the app under test; while the app runs,
+it may reach the services its committed configuration already uses. The
 [full list](cli.md#aictiq-runner---executing-factory-runs) is fixed in code and cannot be extended from a project,
 playbook or item. This policy is prompt text, not a firewall, and a package's install
 scripts run with the runner user's access, so the dedicated machine is still what contains

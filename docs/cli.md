@@ -251,6 +251,15 @@ lockfile-based installs when it adds no dependency. The list is fixed in the ser
 code (`SecurityPreamble.DependencyDownloadHosts`); a project, playbook or item cannot
 extend it.
 
+To run and test the work, the agent may also connect to loopback addresses (`localhost`,
+`127.0.0.1`, `::1`): the local databases, caches and running app the repository's
+configuration points at. While the app or its tests run, they may reach the services that
+configuration, as committed on the default branch, already uses, such as its storage or
+monitoring; the agent may not change those destinations or call them itself. It may read a
+configuration file for a port or a database name but must not print, copy or commit the
+credentials in it. Put the services a run needs, and the browsers for its e2e tests, on the
+runner machine: no other address on the network is allowed.
+
 The policy is an instruction to the agent, not a network block: nothing on the runner
 stops a connection to another host. Installing a package also runs its install scripts
 as the runner's OS user, so the list limits where packages come from, not what they do.
