@@ -399,7 +399,9 @@ public static class AgentEndpoints
     ///
     /// The owner is included because they are the person answerable for it: making them ask
     /// an admin to rotate their own agent's token would mean the credential outlives the
-    /// moment it should have been replaced.
+    /// moment it should have been replaced. Owning it is not a role of its own, though: the
+    /// caller's <em>current</em> role is read first, so an owner who has since been demoted
+    /// below the agent (or to Guest) cannot keep minting what they no longer have.
     /// </summary>
     private static async Task<IResult?> AuthorizeForAgentAsync(
         TenancyDbContext db, IAgentIdentities agents, IProjectAccess access, ICurrentUser user,
@@ -412,15 +414,12 @@ public static class AgentEndpoints
             return TenancyResults.NotFound();
         }
 
-        if (string.Equals(agent.OwnerUserId, user.UserId, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
         var role = await access.GetOrgRoleAsync(user.UserId!, tenant.OrganizationId!.Value, cancellationToken);
-        return role is { } actual && actual.Satisfies(OrgRole.Admin)
+        var ownsIt = string.Equals(agent.OwnerUserId, user.UserId, StringComparison.Ordinal);
+        return role is { } actual && MembershipRules.CanManageAgentTokens(actual, membership!.Role, ownsIt)
             ? null
-            : TenancyResults.Forbidden("Only this agent's owner or an organization admin can manage its tokens.");
+            : TenancyResults.Forbidden(
+                "Only this agent's owner or an organization admin can manage its tokens, and never for an agent with a higher role than their own.");
     }
 
     /// <summary>

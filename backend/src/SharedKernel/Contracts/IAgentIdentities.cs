@@ -63,6 +63,17 @@ public interface IAgentIdentities
         IReadOnlyCollection<string> agentIds, string previousOwnerId, string newOwnerId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// <see cref="ReassignOwnerAsync"/> for an owner who may no longer act for the agents,
+    /// and who may be holding a token minted while they could: every token issued until now
+    /// is revoked with the handover, in one transaction. Tokens the new owner mints afterwards
+    /// are left alone, so a replayed or concurrent delivery cannot undo their work.
+    /// Returns how many agents moved.
+    /// </summary>
+    Task<int> HandOverAsync(
+        IReadOnlyCollection<string> agentIds, string previousOwnerId, string newOwnerId,
+        CancellationToken cancellationToken = default);
+
     Task<AgentTokenIssued> IssueTokenAsync(
         string agentId, Guid organizationId, string name, IReadOnlyCollection<string> scopes,
         DateTimeOffset? expiresAt, CancellationToken cancellationToken = default);
@@ -101,6 +112,11 @@ public sealed class NullAgentIdentities : IAgentIdentities
         Task.FromResult(false);
 
     public Task<int> ReassignOwnerAsync(
+        IReadOnlyCollection<string> agentIds, string previousOwnerId, string newOwnerId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
+    public Task<int> HandOverAsync(
         IReadOnlyCollection<string> agentIds, string previousOwnerId, string newOwnerId,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(0);

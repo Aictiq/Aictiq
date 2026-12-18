@@ -70,5 +70,29 @@ public static class MembershipRules
     public static bool CanSetFactoryOperator(OrgRole actor, OrgRole target) =>
         IsFactoryFlagChoosable(target) && (actor == OrgRole.Owner || actor == OrgRole.Admin);
 
+    /// <summary>
+    /// The roles an agent may hold: Member or Guest. An Admin or Owner agent would let
+    /// anyone who may mint its tokens hand out administration of the organization, and
+    /// what an agent reaches is meant to be decided by its projects and its token's scopes.
+    /// </summary>
+    public static bool AgentMayHold(OrgRole role) => IsBelowAdmin(role);
+
+    /// <summary>
+    /// Whether the person answerable for an agent may still be: at least a Member, and at
+    /// least the agent's own role. Anything less and a token they mint would let them act
+    /// with more than they have themselves.
+    /// </summary>
+    public static bool MayOwnAgent(OrgRole owner, OrgRole agent) =>
+        owner.Satisfies(OrgRole.Member) && owner.Satisfies(agent);
+
+    /// <summary>
+    /// Whether <paramref name="caller"/> may list, mint or revoke an agent's tokens: its
+    /// owner while <see cref="MayOwnAgent"/> still holds, or an Admin. Either way never for
+    /// an agent that outranks the caller, because its token would be a promotion.
+    /// </summary>
+    public static bool CanManageAgentTokens(OrgRole caller, OrgRole agent, bool callerOwnsIt) =>
+        caller.Satisfies(agent)
+        && (caller.Satisfies(OrgRole.Admin) || (callerOwnsIt && MayOwnAgent(caller, agent)));
+
     private static bool IsBelowAdmin(OrgRole role) => !role.Satisfies(OrgRole.Admin);
 }

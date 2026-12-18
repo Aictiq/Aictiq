@@ -122,6 +122,7 @@ public static class MemberEndpoints
             TenancyDbContext db,
             ICurrentUser user,
             IPlanLimits planLimits,
+            IAgentIdentities agents,
             HybridCache cache,
             NpgsqlDataSource dataSource,
             TimeProvider timeProvider,
@@ -153,6 +154,19 @@ public static class MemberEndpoints
                 {
                     return TenancyResults.Forbidden(
                         "Owners manage every role; admins manage members and guests.");
+                }
+
+                // Whoever may mint an agent's tokens would be handing out its role, so an
+                // agent never holds one that administers the organization.
+                if (!MembershipRules.AgentMayHold(desired)
+                    && await agents.FindAsync(target.UserId, cancellationToken) is not null)
+                {
+                    return Results.ValidationProblem(
+                        new Dictionary<string, string[]>
+                        {
+                            ["role"] = ["An agent is a member or a guest. Its projects and its token's scopes decide what it reaches."],
+                        },
+                        type: ProblemTypes.Validation);
                 }
 
                 // A new Owner brings this organization's people into their own free-tier
