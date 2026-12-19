@@ -3,14 +3,18 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Aictiq.Modules.Analytics.Domain;
+using Aictiq.Modules.Tenancy;
 using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Tenancy;
 
 namespace Aictiq.Modules.Analytics.Workers;
 
-/// <summary>Creates one idempotent state sample per non-removed item and organization-local
-/// date.  A restart simply revisits the current day; the compound primary key prevents a
-/// second row.  The five-minute cadence catches a missed 00:05 run without a scheduler.</summary>
+/// <summary>Creates one idempotent state sample per non-removed item and local date.  The
+/// date is the item's team's (see <see cref="TeamCalendar"/>), the organization's for an item
+/// without a team, so a burndown, which reads its team's days, finds the sample of each day
+/// taken just after that team's midnight.  A restart simply revisits the current day; the
+/// compound primary key prevents a second row.  The five-minute cadence catches a missed
+/// 00:05 run without a scheduler, in every zone.</summary>
 public sealed class DailySnapshotService(IServiceScopeFactory scopes, TimeProvider clock,
     ILogger<DailySnapshotService> logger) : BackgroundService
 {
@@ -38,13 +42,9 @@ public sealed class DailySnapshotService(IServiceScopeFactory scopes, TimeProvid
             // organization its sample for the day; the next cadence retries it.
             try
             {
-                var zone = ResolveTimeZone(organization.TimeZone);
-                var localNow = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone);
-                // The service may start at any time; only write today's sample once local
-                // midnight has passed.  The next cadence after 00:05 provides normal timing.
-                if (localNow.TimeOfDay < TimeSpan.FromMinutes(5)) continue;
+                var teams = await organizations.ListTeamTimeZonesAsync(organization.OrganizationId, cancellationToken);
                 await SnapshotOrganizationAsync(scope.ServiceProvider, organization.OrganizationId,
-                    DateOnly.FromDateTime(localNow.DateTime), cancellationToken);
+                    organization.TimeZone, teams, cancellationToken);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
@@ -55,14 +55,22 @@ public sealed class DailySnapshotService(IServiceScopeFactory scopes, TimeProvid
         }
     }
 
-    /// <summary>A missing, blank or unknown zone is UTC, as everywhere else that reads one.</summary>
-    internal static TimeZoneInfo ResolveTimeZone(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && TimeZoneInfo.TryFindSystemTimeZoneById(value, out var zone)
-            ? zone : TimeZoneInfo.Utc;
-
-    private async Task SnapshotOrganizationAsync(IServiceProvider services, Guid organizationId, DateOnly day,
-        CancellationToken cancellationToken)
+    private async Task SnapshotOrganizationAsync(IServiceProvider services, Guid organizationId,
+        string? organizationTimeZone, IReadOnlyDictionary<Guid, string> teamTimeZones, CancellationToken cancellationToken)
     {
+        // One clock reading for the sweep, so every item of a team lands on the same day.
+        var now = clock.GetUtcNow();
+        var today = new Dictionary<Guid, DateOnly?>(); // by team id, Guid.Empty for the organization's zone
+        DateOnly? DayOf(Guid? teamId)
+        {
+            var key = teamId is { } id && teamTimeZones.ContainsKey(id) ? id : Guid.Empty;
+            if (today.TryGetValue(key, out var known)) return known;
+            var zone = TeamCalendar.Zone(key == Guid.Empty ? null : teamTimeZones[key], organizationTimeZone);
+            var localNow = TimeZoneInfo.ConvertTime(now, zone);
+            // The service may start at any time; only write today's sample once local
+            // midnight has passed.  The next cadence after 00:05 provides normal timing.
+            return today[key] = localNow.TimeOfDay < TimeSpan.FromMinutes(5) ? null : DateOnly.FromDateTime(localNow.DateTime);
+        }
         var tenant = services.GetRequiredService<ICurrentTenant>();
         using var tenantScope = tenant is AmbientCurrentTenant ambient ? ambient.Use(organizationId) : null;
         var source = services.GetRequiredService<IWorkItemSnapshotSource>();
@@ -72,18 +80,22 @@ public sealed class DailySnapshotService(IServiceScopeFactory scopes, TimeProvid
         {
             var page = await source.ListAsync(organizationId, after, 1000, cancellationToken);
             if (page.Count == 0) break;
-            var ids = page.Select(item => item.Id).ToArray();
-            var existing = await db.ItemStateDaily.Where(row => row.Day == day && ids.Contains(row.ItemId))
-                .ToDictionaryAsync(row => row.ItemId, cancellationToken);
-            foreach (var item in page)
+            var due = page.Select(item => (Item: item, Day: DayOf(item.TeamId))).Where(x => x.Day is not null)
+                .Select(x => (x.Item, Day: x.Day!.Value)).ToList();
+            var ids = due.Select(x => x.Item.Id).ToArray();
+            var days = due.Select(x => x.Day).Distinct().ToArray();
+            var existing = ids.Length == 0 ? [] : (await db.ItemStateDaily.Where(row => days.Contains(row.Day) && ids.Contains(row.ItemId))
+                .Select(row => new { row.ItemId, row.Day }).ToListAsync(cancellationToken))
+                .Select(row => (row.ItemId, row.Day)).ToHashSet();
+            foreach (var (item, day) in due)
             {
-                if (existing.ContainsKey(item.Id)) continue;
+                if (existing.Contains((item.Id, day))) continue;
                 db.ItemStateDaily.Add(new ItemStateDaily
                 {
                     OrganizationId = organizationId, ItemId = item.Id, Day = day, ProjectId = item.ProjectId,
                     StateId = item.StateId, SprintId = item.SprintId, Points = item.Points,
                     EstimateHours = item.EstimateHours, RemainingHours = item.RemainingHours,
-                    CompletedHours = item.CompletedHours, CapturedAt = clock.GetUtcNow()
+                    CompletedHours = item.CompletedHours, CapturedAt = now
                 });
             }
             await db.SaveChangesAsync(cancellationToken);

@@ -104,6 +104,7 @@ public static class DashboardEndpoints
         public Guid ProjectId => projectId; public Guid OrganizationId => organizationId; public AnalyticsDbContext Analytics => analytics;
         public Task<bool> CanOperateFactoryAsync(CancellationToken ct) => access.CanOperateFactoryAsync(userId, organizationId, ct);
         public WorkItemsDbContext Work => work; public IUserDirectory Directory => directory; public AnalyticsHistoryWindow History => history; public TimeProvider Clock => clock;
+        public Task<TimeZoneInfo> ZoneAsync(Team team, CancellationToken ct) => TeamCalendar.ZoneAsync(tenancy, team, ct);
 
         /// <summary>The team whose active sprint the project is running (the first by name when
         /// several are), else the project's first team, which still has a velocity history.</summary>
@@ -168,14 +169,14 @@ public static class DashboardEndpoints
                 var (team, sprint) = await context.FocusAsync(ct);
                 if (team is null || sprint is null) return new { sprint = (DashboardSprint?)null };
                 var unit = team.EstimationUnit == EstimationUnit.Points ? BurndownUnit.Points : BurndownUnit.Hours;
-                var burndown = await SprintMetricsEndpoints.BuildBurndownAsync(context.Analytics, work, sprint, team, unit, context.Clock, ct);
+                var burndown = await SprintMetricsEndpoints.BuildBurndownAsync(context.Analytics, work, sprint, team, await context.ZoneAsync(team, ct), unit, context.Clock, ct);
                 return new { sprint = Describe(sprint, team), burndown.Unit, burndown.Days };
             }
             case "sprint-health":
             {
                 var (team, sprint) = await context.FocusAsync(ct);
                 if (team is null || sprint is null) return new { sprint = (DashboardSprint?)null };
-                return new { sprint = Describe(sprint, team), health = await SprintMetricsEndpoints.BuildHealthAsync(work, sprint, team, context.Clock, context.Directory, ct) };
+                return new { sprint = Describe(sprint, team), health = await SprintMetricsEndpoints.BuildHealthAsync(work, sprint, team, await context.ZoneAsync(team, ct), context.Clock, context.Directory, ct) };
             }
             case "cfd":
             {

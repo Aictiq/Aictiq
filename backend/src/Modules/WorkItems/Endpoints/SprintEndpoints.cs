@@ -63,24 +63,24 @@ public static class SprintEndpoints
         return project is null ? Results.NotFound() : await AuthorizationFilters.ProjectWriteRefusalAsync(http, project.Key, project.IsArchived);
     }
 
-    private static async Task<IResult> List(Guid teamId, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, CancellationToken ct)
+    private static async Task<IResult> List(Guid teamId, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == teamId, ct);
         if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is null) return Results.NotFound();
-        return Results.Ok(await ViewsAsync(db, await db.Sprints.Where(x => x.TeamId == teamId).OrderByDescending(x => x.StartsOn).ToListAsync(ct), ct));
+        return Results.Ok(await ViewsAsync(db, await db.Sprints.Where(x => x.TeamId == teamId).OrderByDescending(x => x.StartsOn).ToListAsync(ct), await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct));
     }
 
     // A sprint id travels on its own - in a link, a CLI argument, an agent's notes - with
     // no team in hand, so reading one back must not require knowing which team owns it.
     // Visibility is still the project's: a non-member gets 404, never the sprint's name.
     private static async Task<IResult> Get(Guid sprintId, WorkItemsDbContext db, TenancyDbContext tenancy,
-        IProjectAccess access, ICurrentUser user, CancellationToken ct)
+        IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         var sprint = await db.Sprints.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprintId, ct);
         if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is null) return Results.NotFound();
-        return Results.Ok((await ViewsAsync(db, [sprint], ct))[0]);
+        return Results.Ok((await ViewsAsync(db, [sprint], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
     }
 
     private static async Task<IResult> Create(Guid teamId, HttpContext http, CreateSprintRequest request, WorkItemsDbContext db, TenancyDbContext tenancy,
@@ -94,11 +94,11 @@ public static class SprintEndpoints
         sprint.Changed(team.ProjectId, user.UserId!);
         db.Sprints.Add(sprint);
         try { await db.SaveChangesAsync(ct); } catch (DbUpdateException ex) when (IsOverlap(ex)) { return Overlap(); }
-        return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/sprints/{sprint.Id}", (await ViewsAsync(db, [sprint], ct))[0]);
+        return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/sprints/{sprint.Id}", (await ViewsAsync(db, [sprint], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
     }
 
     private static async Task<IResult> Update(Guid sprintId, HttpContext http, UpdateSprintRequest request, WorkItemsDbContext db, TenancyDbContext tenancy,
-        IProjectAccess access, ICurrentUser user, CancellationToken ct)
+        IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         var sprint = await db.Sprints.FirstOrDefaultAsync(x => x.Id == sprintId, ct); if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
@@ -117,7 +117,7 @@ public static class SprintEndpoints
         db.Entry(sprint).Property(x => x.Version).OriginalValue = request.Version;
         sprint.Name = request.Name?.Trim() ?? sprint.Name; sprint.Goal = request.Goal?.Trim() ?? sprint.Goal; sprint.StartsOn = starts; sprint.EndsOn = ends; sprint.AutoCreateNext = request.AutoCreateNext ?? sprint.AutoCreateNext; sprint.Changed(team.ProjectId, user.UserId!);
         try { await db.SaveChangesAsync(ct); } catch (DbUpdateException ex) when (IsOverlap(ex)) { return Overlap(); }
-        return Results.Ok((await ViewsAsync(db, [sprint], ct))[0]);
+        return Results.Ok((await ViewsAsync(db, [sprint], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
     }
 
     /// <summary>
@@ -169,7 +169,7 @@ public static class SprintEndpoints
         started.CommittedItems = items.Count; started.CommittedPoints = items.Sum(x => x.Points ?? 0);
         started.Started(team.ProjectId, user.UserId); started.Changed(team.ProjectId, user.UserId!);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        return Results.Ok((await ViewsAsync(db, [started], ct))[0]);
+        return Results.Ok((await ViewsAsync(db, [started], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
     }
 
     private static async Task<IResult> Complete(Guid sprintId, HttpContext http, CompleteSprintRequest request, WorkItemsDbContext db, TenancyDbContext tenancy,
@@ -186,7 +186,7 @@ public static class SprintEndpoints
         if (request.MoveUnfinishedTo is { } targetId) { target = await db.Sprints.FirstOrDefaultAsync(x => x.Id == targetId && x.TeamId == sprint.TeamId && x.Id != sprint.Id && x.State != SprintState.Completed, ct); if (target is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["moveUnfinishedTo"] = ["Choose an open sprint for the same team."] }); }
         var now = clock.GetUtcNow(); await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (request.MoveUnfinishedToNextSprint || (target is null && !request.MoveUnfinishedToBacklog && sprint.AutoCreateNext))
-            target = await NextSprintAsync(db, sprint, team, now, ct);
+            target = await NextSprintAsync(db, sprint, team, now, await TeamCalendar.ZoneAsync(tenancy, team, ct), ct);
         var states = await db.WorkflowStates.AsNoTracking().Select(x => new { x.Id, x.Category }).ToDictionaryAsync(x => x.Id, x => x.Category, ct);
         var scoped = await db.Items.Where(x => x.SprintId == sprint.Id).ToListAsync(ct);
         // Cancelled (Removed) work is closed, not unfinished: it stays in the sprint it was
@@ -199,18 +199,19 @@ public static class SprintEndpoints
         sprint.State = SprintState.Completed; sprint.CompletedAt = now; sprint.Complete(team.ProjectId, user.UserId); sprint.Changed(team.ProjectId, user.UserId!);
         if (target is not null) target.Changed(team.ProjectId, user.UserId!);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        return Results.Ok((await ViewsAsync(db, [sprint], ct))[0]);
+        return Results.Ok((await ViewsAsync(db, [sprint], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
     }
 
     /// <summary>
     /// The sprint unfinished work rolls into: the team's earliest planned sprint, or a new one
-    /// starting where this one ends (today, when it overran), of the team's sprint length.
+    /// starting where this one ends (today in the team's zone, when it overran), of the
+    /// team's sprint length.
     /// </summary>
-    private static async Task<Sprint> NextSprintAsync(WorkItemsDbContext db, Sprint sprint, Aictiq.Modules.Tenancy.Domain.Team team, DateTimeOffset now, CancellationToken ct)
+    private static async Task<Sprint> NextSprintAsync(WorkItemsDbContext db, Sprint sprint, Aictiq.Modules.Tenancy.Domain.Team team, DateTimeOffset now, TimeZoneInfo zone, CancellationToken ct)
     {
         var planned = await db.Sprints.Where(x => x.TeamId == sprint.TeamId && x.State == SprintState.Planned).OrderBy(x => x.StartsOn).FirstOrDefaultAsync(ct);
         if (planned is not null) return planned;
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var today = TeamCalendar.Day(now, zone);
         var startsOn = sprint.EndsOn > today ? sprint.EndsOn : today;
         var next = new Sprint { OrganizationId = sprint.OrganizationId, TeamId = sprint.TeamId, Name = NextName(sprint.Name, team.Key, startsOn), StartsOn = startsOn, EndsOn = startsOn.AddDays(Math.Max(1, team.SprintLengthDays)), State = SprintState.Planned, AutoCreateNext = sprint.AutoCreateNext, CreatedAt = now };
         db.Sprints.Add(next);
@@ -466,7 +467,8 @@ public static class SprintEndpoints
     private static SprintOutcome? Outcome(Sprint s) => s.CommittedItems is null && s.CompletedItems is null ? null
         : new SprintOutcome(s.CommittedItems, s.CommittedPoints, s.CompletedItems, s.CompletedPoints, s.CarriedOverItems, s.CarriedOverPoints);
 
-    private static async Task<List<SprintView>> ViewsAsync(WorkItemsDbContext db, IReadOnlyList<Sprint> sprints, CancellationToken ct)
+    /// <param name="today">Today for the sprints' team (<see cref="TeamCalendar"/>): days left count from it.</param>
+    private static async Task<List<SprintView>> ViewsAsync(WorkItemsDbContext db, IReadOnlyList<Sprint> sprints, DateOnly today, CancellationToken ct)
     {
         if (sprints.Count == 0) return [];
         var ids = sprints.Select(x => x.Id).ToArray();
@@ -474,7 +476,6 @@ public static class SprintEndpoints
         var categories = await db.WorkflowStates.AsNoTracking().Where(x => x.Category == WorkflowStateCategory.Completed || x.Category == WorkflowStateCategory.Removed).Select(x => new { x.Id, x.Category }).ToListAsync(ct);
         var done = categories.Where(x => x.Category == WorkflowStateCategory.Completed).Select(x => x.Id).ToHashSet();
         var cancelled = categories.Where(x => x.Category == WorkflowStateCategory.Removed).Select(x => x.Id).ToHashSet();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         return sprints.Select(s =>
         {
             var scoped = items.Where(x => x.SprintId == s.Id && !cancelled.Contains(x.StateId)).ToList();

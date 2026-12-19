@@ -64,10 +64,11 @@ public static class SprintMetricsEndpoints
         var visible = await FindVisibleSprintAsync(sprintId, work, tenancy, access, user, ct);
         if (visible is null) return Results.NotFound();
         var (sprint, team) = visible.Value;
+        var zone = await TeamCalendar.ZoneAsync(tenancy, team, ct);
         var key = $"analytics:burndown:{tenant.OrganizationId}:{sprintId}:{selected}";
-        var value = await cache.GetOrCreateAsync(key, (analytics, work, sprint, team, selected, clock),
+        var value = await cache.GetOrCreateAsync(key, (analytics, work, sprint, team, zone, selected, clock),
             static (state, token) => new ValueTask<SprintBurndownView>(BuildBurndownAsync(state.analytics, state.work,
-                state.sprint, state.team, state.selected, state.clock, token)), CacheForOneMinute, tags: [SprintCacheTag(sprintId)], cancellationToken: ct);
+                state.sprint, state.team, state.zone, state.selected, state.clock, token)), CacheForOneMinute, tags: [SprintCacheTag(sprintId)], cancellationToken: ct);
         return Results.Ok(value);
     }
 
@@ -129,18 +130,19 @@ public static class SprintMetricsEndpoints
         var visible = await FindVisibleSprintAsync(sprintId, work, tenancy, access, user, ct);
         if (visible is null) return Results.NotFound();
         var (sprint, team) = visible.Value;
+        var zone = await TeamCalendar.ZoneAsync(tenancy, team, ct);
         var key = $"analytics:health:{tenant.OrganizationId}:{sprintId}";
-        var value = await cache.GetOrCreateAsync(key, (work, sprint, team, clock, directory),
+        var value = await cache.GetOrCreateAsync(key, (work, sprint, team, zone, clock, directory),
             static (state, token) => new ValueTask<SprintHealthView>(BuildHealthAsync(state.work, state.sprint,
-                state.team, state.clock, state.directory, token)), CacheForOneMinute,
+                state.team, state.zone, state.clock, state.directory, token)), CacheForOneMinute,
             tags: [SprintCacheTag(sprintId)], cancellationToken: ct);
         return Results.Ok(value);
     }
 
+    /// <param name="zone">The team's zone (<see cref="TeamCalendar.ZoneAsync"/>): its days are the sprint's days.</param>
     internal static async Task<SprintBurndownView> BuildBurndownAsync(AnalyticsDbContext analytics, WorkItemsDbContext work,
-        Sprint sprint, Team team, BurndownUnit unit, TimeProvider clock, CancellationToken ct)
+        Sprint sprint, Team team, TimeZoneInfo zone, BurndownUnit unit, TimeProvider clock, CancellationToken ct)
     {
-        var zone = ResolveTimeZone(team.TimeZone);
         // A re-estimate logs a removal and an add at the same instant: the removal sorts first.
         var log = await analytics.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprint.Id)
             .OrderBy(x => x.At).ThenBy(x => x.Added).ToListAsync(ct);
@@ -218,8 +220,9 @@ public static class SprintMetricsEndpoints
         return new SprintBurndownView(sprint.Id, unit, days);
     }
 
+    /// <param name="zone">The team's zone (<see cref="TeamCalendar.ZoneAsync"/>): its days are the sprint's days.</param>
     internal static async Task<SprintHealthView> BuildHealthAsync(WorkItemsDbContext work, Sprint sprint, Team team,
-        TimeProvider clock, IUserDirectory directory, CancellationToken ct)
+        TimeZoneInfo zone, TimeProvider clock, IUserDirectory directory, CancellationToken ct)
     {
         var items = await work.Items.AsNoTracking().Where(x => x.SprintId == sprint.Id).Select(x => new
         {
@@ -229,7 +232,8 @@ public static class SprintMetricsEndpoints
             .Select(x => x.Id).ToListAsync(ct);
         var completed = items.Count(item => completedStates.Contains(item.StateId));
         var done = items.Count == 0 ? 0 : Math.Round((decimal)completed / items.Count * 100, 1);
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        // A completed sprint's health is where it stood when it closed, not where today would put it.
+        var today = LocalDay(sprint.CompletedAt ?? clock.GetUtcNow(), zone);
         var elapsed = Math.Clamp(today.DayNumber - sprint.StartsOn.DayNumber, 0, sprint.EndsOn.DayNumber - sprint.StartsOn.DayNumber);
         var workingDays = Enumerable.Range(0, sprint.EndsOn.DayNumber - sprint.StartsOn.DayNumber)
             .Count(offset => team.WorkingDays.Contains((int)sprint.StartsOn.AddDays(offset).DayOfWeek));
@@ -265,6 +269,5 @@ public static class SprintMetricsEndpoints
         unit = raw?.ToLowerInvariant() switch { null or "points" => BurndownUnit.Points, "hours" => BurndownUnit.Hours, _ => BurndownUnit.Points };
         return raw is null || string.Equals(raw, "points", StringComparison.OrdinalIgnoreCase) || string.Equals(raw, "hours", StringComparison.OrdinalIgnoreCase);
     }
-    private static TimeZoneInfo ResolveTimeZone(string? value) => !string.IsNullOrWhiteSpace(value) && TimeZoneInfo.TryFindSystemTimeZoneById(value, out var zone) ? zone : TimeZoneInfo.Utc;
-    private static DateOnly LocalDay(DateTimeOffset at, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
+    private static DateOnly LocalDay(DateTimeOffset at, TimeZoneInfo zone) => TeamCalendar.Day(at, zone);
 }

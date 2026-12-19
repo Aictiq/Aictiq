@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Aictiq.IntegrationTests.Storage;
 using Aictiq.Modules.Tenancy.Domain;
@@ -372,10 +373,12 @@ public abstract class WorkItemsTestBase : IAsyncLifetime
     protected CancellationToken CancellationToken => TestContext.Current.CancellationToken;
     /// <summary>Serve requests as the RLS-bound app role (see <see cref="ApiTestContext.CreateAsync"/>).</summary>
     protected virtual bool AppRole => false;
+    /// <summary>Replaces host services, such as the clock, before the API boots.</summary>
+    protected virtual Action<IServiceCollection>? ConfigureServices => null;
 
     public async ValueTask InitializeAsync()
     {
-        Context = await ApiTestContext.CreateAsync(Postgres, Garage, "work_items", appRole: AppRole);
+        Context = await ApiTestContext.CreateAsync(Postgres, Garage, "work_items", configureServices: ConfigureServices, appRole: AppRole);
         var auth = await Context.RegisterAsync($"work-items-{Guid.NewGuid():N}@test.local");
         UserId = auth.User.Id;
         Client = Context.ClientFor(auth);
