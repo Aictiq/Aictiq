@@ -41,17 +41,19 @@ export function replaceListedItem<T>(data: T, id: string, change: (item: WorkIte
     const items = swap(record.items as WorkItem[])
     return items === record.items ? data : ({ ...record, items } as T)
   }
-  if (Array.isArray(record.currentSprint) && Array.isArray(record.backlog)) {
-    const currentSprint = swap(record.currentSprint as WorkItem[])
-    const nextSprint = swap((record.nextSprint as WorkItem[] | undefined) ?? [])
+  if (Array.isArray(record.sprints) && Array.isArray(record.backlog)) {
+    const sections = record.sprints as { items: WorkItem[] }[]
+    const sprints = sections.map((section) => {
+      const items = swap(section.items)
+      return items === section.items ? section : { ...section, items }
+    })
     const backlog = swap(record.backlog as WorkItem[])
     if (
-      currentSprint === record.currentSprint &&
-      nextSprint === record.nextSprint &&
+      sprints.every((section, index) => section === sections[index]) &&
       backlog === record.backlog
     )
       return data
-    return { ...record, currentSprint, nextSprint, backlog } as T
+    return { ...record, sprints, backlog } as T
   }
   return data
 }

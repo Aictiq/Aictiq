@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ChevronDown, ChevronRight, CircleAlert, FolderInput, GripVertical, Plus, X } from '@lucide/vue'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { createItem, getTeamBacklog, moveItem, reparentItem, type BacklogSection, type WorkItem, type WorkItemType } from '@/api/items'
-import { getSprintCapacity, getTeamVelocity, listSprints, type Sprint } from '@/api/sprints'
+import { getSprintCapacity, getSprintReport, getTeamVelocity, listSprints } from '@/api/sprints'
+import { getTeam } from '@/api/teams'
 import BulkActionBar from '@/components/common/BulkActionBar.vue'
 import ItemTypeIcon from '@/components/common/ItemTypeIcon.vue'
 import AssigneeSelect from '@/components/items/AssigneeSelect.vue'
@@ -15,7 +16,10 @@ import ParentPickerDialog from '@/components/items/ParentPickerDialog.vue'
 import PrioritySelect from '@/components/items/PrioritySelect.vue'
 import StateSelect from '@/components/items/StateSelect.vue'
 import AppShell from '@/components/shell/AppShell.vue'
-import { flattenBacklog, rankMoveForDrop } from '@/lib/backlog'
+import {
+  backlogSections, flattenBacklog, loadCollapsedSections, rankMoveForDrop, saveCollapsedSections, sectionEstimate, sectionExpand,
+  type BacklogSectionView,
+} from '@/lib/backlog'
 import { vNearEnd } from '@/lib/nearEnd'
 import { useBulkEdit } from '@/composables/useBulkEdit'
 import { useCreateTicket } from '@/composables/useCreateTicket'
@@ -42,7 +46,7 @@ const edits = useInlineItemEdits({
   related: () => [
     [props.slug, props.teamId, 'sprint', 'sprints'],
     [props.slug, props.teamId, 'velocity'],
-    [props.slug, activeSprint.value?.id, 'capacity'],
+    ...sprintIds.value.map((id) => ['capacity', props.slug, id, 'sprint']),
   ],
 })
 // One template for the header and every row, so the columns line up. On narrow screens the
@@ -57,9 +61,13 @@ const { filter, search, update } = useItemQueryParams()
 const filtered = computed(() => Boolean(filter.value || search.value))
 const sectionTake = ref<Partial<Record<BacklogSection, number>>>({})
 watch([() => props.teamId, filter, search], () => { sectionTake.value = {} })
+// Whole sections fold away (a sprint, or the backlog), remembered per team in this browser.
+const collapsedSections = ref(loadCollapsedSections(props.teamId))
+watch(() => props.teamId, (teamId) => { collapsedSections.value = loadCollapsedSections(teamId) })
+const expand = computed(() => sectionExpand(sectionTake.value, collapsedSections.value))
 const backlog = useQuery({
-  queryKey: computed(() => [props.slug, props.teamId, 'items', 'backlog', filter.value, search.value, sectionTake.value]),
-  queryFn: () => getTeamBacklog(props.slug, props.teamId, { filter: filter.value, q: search.value, take: SECTION_PAGE, expand: sectionTake.value }),
+  queryKey: computed(() => [props.slug, props.teamId, 'items', 'backlog', filter.value, search.value, expand.value]),
+  queryFn: () => getTeamBacklog(props.slug, props.teamId, { filter: filter.value, q: search.value, take: SECTION_PAGE, expand: expand.value }),
   // Growing a section swaps the query key; keep the current rows on screen meanwhile.
   placeholderData: keepPreviousData,
 })
@@ -75,30 +83,39 @@ const velocity = useQuery({
 })
 const velocityData = computed(() => velocity.data.value)
 const activeSprint = computed(() => sprintList.value.find((s) => s.state === 'active') ?? null)
-// The same choice the server makes for its "next sprint" section: the earliest planned one.
-const nextSprint = computed(() =>
-  sprintList.value.filter((s) => s.state === 'planned').sort((a, b) => a.startsOn.localeCompare(b.startsOn))[0] ?? null,
-)
-const capacity = useQuery({
-  queryKey: computed(() => [props.slug, activeSprint.value?.id, 'capacity']),
-  queryFn: () => getSprintCapacity(props.slug, activeSprint.value!.id),
+const team = useQuery({
+  queryKey: computed(() => ['team', props.slug, props.projectKey, props.teamId]),
+  queryFn: () => getTeam(props.slug, props.projectKey, props.teamId),
+})
+const estimationUnit = computed(() => team.data.value?.estimationUnit)
+
+type Section = BacklogSectionView
+const sections = computed<Section[]>(() => backlogSections(backlog.data.value))
+const sprintSections = computed(() => sections.value.filter((section) => section.sprint !== null))
+const sprintIds = computed(() => sprintSections.value.map((section) => section.id))
+// Capacity per open sprint, from the same query the sprint page uses (its key carries
+// 'sprint', so realtime sprint and item events refresh it).
+const capacities = useQueries({
+  queries: computed(() => sprintIds.value.map((id) => ({
+    queryKey: ['capacity', props.slug, id, 'sprint'],
+    queryFn: () => getSprintCapacity(props.slug, id),
+  }))),
+})
+const capacityOf = (id: string) => capacities.value[sprintIds.value.indexOf(id)]?.data
+// Work that joined the running sprint after it started, from the sprint report's scope log.
+const report = useQuery({
+  queryKey: computed(() => ['sprint-report', props.slug, activeSprint.value?.id, 'sprint']),
+  queryFn: () => getSprintReport(props.slug, activeSprint.value!.id),
   enabled: computed(() => activeSprint.value !== null),
 })
-
-interface Section { id: BacklogSection; title: string; hint: string; sprint: Sprint | null; items: WorkItem[]; count: number }
-const sections = computed<Section[]>(() => {
-  const page = backlog.data.value
-  if (!page) return []
-  const result: Section[] = []
-  if (activeSprint.value) result.push({ id: 'current', title: activeSprint.value.name, hint: 'Current sprint', sprint: activeSprint.value, items: page.currentSprint, count: page.currentSprintCount })
-  if (nextSprint.value) result.push({ id: 'next', title: nextSprint.value.name, hint: 'Next sprint', sprint: nextSprint.value, items: page.nextSprint, count: page.nextSprintCount })
-  result.push({ id: 'backlog', title: 'Backlog', hint: 'Not planned into a sprint', sprint: null, items: page.backlog, count: page.backlogCount })
-  return result
-})
+const addedMidSprint = computed(() => new Set(
+  (report.data.value?.items ?? []).filter((entry) => entry.addedAfterStart && entry.nowInSprintId === activeSprint.value?.id).map((entry) => entry.id),
+))
 const allItems = computed(() => sections.value.flatMap((section) => section.items))
 // The rows in the order they show, so a shift click ranges over what the eye sees.
 const visibleItems = computed(() =>
-  sections.value.flatMap((section) => flattenBacklog(section.items, collapsed.value).map((row) => row.item)),
+  sections.value.flatMap((section) =>
+    collapsedSections.value.has(section.id) ? [] : flattenBacklog(section.items, collapsed.value).map((row) => row.item)),
 )
 const bulk = useBulkEdit({
   slug: () => props.slug,
@@ -107,10 +124,11 @@ const bulk = useBulkEdit({
   blocked: () => Boolean(itemModal.openKey.value) || createTicket.state.open || moving.value !== null,
 })
 const selected = bulk.selected
-const capacityPercent = computed(() => {
-  const data = capacity.data.value
+const capacityPercent = (id: string) => {
+  const data = capacityOf(id)
   return data?.capacityHours ? Math.round((data.assignedRemainingHours / data.capacityHours) * 100) : 0
-})
+}
+const round = (value: number) => Math.round(value * 10) / 10
 
 const hasMore = (section: Section) => section.items.length < Math.min(section.count, SECTION_MAX)
 function loadMore(section: Section) {
@@ -123,7 +141,14 @@ function invalidate() {
     client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'items', 'backlog'] }),
     client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'sprint', 'sprints'] }),
     client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'velocity'] }),
+    client.invalidateQueries({ predicate: (query) => ['capacity', 'sprint-report'].includes(query.queryKey[0] as string) && query.queryKey[1] === props.slug }),
   ])
+}
+function toggleSection(id: BacklogSection) {
+  const next = new Set(collapsedSections.value)
+  if (next.has(id)) next.delete(id); else next.add(id)
+  collapsedSections.value = next
+  saveCollapsedSections(props.teamId, next, sections.value)
 }
 function toggleCollapsed(id: string) {
   const next = new Set(collapsed.value)
@@ -362,95 +387,127 @@ const remaining = (item: WorkItem) => item.remainingHours ?? (item.rollup.totalC
         <p v-if="backlog.isError.value && !queryError" class="text-destructive mt-6 text-sm">The backlog could not be loaded.</p>
         <p v-else-if="backlog.isPending.value" class="text-muted-foreground mt-6 text-sm">Loading backlog…</p>
 
-        <section v-for="section in sections" :key="section.id" class="border-border mt-5 overflow-hidden rounded-lg border" :aria-label="section.title">
-          <header class="bg-muted/40 text-muted-foreground grid gap-2 border-b px-3 py-2 text-xs font-medium" :class="rowGrid">
-            <span class="text-foreground flex items-baseline gap-2"><strong class="text-sm">{{ section.title }}</strong><span class="text-muted-foreground font-normal">{{ section.hint }} · {{ section.count }}</span></span>
-            <span><span class="hidden sm:inline">State</span></span><span><span class="hidden sm:inline">Priority</span></span><span><span class="hidden sm:inline">Assignee</span></span>
-            <span>Points</span><span class="truncate">Remaining</span><span class="sr-only">Actions</span>
-          </header>
-          <template v-for="row in flattenBacklog(section.items, collapsed)" :key="row.item.id">
-            <div
-              class="hover:bg-accent/60 group grid cursor-pointer items-center gap-2 border-b px-3 py-1.5 text-sm"
-              :class="[rowGrid, selected.has(row.item.key) && 'bg-accent']" :data-backlog-row="row.item.key" draggable="true" tabindex="0"
-              @click="toggleSelection(row.item.key, $event)" @mousedown="$event.shiftKey && $event.preventDefault()" @keydown="keyboardReorder($event, row.item, section)"
-              @dragstart="startDrag(row.item)" @dragover.prevent @drop.prevent="dropOn(row.item, section, $event.altKey)"
-            >
-              <div class="flex min-w-0 items-center gap-1.5" :style="{ paddingLeft: `${row.depth * 22}px` }">
-                <input
-                  type="checkbox" class="accent-primary size-4 flex-none cursor-pointer" :checked="selected.has(row.item.key)"
-                  :aria-label="`Select ${row.item.key}`" :aria-describedby="bulk.failures.value.has(row.item.key) ? `bulk-failure-${row.item.key}` : undefined"
-                  :data-testid="`select-${row.item.key}`" @click.stop="bulk.toggle(row.item.key, $event.shiftKey)"
-                >
-                <GripVertical class="text-muted-foreground/60 size-4 flex-none" />
-                <button v-if="row.hasChildren" class="text-muted-foreground rounded p-0.5" :aria-label="collapsed.has(row.item.id) ? `Expand ${row.item.key}` : `Collapse ${row.item.key}`" @click.stop="toggleCollapsed(row.item.id)">
-                  <ChevronRight v-if="collapsed.has(row.item.id)" class="size-4" /><ChevronDown v-else class="size-4" />
-                </button>
-                <span v-else class="w-5 flex-none" />
-                <ItemTypeIcon :type="row.item.type" />
-                <RouterLink :to="itemLink(row.item)" class="text-muted-foreground hover:text-foreground flex-none font-mono text-xs" @click.stop="openItem($event, row.item)">{{ row.item.key }}</RouterLink>
-                <RouterLink :to="itemLink(row.item)" class="truncate font-medium hover:underline" @click.stop="openItem($event, row.item)">{{ row.item.title }}</RouterLink>
-                <button
-                  v-if="childTypes(row.item.type).length" class="text-muted-foreground hover:text-foreground hover:bg-background ml-auto flex-none rounded p-1 opacity-60 group-hover:opacity-100"
-                  :title="`Add ${childTypeNames(row.item)} to ${row.item.key}`"
-                  :aria-label="`Add child to ${row.item.key}`" @click.stop="startChild(row.item)"
-                ><Plus class="size-3.5" /></button>
-              </div>
-              <StateSelect
-                class="w-full" :model-value="row.item.stateId" :states="edits.statesFor(row.item)" :fallback-name="row.item.stateCategory"
-                :label="`State of ${row.item.key}`" :disabled="!edits.canEdit.value || edits.isBusy(row.item)" collapse
-                @change="edits.changeState(row.item, $event)"
-              />
-              <PrioritySelect
-                class="w-full" :model-value="row.item.priority" :label="`Priority of ${row.item.key}`"
-                :disabled="!edits.canEdit.value || edits.isBusy(row.item)" collapse
-                @change="edits.changePriority(row.item, $event)"
-              />
-              <AssigneeSelect
-                class="w-full" :model-value="row.item.assigneeId" :members="edits.members.value" :label="`Assignee for ${row.item.key}`"
-                :disabled="!edits.canEdit.value || edits.isBusy(row.item) || edits.membersLoading.value" collapse
-                @change="edits.changeAssignee(row.item, $event)"
-              />
-              <span class="text-muted-foreground">{{ estimate(row.item) ?? '-' }}</span>
-              <span class="text-muted-foreground">{{ remaining(row.item) ?? '-' }}</span>
-              <ItemRowActions
-                :item-key="row.item.key" :busy="edits.isBusy(row.item)" :can-duplicate="edits.canEdit.value"
-                :can-move="edits.canEdit.value && row.item.type !== 'epic'"
-                class="opacity-60 group-hover:opacity-100 focus-within:opacity-100"
-                @copy-link="edits.copyLink(row.item)" @duplicate="edits.duplicate(row.item)" @move-under="startMoveUnder(row.item)"
-              />
-              <p
-                v-if="bulk.failures.value.has(row.item.key)" :id="`bulk-failure-${row.item.key}`" :data-testid="`bulk-failure-${row.item.key}`"
-                class="text-destructive col-span-full inline-flex items-center gap-1 text-xs" :style="{ paddingLeft: `${row.depth * 22 + 22}px` }"
-              >
-                <CircleAlert class="size-3.5 flex-none" aria-hidden="true" />{{ bulk.failures.value.get(row.item.key) }}
-              </p>
-            </div>
-            <form
-              v-if="childDraft?.parent.id === row.item.id" class="bg-muted/30 flex items-center gap-2 border-b px-3 py-2"
-              :style="{ paddingLeft: `${(row.depth + 1) * 22 + 36}px` }" :aria-label="`Add child to ${row.item.key}`"
-              @submit.prevent="submitChild" @keydown.esc="childDraft = null"
-            >
-              <select v-model="childDraft.type" class="border-input bg-background h-8 rounded-md border px-2 text-sm" aria-label="Child type">
-                <option v-for="type in childTypes(row.item.type)" :key="type" :value="type">{{ typeLabels[type] }}</option>
-              </select>
-              <input ref="childInput" v-model="childDraft.title" class="border-input bg-background h-8 min-w-0 flex-1 rounded-md border px-3 text-sm" :placeholder="`New ${typeLabels[childDraft.type].toLowerCase()} in ${row.item.key}`" maxlength="500" autocomplete="off">
-              <button class="bg-primary text-primary-foreground h-8 rounded-md px-3 text-sm disabled:opacity-50" :disabled="saving || !childDraft.title.trim()">Add</button>
-              <button type="button" class="text-muted-foreground hover:text-foreground rounded p-1" aria-label="Cancel" @click="childDraft = null"><X class="size-4" /></button>
-            </form>
-          </template>
-          <div
-            v-if="hasMore(section)" :key="`more-${section.id}-${section.items.length}`" v-near-end="() => loadMore(section)"
-            class="text-muted-foreground border-b px-3 py-2 text-center text-xs"
+        <section
+          v-for="section in sections" :key="section.id" class="border-border mt-5 overflow-hidden rounded-lg border" :aria-label="section.title"
+          :data-backlog-section="section.id"
+        >
+          <!-- The section's bar is a drop target too, so a folded sprint still takes work. -->
+          <header
+            class="bg-muted/40 text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs"
+            :class="!collapsedSections.has(section.id) && 'border-b'" @dragover.prevent @drop.prevent="dropOn(null, section)"
           >
-            <button type="button" class="hover:text-foreground" :disabled="backlog.isFetching.value" @click="loadMore(section)">
-              {{ backlog.isFetching.value ? 'Loading…' : `Show more (${section.count - section.items.length} more)` }}
+            <button
+              type="button" class="text-foreground hover:bg-background -ml-1 inline-flex items-center gap-1 rounded px-1 py-0.5"
+              :aria-expanded="!collapsedSections.has(section.id)" :aria-controls="`backlog-section-${section.id}`"
+              :data-testid="`toggle-section-${section.id}`" @click="toggleSection(section.id)"
+            >
+              <ChevronRight v-if="collapsedSections.has(section.id)" class="size-4" aria-hidden="true" /><ChevronDown v-else class="size-4" aria-hidden="true" />
+              <strong class="text-sm">{{ section.title }}</strong>
             </button>
-          </div>
-          <div class="text-muted-foreground px-3 py-3 text-center text-xs" @dragover.prevent @drop.prevent="dropOn(null, section)">
-            <template v-if="section.items.length">Drop here to move to the end of {{ section.title }}</template>
-            <template v-else-if="filtered">Nothing in {{ section.title }} matches the filter.</template>
-            <template v-else-if="section.sprint">Nothing planned yet. Drag items here to plan them into {{ section.title }}.</template>
-            <template v-else>The backlog is empty. Use the bar above to add the first item.</template>
+            <span>{{ section.hint }}<template v-if="section.dates"> · {{ section.dates }}</template></span>
+            <span class="ml-auto flex flex-wrap items-center gap-x-2" :data-testid="`section-summary-${section.id}`">
+              <span>{{ section.count }} {{ section.count === 1 ? 'item' : 'items' }}</span>
+              <span>· {{ sectionEstimate(section, estimationUnit) }}</span>
+              <span
+                v-if="section.sprint && capacityOf(section.id)" :class="capacityPercent(section.id) > 100 && 'text-destructive font-medium'"
+                :title="`Remaining hours assigned in ${section.title}, against the team's capacity for it`"
+              >· {{ round(capacityOf(section.id)!.assignedRemainingHours) }}/{{ round(capacityOf(section.id)!.capacityHours) }} h capacity ({{ capacityPercent(section.id) }}%)</span>
+            </span>
+          </header>
+          <div v-if="!collapsedSections.has(section.id)" :id="`backlog-section-${section.id}`">
+            <div class="text-muted-foreground grid gap-2 border-b px-3 py-1.5 text-xs font-medium" :class="rowGrid" aria-hidden="true">
+              <span /><span><span class="hidden sm:inline">State</span></span><span><span class="hidden sm:inline">Priority</span></span><span><span class="hidden sm:inline">Assignee</span></span>
+              <span>Points</span><span class="truncate">Remaining</span><span />
+            </div>
+            <template v-for="row in flattenBacklog(section.items, collapsed)" :key="row.item.id">
+              <div
+                class="hover:bg-accent/60 group grid cursor-pointer items-center gap-2 border-b px-3 py-1.5 text-sm"
+                :class="[rowGrid, selected.has(row.item.key) && 'bg-accent']" :data-backlog-row="row.item.key" draggable="true" tabindex="0"
+                @click="toggleSelection(row.item.key, $event)" @mousedown="$event.shiftKey && $event.preventDefault()" @keydown="keyboardReorder($event, row.item, section)"
+                @dragstart="startDrag(row.item)" @dragover.prevent @drop.prevent="dropOn(row.item, section, $event.altKey)"
+              >
+                <div class="flex min-w-0 items-center gap-1.5" :style="{ paddingLeft: `${row.depth * 22}px` }">
+                  <input
+                    type="checkbox" class="accent-primary size-4 flex-none cursor-pointer" :checked="selected.has(row.item.key)"
+                    :aria-label="`Select ${row.item.key}`" :aria-describedby="bulk.failures.value.has(row.item.key) ? `bulk-failure-${row.item.key}` : undefined"
+                    :data-testid="`select-${row.item.key}`" @click.stop="bulk.toggle(row.item.key, $event.shiftKey)"
+                  >
+                  <GripVertical class="text-muted-foreground/60 size-4 flex-none" />
+                  <button v-if="row.hasChildren" class="text-muted-foreground rounded p-0.5" :aria-label="collapsed.has(row.item.id) ? `Expand ${row.item.key}` : `Collapse ${row.item.key}`" @click.stop="toggleCollapsed(row.item.id)">
+                    <ChevronRight v-if="collapsed.has(row.item.id)" class="size-4" /><ChevronDown v-else class="size-4" />
+                  </button>
+                  <span v-else class="w-5 flex-none" />
+                  <ItemTypeIcon :type="row.item.type" />
+                  <RouterLink :to="itemLink(row.item)" class="text-muted-foreground hover:text-foreground flex-none font-mono text-xs" @click.stop="openItem($event, row.item)">{{ row.item.key }}</RouterLink>
+                  <RouterLink :to="itemLink(row.item)" class="truncate font-medium hover:underline" @click.stop="openItem($event, row.item)">{{ row.item.title }}</RouterLink>
+                  <span
+                    v-if="section.sprint?.state === 'active' && addedMidSprint.has(row.item.id)"
+                    class="flex-none rounded border border-amber-500/50 bg-amber-500/10 px-1.5 text-[11px] text-amber-700 dark:text-amber-300"
+                    title="Added after the sprint started" :data-testid="`mid-sprint-${row.item.key}`"
+                  >added mid-sprint</span>
+                  <button
+                    v-if="childTypes(row.item.type).length" class="text-muted-foreground hover:text-foreground hover:bg-background ml-auto flex-none rounded p-1 opacity-60 group-hover:opacity-100"
+                    :title="`Add ${childTypeNames(row.item)} to ${row.item.key}`"
+                    :aria-label="`Add child to ${row.item.key}`" @click.stop="startChild(row.item)"
+                  ><Plus class="size-3.5" /></button>
+                </div>
+                <StateSelect
+                  class="w-full" :model-value="row.item.stateId" :states="edits.statesFor(row.item)" :fallback-name="row.item.stateCategory"
+                  :label="`State of ${row.item.key}`" :disabled="!edits.canEdit.value || edits.isBusy(row.item)" collapse
+                  @change="edits.changeState(row.item, $event)"
+                />
+                <PrioritySelect
+                  class="w-full" :model-value="row.item.priority" :label="`Priority of ${row.item.key}`"
+                  :disabled="!edits.canEdit.value || edits.isBusy(row.item)" collapse
+                  @change="edits.changePriority(row.item, $event)"
+                />
+                <AssigneeSelect
+                  class="w-full" :model-value="row.item.assigneeId" :members="edits.members.value" :label="`Assignee for ${row.item.key}`"
+                  :disabled="!edits.canEdit.value || edits.isBusy(row.item) || edits.membersLoading.value" collapse
+                  @change="edits.changeAssignee(row.item, $event)"
+                />
+                <span class="text-muted-foreground">{{ estimate(row.item) ?? '-' }}</span>
+                <span class="text-muted-foreground">{{ remaining(row.item) ?? '-' }}</span>
+                <ItemRowActions
+                  :item-key="row.item.key" :busy="edits.isBusy(row.item)" :can-duplicate="edits.canEdit.value"
+                  :can-move="edits.canEdit.value && row.item.type !== 'epic'"
+                  class="opacity-60 group-hover:opacity-100 focus-within:opacity-100"
+                  @copy-link="edits.copyLink(row.item)" @duplicate="edits.duplicate(row.item)" @move-under="startMoveUnder(row.item)"
+                />
+                <p
+                  v-if="bulk.failures.value.has(row.item.key)" :id="`bulk-failure-${row.item.key}`" :data-testid="`bulk-failure-${row.item.key}`"
+                  class="text-destructive col-span-full inline-flex items-center gap-1 text-xs" :style="{ paddingLeft: `${row.depth * 22 + 22}px` }"
+                >
+                  <CircleAlert class="size-3.5 flex-none" aria-hidden="true" />{{ bulk.failures.value.get(row.item.key) }}
+                </p>
+              </div>
+              <form
+                v-if="childDraft?.parent.id === row.item.id" class="bg-muted/30 flex items-center gap-2 border-b px-3 py-2"
+                :style="{ paddingLeft: `${(row.depth + 1) * 22 + 36}px` }" :aria-label="`Add child to ${row.item.key}`"
+                @submit.prevent="submitChild" @keydown.esc="childDraft = null"
+              >
+                <select v-model="childDraft.type" class="border-input bg-background h-8 rounded-md border px-2 text-sm" aria-label="Child type">
+                  <option v-for="type in childTypes(row.item.type)" :key="type" :value="type">{{ typeLabels[type] }}</option>
+                </select>
+                <input ref="childInput" v-model="childDraft.title" class="border-input bg-background h-8 min-w-0 flex-1 rounded-md border px-3 text-sm" :placeholder="`New ${typeLabels[childDraft.type].toLowerCase()} in ${row.item.key}`" maxlength="500" autocomplete="off">
+                <button class="bg-primary text-primary-foreground h-8 rounded-md px-3 text-sm disabled:opacity-50" :disabled="saving || !childDraft.title.trim()">Add</button>
+                <button type="button" class="text-muted-foreground hover:text-foreground rounded p-1" aria-label="Cancel" @click="childDraft = null"><X class="size-4" /></button>
+              </form>
+            </template>
+            <div
+              v-if="hasMore(section)" :key="`more-${section.id}-${section.items.length}`" v-near-end="() => loadMore(section)"
+              class="text-muted-foreground border-b px-3 py-2 text-center text-xs"
+            >
+              <button type="button" class="hover:text-foreground" :disabled="backlog.isFetching.value" @click="loadMore(section)">
+                {{ backlog.isFetching.value ? 'Loading…' : `Show more (${section.count - section.items.length} more)` }}
+              </button>
+            </div>
+            <div class="text-muted-foreground px-3 py-3 text-center text-xs" @dragover.prevent @drop.prevent="dropOn(null, section)">
+              <template v-if="section.items.length">Drop here to move to the end of {{ section.title }}</template>
+              <template v-else-if="filtered">Nothing in {{ section.title }} matches the filter.</template>
+              <template v-else-if="section.sprint">Nothing planned yet. Drag items here to plan them into {{ section.title }}.</template>
+              <template v-else>The backlog is empty. Use the bar above to add the first item.</template>
+            </div>
           </div>
         </section>
         <p v-if="sections.length" class="text-muted-foreground mt-3 text-xs">+ on a row adds a child · Ctrl-click or a checkbox selects several (Shift for a range, Esc clears), then edit them all from the bar or “Move under…” sets their parent (or hold Alt while dropping onto a row) · Alt+↑/↓ reorders the focused item</p>
@@ -458,13 +515,24 @@ const remaining = (item: WorkItem) => item.remainingHours ?? (item.rollup.totalC
       <aside class="space-y-4">
         <div class="border-border rounded-lg border p-4">
           <h2 class="font-medium">Sprint planning</h2>
-          <p class="text-muted-foreground mt-1 text-sm">{{ activeSprint?.name ?? 'No active sprint' }}</p>
-          <div v-if="activeSprint" class="mt-4 space-y-2 text-sm">
-            <div class="flex justify-between"><span>Committed</span><strong>{{ activeSprint.progress.pointsDone }}/{{ activeSprint.progress.pointsTotal }} pts</strong></div>
-            <div class="flex justify-between"><span>Capacity</span><strong>{{ capacityPercent }}%</strong></div>
-            <div class="bg-muted h-2 overflow-hidden rounded"><div class="bg-primary h-full" :style="{ width: `${Math.min(capacityPercent, 100)}%` }" /></div>
-          </div>
-          <p v-else class="text-muted-foreground mt-3 text-sm">Start a sprint to see capacity.</p>
+          <p v-if="activeSprint" class="text-muted-foreground mt-1 text-sm">
+            {{ activeSprint.name }}: {{ activeSprint.progress.pointsDone }}/{{ activeSprint.progress.pointsTotal }} pts done
+          </p>
+          <ul v-if="sprintSections.length" class="mt-3 space-y-3 text-sm" data-testid="backlog-capacity">
+            <li v-for="section in sprintSections" :key="section.id">
+              <div class="flex justify-between gap-2">
+                <span class="truncate">{{ section.title }}</span>
+                <strong :class="capacityPercent(section.id) > 100 && 'text-destructive'">{{ capacityOf(section.id) ? `${capacityPercent(section.id)}%` : '-' }}</strong>
+              </div>
+              <div class="bg-muted mt-1 h-2 overflow-hidden rounded">
+                <div class="h-full" :class="capacityPercent(section.id) > 100 ? 'bg-destructive' : 'bg-primary'" :style="{ width: `${Math.min(capacityPercent(section.id), 100)}%` }" />
+              </div>
+              <p class="text-muted-foreground mt-0.5 text-xs">
+                {{ section.hint }} · {{ sectionEstimate(section, estimationUnit) }}<template v-if="capacityOf(section.id)"> · {{ round(capacityOf(section.id)!.capacityHours) }} h capacity</template>
+              </p>
+            </li>
+          </ul>
+          <p v-else class="text-muted-foreground mt-3 text-sm">Plan a sprint to see its capacity.</p>
         </div>
         <div class="border-border rounded-lg border p-4">
           <h2 class="font-medium">Velocity forecast</h2>

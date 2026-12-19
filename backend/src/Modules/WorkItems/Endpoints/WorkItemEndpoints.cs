@@ -98,9 +98,13 @@ public sealed record BoardMoveRequest(Guid? ToStateId, string? AfterKey, uint Ve
 public sealed record BacklogNode(WorkItemView Item, IReadOnlyList<BacklogNode> Children);
 /// <summary>
 /// Each section is paged independently; the list holds what was loaded and the matching
-/// <c>*Count</c> is the whole section, so "is there more" is <c>list.Count &lt; count</c>.
+/// count is the whole section, so "is there more" is <c>list.Count &lt; count</c>. Points and
+/// remaining hours total the whole section, cancelled work aside, as a sprint's progress does.
 /// </summary>
-public sealed record TeamBacklogView(IReadOnlyList<WorkItemView> CurrentSprint, IReadOnlyList<WorkItemView> NextSprint, IReadOnlyList<WorkItemView> Backlog, int CurrentSprintCount, int NextSprintCount, int BacklogCount);
+/// <param name="Sprints">Every open sprint of the team: the active one first, then the planned ones by start.</param>
+public sealed record TeamBacklogView(IReadOnlyList<BacklogSprintSection> Sprints, IReadOnlyList<WorkItemView> Backlog, int BacklogCount, decimal BacklogPoints, decimal BacklogRemainingHours);
+/// <param name="EndsOn">Exclusive, like every sprint's end.</param>
+public sealed record BacklogSprintSection(Guid Id, string Name, SprintState State, DateOnly StartsOn, DateOnly EndsOn, IReadOnlyList<WorkItemView> Items, int Count, decimal Points, decimal RemainingHours);
 /// <param name="AssigneeId">Leaves the assignee alone when null; <paramref name="RemoveAssignee"/> clears it.</param>
 public sealed record BulkItemSet(Guid? StateId, string? AssigneeId, WorkItemPriority? Priority, Guid? TeamId,
     Guid? SprintId, IReadOnlyList<Guid>? AddLabels, IReadOnlyList<Guid>? RemoveLabels, bool RemoveSprint = false, bool RemoveAssignee = false);
@@ -198,40 +202,49 @@ public static class WorkItemEndpoints
     // Higher than a board column's cap: a sprint or the unplanned backlog is scrolled to its
     // end far more often than a column is, and a section that cannot be fully shown is a bug.
     internal const int MaxBacklogTake = 2000;
-    private static readonly string[] BacklogSections = ["current", "next", "backlog"];
-
     // Sections are paged, not the backlog: every team item's (id, parent, sprint) is read as a
-    // narrow projection so counts stay exact, but full views are built only for a page of each
-    // section. A page is a prefix of the section's tree in display order (pre-order, siblings by
-    // rank, orphans at root), so an item never arrives before its parent and jumps under it on
-    // the next page. The page is returned in rank order, as before. `expand` grows one section
-    // ("backlog:150") without re-paging the others.
+    // narrow projection so counts and totals stay exact, but full views are built only for a
+    // page of each section. A page is a prefix of the section's tree in display order
+    // (pre-order, siblings by rank, orphans at root), so an item never arrives before its
+    // parent and jumps under it on the next page. The page is returned in rank order, as
+    // before. `expand` grows (or, with 0, empties) one section without re-paging the others:
+    // "backlog:150" or "<sprint id>:150".
     private static async Task<IResult> TeamBacklog(Guid teamId, int? take, string? expand, string? filter, string? q, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, IUserDirectory directory, ICurrentUser user, CancellationToken ct)
     {
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == teamId, ct); if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is null) return Results.NotFound();
         if (take is < 0 or > MaxBacklogTake) return Results.ValidationProblem(new Dictionary<string, string[]> { ["take"] = [$"Use a number from 0 to {MaxBacklogTake}."] });
-        var expanded = ParseBacklogExpand(expand); if (expanded is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["expand"] = [$"Use a comma-separated list of section:count (current, next or backlog), each count from 0 to {MaxBacklogTake}."] });
-        var active = await db.Sprints.Where(x => x.TeamId == teamId && x.State == SprintState.Active).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
-        var next = await db.Sprints.Where(x => x.TeamId == teamId && x.State == SprintState.Planned).OrderBy(x => x.StartsOn).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
+        var expanded = ParseBacklogExpand(expand); if (expanded is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["expand"] = [$"Use a comma-separated list of section:count, where a section is backlog or a sprint id and each count is from 0 to {MaxBacklogTake}."] });
+        // The active sprint first, then the planned ones in the order they will run.
+        var sprints = await db.Sprints.AsNoTracking().Where(x => x.TeamId == teamId && x.State != SprintState.Completed)
+            .OrderBy(x => x.State == SprintState.Active ? 0 : 1).ThenBy(x => x.StartsOn).ThenBy(x => x.Name).ToListAsync(ct);
         // A filtered backlog is still a tree in rank order: an item whose parent was filtered
         // out is an orphan, and DisplayOrder already puts orphans at the root.
         var parsed = ItemFilter.Parse(filter); if (parsed.Error is not null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["filter"] = [parsed.Error] });
         var (query, filterError) = await ItemQueries.ApplyFilterAsync(db.Items.AsNoTracking().Where(x => x.TeamId == teamId), parsed, team.ProjectId, db, directory, user.UserId, ct);
         if (filterError is not null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["filter"] = [filterError] });
         query = await ItemQueries.ApplySearchAsync(query, q, team.ProjectId, db, ct);
-        var placements = await query.OrderBy(x => x.Rank).ThenBy(x => x.Number).Select(x => new BacklogPlacement(x.Id, x.ParentId, x.SprintId)).ToListAsync(ct);
-        // A missing active or planned sprint must yield an empty section: comparing SprintId to a
-        // null id would match every unplanned item and list it in all three sections at once.
-        List<BacklogPlacement> Section(Guid? sprintId, bool exists) => exists ? placements.Where(x => x.SprintId == sprintId).ToList() : [];
-        var sections = new Dictionary<string, List<BacklogPlacement>> { ["current"] = Section(active, active is not null), ["next"] = Section(next, next is not null), ["backlog"] = Section(null, true) };
+        var placements = await query.OrderBy(x => x.Rank).ThenBy(x => x.Number).Select(x => new BacklogPlacement(x.Id, x.ParentId, x.SprintId, x.StateId, x.Points, x.RemainingHours)).ToListAsync(ct);
+        var cancelled = (await db.WorkflowStates.AsNoTracking().Where(x => x.Category == WorkflowStateCategory.Removed).Select(x => x.Id).ToListAsync(ct)).ToHashSet();
+        // Items of a completed sprint are in no section: they are that sprint's history.
+        var bySprint = placements.ToLookup(x => x.SprintId);
+        var backlogKey = "backlog";
+        var sections = sprints.ToDictionary(x => x.Id.ToString(), x => bySprint[x.Id].ToList());
+        sections[backlogKey] = bySprint[null].ToList();
         var pages = sections.ToDictionary(x => x.Key, x => DisplayOrder(x.Value).Take(expanded.GetValueOrDefault(x.Key, take ?? DefaultBacklogTake)).ToHashSet());
         var pageIds = pages.Values.SelectMany(x => x).ToArray();
         var rows = await db.Items.AsNoTracking().Where(x => pageIds.Contains(x.Id)).OrderBy(x => x.Rank).ThenBy(x => x.Number).ToListAsync(ct);
         var views = await ViewsAsync(db, user.UserId!, rows, await StatesAsync(db, rows, ct), ct);
         List<WorkItemView> Page(string section) => views.Where(x => pages[section].Contains(x.Id)).ToList();
-        return Results.Ok(new TeamBacklogView(Page("current"), Page("next"), Page("backlog"), sections["current"].Count, sections["next"].Count, sections["backlog"].Count));
+        decimal Points(string section) => sections[section].Where(x => !cancelled.Contains(x.StateId)).Sum(x => x.Points ?? 0);
+        decimal Hours(string section) => sections[section].Where(x => !cancelled.Contains(x.StateId)).Sum(x => x.RemainingHours ?? 0);
+        var sprintSections = sprints.Select(sprint =>
+        {
+            var key = sprint.Id.ToString();
+            return new BacklogSprintSection(sprint.Id, sprint.Name, sprint.State, sprint.StartsOn, sprint.EndsOn, Page(key), sections[key].Count, Points(key), Hours(key));
+        }).ToList();
+        return Results.Ok(new TeamBacklogView(sprintSections, Page(backlogKey), sections[backlogKey].Count, Points(backlogKey), Hours(backlogKey)));
     }
-    private sealed record BacklogPlacement(Guid Id, Guid? ParentId, Guid? SprintId);
+    private sealed record BacklogPlacement(Guid Id, Guid? ParentId, Guid? SprintId, Guid StateId, decimal? Points, decimal? RemainingHours);
     // The same flattening the SPA draws (lib/backlog.ts flattenBacklog), over a rank-ordered section.
     private static List<Guid> DisplayOrder(List<BacklogPlacement> section)
     {
@@ -246,14 +259,18 @@ public static class WorkItemEndpoints
         }
         return order;
     }
+    // Section keys are "backlog" or a sprint id, normalised to Guid.ToString() so they match.
+    // An id of a sprint that has since closed is not an error: the section is simply gone.
     private static Dictionary<string, int>? ParseBacklogExpand(string? raw)
     {
         var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in (raw ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var parts = entry.Split(':');
-            if (parts.Length != 2 || !BacklogSections.Contains(parts[0], StringComparer.OrdinalIgnoreCase) || !int.TryParse(parts[1], out var count) || count is < 0 or > MaxBacklogTake) return null;
-            result[parts[0]] = count;
+            if (parts.Length != 2 || !int.TryParse(parts[1], out var count) || count is < 0 or > MaxBacklogTake) return null;
+            if (parts[0].Equals("backlog", StringComparison.OrdinalIgnoreCase)) result["backlog"] = count;
+            else if (Guid.TryParse(parts[0], out var sprintId)) result[sprintId.ToString()] = count;
+            else return null;
         }
         return result;
     }

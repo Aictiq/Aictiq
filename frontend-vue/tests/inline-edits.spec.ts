@@ -49,10 +49,16 @@ describe('replacing a listed item', () => {
   })
 
   it('finds the item in whichever backlog section holds it', () => {
-    const backlog = { currentSprint: [item('A')], nextSprint: [], backlog: [item('B')], currentSprintCount: 1, nextSprintCount: 0, backlogCount: 1 }
+    const backlog = { sprints: [{ id: 's1', items: [item('A')], count: 1 }, { id: 's2', items: [item('C')], count: 1 }], backlog: [item('B')], backlogCount: 1 }
     const next = replaceListedItem(backlog, 'B', (entry) => ({ ...entry, assigneeId: 'u1' }))
     expect(next.backlog[0]!.assigneeId).toBe('u1')
-    expect(next.currentSprint).toBe(backlog.currentSprint)
+    expect(next.sprints).toEqual(backlog.sprints)
+    expect(next.sprints[0]).toBe(backlog.sprints[0])
+    const planned = replaceListedItem(backlog, 'C', (entry) => ({ ...entry, assigneeId: 'u2' }))
+    expect(planned.sprints[1]!.items[0]!.assigneeId).toBe('u2')
+    expect(planned.sprints[0]).toBe(backlog.sprints[0])
+    expect(planned.backlog).toBe(backlog.backlog)
+    expect(replaceListedItem(backlog, 'Z', (entry) => entry)).toBe(backlog)
   })
 
   it('returns data that does not list the item unchanged', () => {

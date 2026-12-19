@@ -69,17 +69,31 @@ export interface Paged<T> {
   pageSize: number
   totalCount: number
 }
-export type BacklogSection = 'current' | 'next' | 'backlog'
-/** Each section is paged by the server; the list is what was loaded and `*Count` is the
+/** A backlog section: `backlog` (no sprint) or the id of one of the team's open sprints. */
+export type BacklogSection = string
+/** One open sprint's section. Points and remaining hours total the whole section (cancelled
+ * work aside), not only the loaded page. `endsOn` is exclusive. */
+export interface BacklogSprintSection {
+  id: string
+  name: string
+  state: 'active' | 'planned'
+  startsOn: string
+  endsOn: string
+  items: WorkItem[]
+  count: number
+  points: number
+  remainingHours: number
+}
+/** Each section is paged by the server; the list is what was loaded and the count is the
  * whole section. A page is a prefix of the section's tree, so no item arrives without its
- * parent, and the loaded items still come back in rank order. */
+ * parent, and the loaded items still come back in rank order. `sprints` holds every open
+ * sprint of the team, the active one first, then the planned ones by start. */
 export interface TeamBacklog {
-  currentSprint: WorkItem[]
-  nextSprint: WorkItem[]
+  sprints: BacklogSprintSection[]
   backlog: WorkItem[]
-  currentSprintCount: number
-  nextSprintCount: number
   backlogCount: number
+  backlogPoints: number
+  backlogRemainingHours: number
 }
 export interface BacklogQuery {
   /** The item-filter grammar; section counts are of the filtered items. */
@@ -88,7 +102,7 @@ export interface BacklogQuery {
   q?: string
   /** Items returned per section (server default 50). */
   take?: number
-  /** Per-section overrides of `take`, for sections that have been scrolled further. */
+  /** Per-section overrides of `take`: sections scrolled further, or collapsed ones (0). */
   expand?: Partial<Record<BacklogSection, number>>
 }
 export interface CreateItem {
