@@ -429,6 +429,9 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
     {
         var writable = await ProjectAsync(project, write: true, cancellationToken)
             ?? throw new McpAnswerException($"project '{project}' not found or no access");
+        // The REST bulk edit's limit: one bulk action is one summary event and one realtime message.
+        if (keys is not { Count: > 0 } || keys.Count > WorkItemEndpoints.MaxBulkKeys)
+            throw new McpException($"keys must name between 1 and {WorkItemEndpoints.MaxBulkKeys} items.");
         // A blank sprint is a mistake, not "no sprint": without one, a missing assignee unassigns.
         if (sprint is not null && string.IsNullOrWhiteSpace(sprint))
             throw new McpException("sprint must be current, next, backlog or a sprint id; leave it out to only assign.");
@@ -469,8 +472,9 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
             }
             updated.Add(row.Key);
         }
-        // The same durable summary of a bulk action the REST bulk edit leaves.
-        if (plan && updated.Count > 0)
+        // The same durable summary of a bulk action the REST bulk edit leaves; an assign-only
+        // edit raises no ItemChanged either, so this is what tells other browsers too.
+        if (updated.Count > 0)
             db.Set<OutboxMessage>().Add(OutboxMessage.From(new ItemsBulkUpdated(tenant.OrganizationId!.Value, writable.Id, updated, user.UserId!)));
         await McpHttpResults.GuardAsync(() => db.SaveChangesAsync(cancellationToken));
         if (refused.Count > 0)

@@ -41,7 +41,7 @@ public sealed class Comment : TenantEntity
             OccurredAt = now, ParentCommentId = ParentCommentId, ThreadAuthorId = thread?.AuthorId, InvolvedUserIds = Involved(thread),
             ProjectKey = item.ProjectKey, ItemKey = item.Key, ItemTitle = item.Title, Excerpt = Excerpt(BodyMarkdown)
         });
-        Raise(new RealtimeCommentAdded(item.ProjectId, ItemId, Id, AuthorId) { OccurredAt = now });
+        Raise(new RealtimeCommentAdded(item.ProjectId, ItemId, item.Key, Id, AuthorId) { OccurredAt = now });
     }
 
     /// <summary>People an edit tagged who were not tagged before; only they hear about it.</summary>

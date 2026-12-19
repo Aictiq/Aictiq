@@ -30,6 +30,28 @@ public static class RealtimeBackplane
     public const string Channel = "aictiq_rt";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Under Postgres' 8000-byte NOTIFY limit, with room for the envelope's own fields.</summary>
+    public const int MaxPayloadBytes = 7500;
+
+    /// <summary>
+    /// The NOTIFY text for an envelope. One over <see cref="MaxPayloadBytes"/> keeps only its
+    /// short scalar fields (ids, keys, actors) and loses its lists and long text: every message
+    /// is an instruction to refetch, so a slimmer one still refreshes the screen, where one
+    /// over the limit makes pg_notify throw and the push, or its outbox message, fail.
+    /// </summary>
+    public static string Serialize(RealtimeEnvelope envelope)
+    {
+        var text = JsonSerializer.Serialize(envelope, Json);
+        if (System.Text.Encoding.UTF8.GetByteCount(text) <= MaxPayloadBytes) return text;
+        var slim = new System.Text.Json.Nodes.JsonObject();
+        if (envelope.Payload.ValueKind == JsonValueKind.Object)
+            foreach (var property in envelope.Payload.EnumerateObject())
+                if (property.Value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null
+                    || property.Value.ValueKind == JsonValueKind.String && property.Value.GetString()!.Length <= 200)
+                    slim[property.Name] = System.Text.Json.Nodes.JsonNode.Parse(property.Value.GetRawText());
+        return JsonSerializer.Serialize(envelope with { Payload = JsonSerializer.SerializeToElement(slim, Json) }, Json);
+    }
+
     /// <summary>
     /// Realtime for a process that has no SignalR hub - Workers. Integration events are
     /// handled there, not in the API, so an item change or a notification raised by an
@@ -69,7 +91,7 @@ public sealed class PostgresRealtimePublisher(NpgsqlDataSource dataSource) : IRe
 
     private async Task PublishAsync(RealtimeEnvelope notification, CancellationToken cancellationToken)
     {
-        var envelope = JsonSerializer.Serialize(notification, RealtimeBackplane.Json);
+        var envelope = RealtimeBackplane.Serialize(notification);
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand($"SELECT pg_notify('{RealtimeBackplane.Channel}', @payload)", connection);
         command.Parameters.AddWithValue("payload", envelope);

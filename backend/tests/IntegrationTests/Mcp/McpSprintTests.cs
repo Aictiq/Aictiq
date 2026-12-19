@@ -404,6 +404,40 @@ public sealed partial class McpTests
         Assert.Equal(SprintState.Completed, (await GetSprintAsync(sprint)).State);
     }
 
+    /// <summary>
+    /// An assign-only bulk edit raises no ItemChanged, so its summary event is the only thing that
+    /// reaches other browsers; and one bulk action stays within the REST limit, which keeps its
+    /// realtime message under the NOTIFY size limit.
+    /// </summary>
+    [Fact]
+    public async Task bulk_update_announces_an_assign_only_edit_and_takes_at_most_100_keys()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var project = await CreateProjectAsync("BAN");
+        var item = await CreateItemAsync(project, "Assigned only");
+        await using var client = await ConnectAsync();
+
+        var tooMany = await CallAsync(client, "bulk_update", new()
+        {
+            ["project"] = project.Key, ["keys"] = Enumerable.Range(1, 101).Select(n => $"{project.Key}-{n}").ToArray(), ["assigneeId"] = _ownerId,
+        });
+        Assert.True(tooMany.IsError);
+        Assert.Contains("between 1 and 100", Text(tooMany), StringComparison.Ordinal);
+        Assert.Null((await GetItemAsync(item.Key)).AssigneeId);
+
+        Assert.Equal("1", Text(await CallAsync(client, "bulk_update", new()
+        {
+            ["project"] = project.Key, ["keys"] = new[] { item.Key }, ["assigneeId"] = _ownerId,
+        })));
+        await using var connection = new Npgsql.NpgsqlConnection(_context.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT payload FROM shared.outbox_messages WHERE type = @type AND payload::jsonb -> 'Keys' @> to_jsonb(@key::text)", connection);
+        command.Parameters.AddWithValue("type", typeof(Aictiq.Modules.WorkItems.Contracts.ItemsBulkUpdated).FullName!);
+        command.Parameters.AddWithValue("key", item.Key);
+        Assert.NotNull(await command.ExecuteScalarAsync(ct));
+    }
+
     private const string ManageRefusal = "Only a project admin or the team lead can manage sprints.";
 
     private static Guid SprintId(ModelContextProtocol.Protocol.CallToolResult result) => Json(result).GetProperty("id").GetGuid();

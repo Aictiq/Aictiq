@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using Aictiq.SharedKernel.Domain;
 using Aictiq.SharedKernel.Events;
+using Aictiq.SharedKernel.Persistence;
 
 namespace Aictiq.SharedKernel.Outbox;
 
@@ -120,7 +121,7 @@ public sealed class OutboxProcessor(
                     await listen.ExecuteNonQueryAsync(stoppingToken);
                 // Rows committed before the LISTEN took hold are only seen by the poll otherwise.
                 Wake();
-                while (!stoppingToken.IsCancellationRequested) await connection.WaitAsync(stoppingToken);
+                await ListenConnection.WaitForeverAsync(connection, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex)

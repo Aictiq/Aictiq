@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Aictiq.SharedKernel.Persistence;
 using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Realtime;
 
@@ -58,7 +59,7 @@ public sealed class RealtimeBackplaneListener(
                 connection.Notification += (_, args) => _ = FanOutAsync(args.Payload, stoppingToken);
                 await using (var listen = new NpgsqlCommand($"LISTEN {RealtimeBackplane.Channel}", connection))
                     await listen.ExecuteNonQueryAsync(stoppingToken);
-                while (!stoppingToken.IsCancellationRequested) await connection.WaitAsync(stoppingToken);
+                await ListenConnection.WaitForeverAsync(connection, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex)

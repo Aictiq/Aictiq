@@ -24,10 +24,15 @@ public sealed class ItemChangedRealtimeHandler(IRealtimePublisher publisher) : I
 /// event is what tells other browsers to refetch. One message for the whole batch: the
 /// screens refetch their lists once rather than once per selected row.
 /// </summary>
+/// <remarks>Keys ride along so open item pages refresh too, but only up to the bulk edit's own
+/// limit: a NOTIFY payload is capped at 8000 bytes, and an empty list still refetches every list.
+/// Older outbox rows, or a caller past the limit, get the empty list rather than a dead letter.</remarks>
 public sealed class ItemsBulkUpdatedRealtimeHandler(IRealtimePublisher publisher) : IDomainEventHandler<ItemsBulkUpdated>
 {
+    public const int MaxKeys = 100;
+
     public Task HandleAsync(ItemsBulkUpdated e, CancellationToken ct) => publisher.PublishAsync(e.ProjectId, "items.changed",
-        new { keys = e.Keys, actorId = e.ActorId }, ct);
+        new { keys = e.Keys.Count <= MaxKeys ? e.Keys : [], actorId = e.ActorId }, ct);
 }
 
 /// <summary>Deleted items leave every backlog, board and sprint they were on. Their keys are gone with

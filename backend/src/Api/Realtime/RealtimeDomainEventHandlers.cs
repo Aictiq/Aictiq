@@ -13,7 +13,7 @@ namespace Aictiq.Api.Realtime;
 public sealed class CommentAddedRealtimeHandler(IRealtimePublisher publisher) : IDomainEventHandler<RealtimeCommentAdded>
 {
     public Task HandleAsync(RealtimeCommentAdded e, CancellationToken ct) => publisher.PublishAsync(e.ProjectId, "comment.added",
-        new { itemId = e.ItemId, commentId = e.CommentId, actorId = e.AuthorId }, ct);
+        new { itemId = e.ItemId, itemKey = e.ItemKey, commentId = e.CommentId, actorId = e.AuthorId }, ct);
 }
 
 public sealed class BoardMovedRealtimeHandler(IRealtimePublisher publisher) : IDomainEventHandler<BoardMoved>

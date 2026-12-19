@@ -218,14 +218,14 @@ async function move(task: WorkItem, cell: TaskboardCell) {
   try {
     if (!boardQuery.data.value) await boardQuery.refetch()
     await moveWithFreshVersion(
-      task.version,
+      task,
       (version) =>
         boardMove(
           props.slug,
           task.key,
           columnId ? { toColumnId: columnId, version } : { toStateId: stateId!, version },
         ),
-      async () => (await getItem(props.slug, task.key)).version,
+      () => getItem(props.slug, task.key),
     )
     await invalidate()
   } catch (error) {

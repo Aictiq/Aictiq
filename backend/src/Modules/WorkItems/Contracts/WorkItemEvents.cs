@@ -37,7 +37,7 @@ public sealed record ItemChanged(Guid OrganizationId, Guid ProjectId, Guid ItemI
     IReadOnlyList<string> ChangedFields) : DomainEvent, IIntegrationEvent;
 
 /// <summary>Post-commit comment notification, kept separate from its durable notification input.</summary>
-public sealed record RealtimeCommentAdded(Guid ProjectId, Guid ItemId, Guid CommentId, string AuthorId) : DomainEvent;
+public sealed record RealtimeCommentAdded(Guid ProjectId, Guid ItemId, string ItemKey, Guid CommentId, string AuthorId) : DomainEvent;
 
 /// <summary>Post-commit board ordering notification.</summary>
 public sealed record BoardMoved(Guid ProjectId, Guid ItemId, string Key, string ActorId) : DomainEvent;

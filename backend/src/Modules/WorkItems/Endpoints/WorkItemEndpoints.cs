@@ -120,6 +120,9 @@ internal sealed record HistoryRow(Guid Id, Guid EventId, Guid ItemId, string Ite
 
 public static class WorkItemEndpoints
 {
+    /// <summary>The most items one bulk edit, REST or MCP, may change.</summary>
+    public const int MaxBulkKeys = 100;
+
     // DisableHtml: raw HTML in a description or comment is rendered as text, never as
     // markup, so the only tags in DescriptionHtml are the ones Markdig itself emits. The
     // regex pass below is kept as a second line for the link and image attributes Markdig
@@ -357,8 +360,8 @@ public static class WorkItemEndpoints
         WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, Aictiq.SharedKernel.Tenancy.ICurrentTenant tenant, TimeProvider clock, CancellationToken ct)
     {
         var project = http.ResolvedProject()!;
-        if (request.Keys is not { Count: > 0 } || request.Keys.Count > 100)
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["keys"] = ["Select between 1 and 100 items."] });
+        if (request.Keys is not { Count: > 0 } || request.Keys.Count > MaxBulkKeys)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["keys"] = [$"Select between 1 and {MaxBulkKeys} items."] });
         if (request.Set is null || !HasChanges(request.Set))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["set"] = ["Choose at least one field to change."] });
         if (request.Versions is null)

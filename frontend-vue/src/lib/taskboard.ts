@@ -72,28 +72,47 @@ export class TaskChangedError extends Error {
   }
 }
 
+/** The problem type of "someone saved first"; a full column answers 409 with its own type. */
+export const conflictProblemType = 'https://aictiq.com/problems/conflict'
+
+const isVersionConflict = (error: unknown) =>
+  error instanceof ConflictError && error.problem?.type === conflictProblemType
+
+/** Where a task stands, as far as a drag can tell: its state and the board column showing it. */
+type TaskPlace = Pick<WorkItem, 'version' | 'stateId' | 'boardColumnId'>
+
 /**
- * Moves a task with the version the board showed. A 409 with a newer version on the server
- * means someone saved the task first (during stand-up, often a moment ago): the drag still
- * says where it should go, so it is tried once more with the fresh version. A 409 with the
- * same version is a refusal (a transition the workflow does not allow, a full column) and is
- * thrown as it came. A retry that fails too throws {@link TaskChangedError}.
+ * Moves a task with the version the board showed. A version conflict with a newer version on
+ * the server means someone saved the task first (during stand-up, often a moment ago). When
+ * the task is still where the drag picked it up (they changed its hours or assignee), the drag
+ * still says where it should go, so it is tried once more with the fresh version. When it has
+ * moved, the drag would undo their move: that is a {@link TaskChangedError}, not a retry.
+ *
+ * A full column (its own problem type), a refusal with an unchanged version and any other
+ * failure are thrown as they came. On the retry, only another version conflict becomes a
+ * {@link TaskChangedError}; anything else is thrown as itself.
  */
 export async function moveWithFreshVersion<T>(
-  version: number,
+  from: TaskPlace,
   move: (version: number) => Promise<T>,
-  latestVersion: () => Promise<number>,
+  latest: () => Promise<TaskPlace>,
 ): Promise<T> {
   try {
-    return await move(version)
+    return await move(from.version)
   } catch (error) {
-    if (!(error instanceof ConflictError)) throw error
-    const fresh = await latestVersion()
-    if (fresh === version) throw error
+    if (!isVersionConflict(error)) throw error
+    const fresh = await latest()
+    if (fresh.version === from.version) throw error
+    if (
+      fresh.stateId !== from.stateId ||
+      (fresh.boardColumnId ?? null) !== (from.boardColumnId ?? null)
+    )
+      throw new TaskChangedError(error)
     try {
-      return await move(fresh)
+      return await move(fresh.version)
     } catch (retryError) {
-      throw new TaskChangedError(retryError)
+      if (isVersionConflict(retryError)) throw new TaskChangedError(retryError)
+      throw retryError
     }
   }
 }

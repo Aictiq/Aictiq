@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Caching.Hybrid;
 using Npgsql;
+using Aictiq.SharedKernel.Persistence;
 using Aictiq.Modules.Tenancy.Access;
 
 namespace Aictiq.Api.Infrastructure;
@@ -36,10 +37,7 @@ public sealed class TenancyCacheInvalidator(
                     await listen.ExecuteNonQueryAsync(stoppingToken);
                 }
 
-                while (!stoppingToken.IsCancellationRequested)
-                {
-                    await connection.WaitAsync(stoppingToken);
-                }
+                await ListenConnection.WaitForeverAsync(connection, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

@@ -17,11 +17,19 @@ const parts = new Set(['items', 'sprint', 'capacity', 'velocity', 'children', 'i
  * query whose key carries none of these parts is never refreshed by a push.
  *
  * @param slug The organization the queries belong to; null matches every organization.
+ * @param velocity Whether velocity can have changed. Its history only moves when a sprint
+ * completes or reopens and its forecast when the next sprint's scope does, so a push that
+ * only moved, timed or claimed items leaves it alone.
  */
-export function touchesWorkData(slug: string | null, itemKeys: readonly string[] = []) {
+export function touchesWorkData(
+  slug: string | null,
+  itemKeys: readonly string[] = [],
+  { velocity = true }: { velocity?: boolean } = {},
+) {
   const keys = new Set(itemKeys)
   return (key: QueryKey) =>
     (slug === null || key.includes(slug)) &&
+    (velocity || !key.includes('velocity')) &&
     ((typeof key[0] === 'string' && heads.has(key[0])) ||
       key.some((part) => typeof part === 'string' && (parts.has(part) || keys.has(part))))
 }

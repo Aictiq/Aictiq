@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 using Aictiq.Modules.WorkItems.Contracts;
 using Aictiq.Modules.WorkItems.Events;
 using Aictiq.SharedKernel.Contracts;
+using Aictiq.SharedKernel.Realtime;
 using Aictiq.SharedKernel.Authorization;
 using Aictiq.Modules.Notifications.Delivery;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,6 +85,63 @@ public sealed class RealtimePublisherTests
         Assert.Equal(itemId, payload["id"]);
         Assert.Equal("WEB-42", payload["key"]);
         Assert.False(payload.ContainsKey("descriptionMarkdown"));
+    }
+
+    [Fact]
+    public async Task a_bulk_edit_over_the_key_limit_is_published_without_its_keys()
+    {
+        var publisher = new RecordingPublisher();
+        var projectId = Guid.CreateVersion7();
+        var keys = Enumerable.Range(1, ItemsBulkUpdatedRealtimeHandler.MaxKeys + 1).Select(n => $"WEB-{n}").ToList();
+
+        await new ItemsBulkUpdatedRealtimeHandler(publisher).HandleAsync(new ItemsBulkUpdated(Guid.NewGuid(), projectId, keys, "ada"), CancellationToken.None);
+        var payload = Assert.IsType<Dictionary<string, object>>(publisher.Payload);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<string>>(payload["keys"]));
+
+        await new ItemsBulkUpdatedRealtimeHandler(publisher).HandleAsync(new ItemsBulkUpdated(Guid.NewGuid(), projectId, keys[..2], "ada"), CancellationToken.None);
+        payload = Assert.IsType<Dictionary<string, object>>(publisher.Payload);
+        Assert.Equal(["WEB-1", "WEB-2"], Assert.IsAssignableFrom<IReadOnlyList<string>>(payload["keys"]));
+    }
+
+    /// <summary>A comment refreshes only its own item's thread, which the browser finds by key.</summary>
+    [Fact]
+    public async Task a_new_comment_is_published_with_its_item_key()
+    {
+        var publisher = new RecordingPublisher();
+        var projectId = Guid.CreateVersion7();
+        var itemId = Guid.CreateVersion7();
+        var commentId = Guid.CreateVersion7();
+
+        await new CommentAddedRealtimeHandler(publisher).HandleAsync(new RealtimeCommentAdded(projectId, itemId, "WEB-7", commentId, "ada"), CancellationToken.None);
+
+        Assert.Equal("comment.added", publisher.EventName);
+        Assert.Equal(projectId, publisher.ProjectId);
+        var payload = Assert.IsType<Dictionary<string, object>>(publisher.Payload);
+        Assert.Equal("WEB-7", payload["itemKey"]);
+        Assert.Equal(itemId, payload["itemId"]);
+        Assert.Equal(commentId, payload["commentId"]);
+    }
+
+    /// <summary>pg_notify refuses a payload over 8000 bytes. An envelope over the limit keeps its
+    /// short fields, which is all a refetch needs, instead of failing the push.</summary>
+    [Fact]
+    public void an_oversized_envelope_keeps_its_ids_and_drops_its_lists()
+    {
+        var runId = Guid.CreateVersion7();
+        var lines = Enumerable.Range(0, 400).Select(n => $"log line {n} with some agent output").ToArray();
+        var small = new RealtimeEnvelope(null, null, runId, "run.log",
+            System.Text.Json.JsonSerializer.SerializeToElement(new { runId, seq = 7, lines = lines[..2] }, RealtimeBackplane.Json));
+        var large = small with { Payload = System.Text.Json.JsonSerializer.SerializeToElement(new { runId, seq = 7, lines }, RealtimeBackplane.Json) };
+
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(small, RealtimeBackplane.Json), RealtimeBackplane.Serialize(small));
+        var text = RealtimeBackplane.Serialize(large);
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(text) <= RealtimeBackplane.MaxPayloadBytes);
+        var slim = System.Text.Json.JsonSerializer.Deserialize<RealtimeEnvelope>(text, RealtimeBackplane.Json)!;
+        Assert.Equal("run.log", slim.EventName);
+        Assert.Equal(runId, slim.RunId);
+        Assert.Equal(runId, slim.Payload.GetProperty("runId").GetGuid());
+        Assert.Equal(7, slim.Payload.GetProperty("seq").GetInt32());
+        Assert.False(slim.Payload.TryGetProperty("lines", out _));
     }
 
     [Fact]
