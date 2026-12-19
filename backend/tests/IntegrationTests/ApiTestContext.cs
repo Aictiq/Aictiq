@@ -223,6 +223,7 @@ public sealed class ApiTestContext : IAsyncDisposable
         "AnonymousTelemetryReporter", "DailySnapshotService", "RetentionCleanupService",
         "RunSweeper", "RunLogRetentionService", "DailyNotificationDigestService",
         "EmailConfigurationWarning", "AttachmentCleanupService", "StaleClaimReleaseService",
+        "SprintEndingReminderService",
     ];
 
     private static void RemoveTimerServices(IServiceCollection services)

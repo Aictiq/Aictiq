@@ -105,6 +105,7 @@ public static class DashboardEndpoints
         public Task<bool> CanOperateFactoryAsync(CancellationToken ct) => access.CanOperateFactoryAsync(userId, organizationId, ct);
         public WorkItemsDbContext Work => work; public IUserDirectory Directory => directory; public AnalyticsHistoryWindow History => history; public TimeProvider Clock => clock;
         public Task<TimeZoneInfo> ZoneAsync(Team team, CancellationToken ct) => TeamCalendar.ZoneAsync(tenancy, team, ct);
+        public Task<DateOnly> SampledThroughAsync(CancellationToken ct) => FlowMetricsEndpoints.SampledThroughAsync(tenancy, organizationId, projectId, clock, ct);
 
         /// <summary>The team whose active sprint the project is running (the first by name when
         /// several are), else the project's first team, which still has a velocity history.</summary>
@@ -180,7 +181,8 @@ public static class DashboardEndpoints
             }
             case "cfd":
             {
-                var (start, end) = await WindowAsync(context, ct);
+                // The flow chart ends on the newest day every team has sampled.
+                var (start, end) = await WindowAsync(context, ct, await context.SampledThroughAsync(ct));
                 return await FlowMetricsEndpoints.BuildFlowAsync(context.Analytics, work, projectId, start, end, null, null, start, ct);
             }
             case "cycle-time":
@@ -195,9 +197,9 @@ public static class DashboardEndpoints
     }
 
     /// <summary>The last thirty days, as on the Cycle insights page, moved forward to the history the plan allows.</summary>
-    private static async Task<(DateOnly Start, DateOnly End)> WindowAsync(WidgetContext context, CancellationToken ct)
+    private static async Task<(DateOnly Start, DateOnly End)> WindowAsync(WidgetContext context, CancellationToken ct, DateOnly? last = null)
     {
-        var end = DateOnly.FromDateTime(context.Clock.GetUtcNow().UtcDateTime); var start = end.AddDays(-29);
+        var end = last ?? DateOnly.FromDateTime(context.Clock.GetUtcNow().UtcDateTime); var start = end.AddDays(-29);
         var earliest = await context.History.EarliestAsync(context.OrganizationId, ct);
         return (start < earliest ? earliest : start, end);
     }

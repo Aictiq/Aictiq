@@ -60,8 +60,9 @@ public sealed class DailySnapshotService(IServiceScopeFactory scopes, TimeProvid
     {
         // One clock reading for the sweep, so every item of a team lands on the same day.
         var now = clock.GetUtcNow();
-        var today = new Dictionary<Guid, DateOnly?>(); // by team id, Guid.Empty for the organization's zone
-        DateOnly? DayOf(Guid? teamId)
+        // By team id, Guid.Empty for the organization's zone: today there, and when it began.
+        var today = new Dictionary<Guid, (DateOnly Day, DateTimeOffset Began)?>();
+        (DateOnly Day, DateTimeOffset Began)? DayOf(Guid? teamId)
         {
             var key = teamId is { } id && teamTimeZones.ContainsKey(id) ? id : Guid.Empty;
             if (today.TryGetValue(key, out var known)) return known;
@@ -69,7 +70,8 @@ public sealed class DailySnapshotService(IServiceScopeFactory scopes, TimeProvid
             var localNow = TimeZoneInfo.ConvertTime(now, zone);
             // The service may start at any time; only write today's sample once local
             // midnight has passed.  The next cadence after 00:05 provides normal timing.
-            return today[key] = localNow.TimeOfDay < TimeSpan.FromMinutes(5) ? null : DateOnly.FromDateTime(localNow.DateTime);
+            return today[key] = localNow.TimeOfDay < TimeSpan.FromMinutes(5) ? null
+                : (DateOnly.FromDateTime(localNow.DateTime), localNow - localNow.TimeOfDay);
         }
         var tenant = services.GetRequiredService<ICurrentTenant>();
         using var tenantScope = tenant is AmbientCurrentTenant ambient ? ambient.Use(organizationId) : null;
@@ -80,23 +82,23 @@ public sealed class DailySnapshotService(IServiceScopeFactory scopes, TimeProvid
         {
             var page = await source.ListAsync(organizationId, after, 1000, cancellationToken);
             if (page.Count == 0) break;
-            var due = page.Select(item => (Item: item, Day: DayOf(item.TeamId))).Where(x => x.Day is not null)
-                .Select(x => (x.Item, Day: x.Day!.Value)).ToList();
+            var due = page.Select(item => (Item: item, Today: DayOf(item.TeamId))).Where(x => x.Today is not null)
+                .Select(x => (x.Item, x.Today!.Value.Day, x.Today!.Value.Began)).ToList();
             var ids = due.Select(x => x.Item.Id).ToArray();
             var days = due.Select(x => x.Day).Distinct().ToArray();
             var existing = ids.Length == 0 ? [] : (await db.ItemStateDaily.Where(row => days.Contains(row.Day) && ids.Contains(row.ItemId))
-                .Select(row => new { row.ItemId, row.Day }).ToListAsync(cancellationToken))
-                .Select(row => (row.ItemId, row.Day)).ToHashSet();
-            foreach (var (item, day) in due)
+                .ToListAsync(cancellationToken)).ToDictionary(row => (row.ItemId, row.Day));
+            foreach (var (item, day, began) in due)
             {
-                if (existing.Contains((item.Id, day))) continue;
-                db.ItemStateDaily.Add(new ItemStateDaily
-                {
-                    OrganizationId = organizationId, ItemId = item.Id, Day = day, ProjectId = item.ProjectId,
-                    StateId = item.StateId, SprintId = item.SprintId, Points = item.Points,
-                    EstimateHours = item.EstimateHours, RemainingHours = item.RemainingHours,
-                    CompletedHours = item.CompletedHours, CapturedAt = now
-                });
+                var row = existing.GetValueOrDefault((item.Id, day));
+                // A row taken before this day began here was dated on another zone's calendar
+                // (the item changed team, or its team changed zone) and is not this day's
+                // sample: it is retaken rather than left to stand in for it.
+                if (row is not null && row.CapturedAt >= began) continue;
+                if (row is null) db.ItemStateDaily.Add(row = new ItemStateDaily { OrganizationId = organizationId, ItemId = item.Id, Day = day });
+                row.ProjectId = item.ProjectId; row.StateId = item.StateId; row.SprintId = item.SprintId;
+                row.Points = item.Points; row.EstimateHours = item.EstimateHours; row.RemainingHours = item.RemainingHours;
+                row.CompletedHours = item.CompletedHours; row.CapturedAt = now;
             }
             await db.SaveChangesAsync(cancellationToken);
             after = page[^1].Id;

@@ -1,4 +1,5 @@
 using Aictiq.Modules.Analytics.Domain;
+using Aictiq.Modules.Tenancy;
 using Aictiq.Modules.WorkItems;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.SharedKernel.Authorization;
@@ -45,14 +46,34 @@ public static class FlowMetricsEndpoints
     }
 
     private static async Task<IResult> Flow(HttpContext http, DateOnly? from, DateOnly? to, Guid? team, string? types,
-        AnalyticsDbContext analytics, WorkItemsDbContext work, ICurrentTenant tenant, AnalyticsHistoryWindow history,
-        CancellationToken ct)
+        AnalyticsDbContext analytics, WorkItemsDbContext work, TenancyDbContext tenancy, ICurrentTenant tenant, AnalyticsHistoryWindow history,
+        TimeProvider clock, CancellationToken ct)
     {
-        if (!Range(from, to, out var start, out var end) || !TryTypes(types, out var typeFilter)) return BadRange();
+        var sampled = await SampledThroughAsync(tenancy, tenant.OrganizationId!.Value, http.ResolvedProjectId()!.Value, clock, ct);
+        if (!Range(from, to, sampled, out var start, out var end) || !TryTypes(types, out var typeFilter)) return BadRange();
+        if (end > sampled) end = sampled;
         var earliest = await history.EarliestAsync(tenant.OrganizationId!.Value, ct);
         if (start < earliest) start = earliest;
         if (end < start) return Results.Ok(new CumulativeFlowView([], earliest));
         return Results.Ok(await BuildFlowAsync(analytics, work, http.ResolvedProjectId()!.Value, start, end, team, typeFilter, earliest, ct));
+    }
+
+    /// <summary>
+    /// The newest day the flow chart can show whole: the earliest "today" among the project's
+    /// teams and the organization (for items without a team). Each item is sampled on its
+    /// team's calendar (<see cref="Workers.DailySnapshotService"/>), so in a project whose
+    /// teams keep different zones a day further east is still missing the western teams'
+    /// items. A single-zone project ends on its own today, as before.
+    /// </summary>
+    internal static async Task<DateOnly> SampledThroughAsync(TenancyDbContext tenancy, Guid organizationId, Guid projectId,
+        TimeProvider clock, CancellationToken ct)
+    {
+        var organization = await tenancy.Organizations.AsNoTracking().Where(org => org.Id == organizationId)
+            .Select(org => org.Settings.TimeZone).FirstOrDefaultAsync(ct);
+        var teams = await tenancy.Teams.AsNoTracking().Where(team => team.ProjectId == projectId).Select(team => team.TimeZone).ToListAsync(ct);
+        var now = clock.GetUtcNow();
+        return teams.Select(zone => TeamCalendar.Zone(zone, organization)).Append(TeamCalendar.Zone(null, organization))
+            .Min(zone => TeamCalendar.Day(now, zone));
     }
 
     internal static async Task<CumulativeFlowView> BuildFlowAsync(AnalyticsDbContext analytics, WorkItemsDbContext work, Guid projectId,
@@ -75,9 +96,9 @@ public static class FlowMetricsEndpoints
 
     private static async Task<IResult> CycleTime(HttpContext http, DateOnly? from, DateOnly? to, Guid? team, string? types, string? groupBy,
         AnalyticsDbContext analytics, WorkItemsDbContext work, ICurrentTenant tenant, AnalyticsHistoryWindow history,
-        CancellationToken ct)
+        TimeProvider clock, CancellationToken ct)
     {
-        if (!Range(from, to, out var start, out var end) || !TryTypes(types, out var typeFilter)
+        if (!Range(from, to, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), out var start, out var end) || !TryTypes(types, out var typeFilter)
             || groupBy is not null && groupBy is not ("week" or "assignee" or "type")) return BadRange();
         var earliest = await history.EarliestAsync(tenant.OrganizationId!.Value, ct);
         if (start < earliest) start = earliest;
@@ -118,7 +139,7 @@ public static class FlowMetricsEndpoints
     }
     private static decimal Percentile(decimal[] values, decimal p) => values.Length == 0 ? 0 : values[(int)Math.Ceiling(p * values.Length) - 1];
     private static DateOnly Week(DateTimeOffset at) { var day = DateOnly.FromDateTime(at.UtcDateTime); return day.AddDays(-((int)day.DayOfWeek + 6) % 7); }
-    private static bool Range(DateOnly? from, DateOnly? to, out DateOnly start, out DateOnly end) { end = to ?? DateOnly.FromDateTime(DateTime.UtcNow); start = from ?? end.AddDays(-29); return start <= end && end.DayNumber - start.DayNumber <= 366; }
+    private static bool Range(DateOnly? from, DateOnly? to, DateOnly defaultEnd, out DateOnly start, out DateOnly end) { end = to ?? defaultEnd; start = from ?? end.AddDays(-29); return start <= end && end.DayNumber - start.DayNumber <= 366; }
     private static bool TryTypes(string? raw, out HashSet<WorkItemType>? result) { result = null; if (string.IsNullOrWhiteSpace(raw)) return true; result = []; foreach (var value in raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) if (Enum.TryParse<WorkItemType>(value, true, out var type)) result.Add(type); else return false; return result.Count > 0; }
     private static IResult BadRange() => Results.ValidationProblem(new Dictionary<string, string[]> { ["query"] = ["Use a valid date range (at most 366 days), type list, and optional groupBy."] });
 }

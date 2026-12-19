@@ -18,7 +18,9 @@ internal sealed class WorkItemSnapshotSource(WorkItemsDbContext db, ICurrentTena
             .Where(item => !db.WorkflowStates.Any(state => state.Id == item.StateId && state.Category == WorkflowStateCategory.Removed)
                 && (afterId == null || item.Id.CompareTo(afterId.Value) > 0))
             .OrderBy(item => item.Id).Take(Math.Clamp(take, 1, 1000))
-            .Select(item => new WorkItemSnapshot(item.Id, item.OrganizationId, item.ProjectId, item.TeamId, item.StateId,
+            .Select(item => new WorkItemSnapshot(item.Id, item.OrganizationId, item.ProjectId,
+                item.SprintId == null ? item.TeamId : db.Sprints.Where(sprint => sprint.Id == item.SprintId).Select(sprint => (Guid?)sprint.TeamId).FirstOrDefault(),
+                item.StateId,
                 item.SprintId, item.Points, item.EstimateHours, item.RemainingHours, item.CompletedHours, item.UpdatedAt))
             .ToListAsync(cancellationToken);
     }

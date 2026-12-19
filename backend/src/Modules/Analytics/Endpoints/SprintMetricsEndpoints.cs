@@ -224,20 +224,44 @@ public static class SprintMetricsEndpoints
     internal static async Task<SprintHealthView> BuildHealthAsync(WorkItemsDbContext work, Sprint sprint, Team team,
         TimeZoneInfo zone, TimeProvider clock, IUserDirectory directory, CancellationToken ct)
     {
-        var items = await work.Items.AsNoTracking().Where(x => x.SprintId == sprint.Id).Select(x => new
-        {
-            x.Id, x.StateId, x.Points, x.EstimateHours, x.AssigneeId
-        }).ToListAsync(ct);
-        var completedStates = await work.WorkflowStates.AsNoTracking().Where(x => x.Category == WorkflowStateCategory.Completed)
-            .Select(x => x.Id).ToListAsync(ct);
+        var states = await work.WorkflowStates.AsNoTracking()
+            .Where(x => x.Category == WorkflowStateCategory.Completed || x.Category == WorkflowStateCategory.Removed)
+            .Select(x => new { x.Id, x.Category }).ToListAsync(ct);
+        var completedStates = states.Where(x => x.Category == WorkflowStateCategory.Completed).Select(x => x.Id).ToHashSet();
+        var cancelledStates = states.Where(x => x.Category == WorkflowStateCategory.Removed).Select(x => x.Id).ToHashSet();
+        // The sprint's scope, as its progress bar and report count it: cancelled work is out of it.
+        var items = (await work.Items.AsNoTracking().Where(x => x.SprintId == sprint.Id)
+            .Select(x => new HealthItem(x.Id, x.StateId, x.Points, x.EstimateHours, x.AssigneeId)).ToListAsync(ct))
+            .Where(item => !cancelledStates.Contains(item.StateId)).ToList();
         var completed = items.Count(item => completedStates.Contains(item.StateId));
-        var done = items.Count == 0 ? 0 : Math.Round((decimal)completed / items.Count * 100, 1);
+        var total = items.Count;
+        if (sprint.CompletedAt is { } closedAt)
+        {
+            // Completing the sprint moved its unfinished work on; it was still the sprint's
+            // when it closed. Its completion entries say which items those were and their
+            // points then; who has them and their hour estimates are read as they stand.
+            var carried = await work.SprintScopeLog.AsNoTracking()
+                .Where(x => x.SprintId == sprint.Id && x.At == closedAt && x.Change == SprintScopeChange.Removed)
+                .Select(x => new { x.ItemId, x.Points }).ToListAsync(ct);
+            var carriedIds = carried.Select(x => x.ItemId).ToArray();
+            var current = carriedIds.Length == 0 ? [] : await work.Items.AsNoTracking().Where(x => carriedIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, x => new { x.EstimateHours, x.AssigneeId }, ct);
+            items.AddRange(carried.Where(x => items.All(item => item.Id != x.ItemId)).Select(x => new HealthItem(x.ItemId, Guid.Empty, x.Points,
+                current.GetValueOrDefault(x.ItemId)?.EstimateHours, current.GetValueOrDefault(x.ItemId)?.AssigneeId)));
+            // Done is the outcome recorded at completion, as the sprint report and progress bar
+            // show it: completed items out of completed plus carried over. Work reopened since,
+            // or moved, does not rewrite it. A sprint closed before outcomes were recorded
+            // counts its done items now plus the ones carried over.
+            (completed, total) = sprint is { CompletedItems: { } done, CarriedOverItems: { } over }
+                ? (done, done + over) : (completed, items.Count);
+        }
+        var percentDone = total == 0 ? 0 : Math.Round((decimal)completed / total * 100, 1);
         // A completed sprint's health is where it stood when it closed, not where today would put it.
         var today = LocalDay(sprint.CompletedAt ?? clock.GetUtcNow(), zone);
         var elapsed = Math.Clamp(today.DayNumber - sprint.StartsOn.DayNumber, 0, sprint.EndsOn.DayNumber - sprint.StartsOn.DayNumber);
         var workingDays = Enumerable.Range(0, sprint.EndsOn.DayNumber - sprint.StartsOn.DayNumber)
             .Count(offset => team.WorkingDays.Contains((int)sprint.StartsOn.AddDays(offset).DayOfWeek));
-        DateOnly? projected = done == 0 || elapsed == 0 ? null : sprint.StartsOn.AddDays((int)Math.Ceiling(elapsed * 100 / done));
+        DateOnly? projected = percentDone == 0 || elapsed == 0 ? null : sprint.StartsOn.AddDays((int)Math.Ceiling(elapsed * 100 / percentDone));
         var itemIds = items.Select(item => item.Id).ToArray();
         var blocked = itemIds.Length == 0 ? 0 : await work.ItemRelations.AsNoTracking()
             .CountAsync(relation => relation.Kind == ItemRelationKind.Blocks && itemIds.Contains(relation.TargetId), ct);
@@ -247,9 +271,11 @@ public static class SprintMetricsEndpoints
         var assignees = items.Where(item => item.AssigneeId is not null).Select(item => item.AssigneeId!).Distinct().ToArray();
         var agents = await directory.FilterAgentsAsync(assignees, ct);
         var agentShare = items.Count == 0 ? 0 : Math.Round((decimal)items.Count(item => item.AssigneeId is not null && agents.Contains(item.AssigneeId)) / items.Count * 100, 1);
-        return new SprintHealthView(sprint.Id, done, elapsed, workingDays, projected, blocked, unestimated,
+        return new SprintHealthView(sprint.Id, percentDone, elapsed, workingDays, projected, blocked, unestimated,
             items.Count(item => item.AssigneeId is null), agentShare);
     }
+
+    private sealed record HealthItem(Guid Id, Guid StateId, decimal? Points, decimal? EstimateHours, string? AssigneeId);
 
     private static async Task<(Sprint Sprint, Team Team)?> FindVisibleSprintAsync(Guid sprintId, WorkItemsDbContext work,
         TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, CancellationToken ct)

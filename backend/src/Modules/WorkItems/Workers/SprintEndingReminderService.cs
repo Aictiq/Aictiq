@@ -78,7 +78,7 @@ public sealed class SprintEndingReminderService(IServiceScopeFactory scopes, Tim
         foreach (var candidate in candidates)
         {
             if (!teams.TryGetValue(candidate.TeamId, out var team)) continue;
-            var zone = ResolveTimeZone(team.TimeZone ?? organization.TimeZone);
+            var zone = TeamCalendar.Zone(team.TimeZone, organization.TimeZone);
             if (DaysLeft(candidate.EndsOn, candidate.StartedAt, now, zone) is not { } daysLeft) continue;
 
             states ??= await db.WorkflowStates.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Category, cancellationToken);
@@ -112,9 +112,4 @@ public sealed class SprintEndingReminderService(IServiceScopeFactory scopes, Tim
             return null;
         return lastDay.DayNumber - today.DayNumber;
     }
-
-    /// <summary>A missing, blank or unknown zone is UTC, as everywhere else that reads one.</summary>
-    private static TimeZoneInfo ResolveTimeZone(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && TimeZoneInfo.TryFindSystemTimeZoneById(value, out var zone)
-            ? zone : TimeZoneInfo.Utc;
 }

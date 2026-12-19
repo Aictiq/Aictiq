@@ -2,7 +2,8 @@ namespace Aictiq.SharedKernel.Contracts;
 
 /// <summary>Read-only WorkItems projection used by Analytics snapshots.  Analytics never
 /// reaches into the <c>work</c> schema directly; this contract is its bounded seam.</summary>
-/// <param name="TeamId">Whose day the sample belongs to: an item in a sprint is in the sprint's team.</param>
+/// <param name="TeamId">Whose day the sample belongs to: the sprint's team for an item in a sprint
+/// (an import can leave the item's own team different), else the item's team.</param>
 public sealed record WorkItemSnapshot(
     Guid Id, Guid OrganizationId, Guid ProjectId, Guid? TeamId, Guid StateId, Guid? SprintId,
     decimal? Points, decimal? EstimateHours, decimal? RemainingHours, decimal? CompletedHours,
