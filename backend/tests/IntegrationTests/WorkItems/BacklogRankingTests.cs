@@ -29,6 +29,24 @@ public sealed class BacklogRankingTests(PostgresFixture postgres, GarageFixture 
     }
 
     [Fact]
+    public async Task a_move_without_neighbours_puts_the_item_last_not_in_the_middle()
+    {
+        var first = await CreateAsync(WorkItemType.Bug, "First");
+        var middle = await CreateAsync(WorkItemType.Bug, "Middle");
+        var last = await CreateAsync(WorkItemType.Bug, "Last");
+        (await Client.PostAsJsonAsync(ItemPath(last.Key, "move"),
+            new MoveItemRequest(null, first.Key, null, null, null, last.Version), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+
+        // A drop on a folded sprint, a sprint picker, the CLI and MCP send no neighbours.
+        var moved = await Client.PostAsJsonAsync(ItemPath(first.Key, "move"),
+            new MoveItemRequest(null, null, null, null, null, first.Version), ApiTestContext.Json, CancellationToken);
+        moved.EnsureSuccessStatusCode();
+
+        var list = await Client.GetFromJsonAsync<PagedResult<WorkItemView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/items/", ApiTestContext.Json, CancellationToken);
+        Assert.Equal([last.Key, middle.Key, first.Key], list!.Items.Select(x => x.Key).Where(x => x == first.Key || x == middle.Key || x == last.Key));
+    }
+
+    [Fact]
     public async Task team_backlog_lists_an_unplanned_item_once_when_the_team_has_no_active_or_next_sprint()
     {
         var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams", ApiTestContext.Json, CancellationToken))!.Single(x => x.IsDefault);

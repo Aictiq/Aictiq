@@ -1007,7 +1007,7 @@ async function changeTeam(event: Event) {
       invalidateLists(updated),
       // A team change clears the sprint server-side; refresh its cached capacity too.
       ...(current.sprintId
-        ? [client.invalidateQueries({ queryKey: [props.slug, current.sprintId, 'capacity'] })]
+        ? [client.invalidateQueries({ queryKey: ['capacity', props.slug, current.sprintId, 'sprint'] })]
         : []),
       client.invalidateQueries({
         predicate: (query) => query.queryKey[0] === props.slug && query.queryKey[2] === 'children',
