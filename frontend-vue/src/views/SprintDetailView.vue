@@ -25,7 +25,7 @@ import AppShell from '@/components/shell/AppShell.vue'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
 import SprintStartDialog from '@/components/sprints/SprintStartDialog.vue'
 import { getTeam } from '@/api/teams'
-import { lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
+import { daysBetween, lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 import { useItemModal } from '@/composables/useItemModal'
 import { useToast } from '@/composables/useToast'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
@@ -176,7 +176,9 @@ const timing = computed(() => {
   const current = sprint.value
   if (!current) return ''
   if (current.state === 'completed') return 'Completed'
-  if (current.state === 'planned') return `Planned · ${current.daysLeft} days long`
+  // daysLeft counts from today once the first day has passed, so the length comes from the dates.
+  if (current.state === 'planned')
+    return `Planned · ${daysBetween(current.startsOn, current.endsOn)} days long`
   return current.daysLeft === 1 ? 'Last day' : `${current.daysLeft} days left`
 })
 const openSprints = computed(() =>
