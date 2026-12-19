@@ -236,7 +236,10 @@ public static class SprintEndpoints
         if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is null) return Results.NotFound();
-        var log = await db.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprintId).OrderBy(x => x.At).ToListAsync(ct);
+        // A re-estimate logs a removal and an add at the same instant: the removal must sort
+        // first, or the item would read as gone from the sprint.
+        var log = await db.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprintId)
+            .OrderBy(x => x.At).ThenByDescending(x => x.Change).ToListAsync(ct);
         var ids = log.Select(x => x.ItemId).Concat(await db.Items.AsNoTracking().Where(x => x.SprintId == sprintId).Select(x => x.Id).ToListAsync(ct)).Distinct().ToArray();
         var items = await db.Items.AsNoTracking().Where(x => ids.Contains(x.Id)).ToListAsync(ct);
         var states = await db.WorkflowStates.AsNoTracking().Select(x => new { x.Id, x.Category }).ToDictionaryAsync(x => x.Id, x => x.Category, ct);
