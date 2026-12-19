@@ -194,7 +194,7 @@ describe('ItemDetail team selector', () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['board', 'acme', 'PROJ', team] })
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['acme', team, 'items', 'backlog'] })
     }
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['acme', 'sprint-1', 'capacity'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['capacity', 'acme', 'sprint-1', 'sprint'] })
   })
 
   it('can clear the team with No team', async () => {
