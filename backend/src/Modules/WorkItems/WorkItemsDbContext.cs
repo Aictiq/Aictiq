@@ -325,25 +325,27 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     internal async Task<bool> WasCancelledAsync(WorkItem item, CancellationToken cancellationToken)
     {
         var entry = Entry(item);
-        var stateId = entry.State is EntityState.Added or EntityState.Detached ? item.StateId : entry.Property(x => x.StateId).OriginalValue;
+        // A new item (created or imported) was never cancelled before: whatever state it is
+        // created in, its first sprint entry is an add, as the sprint's committed figure counts it.
+        if (entry.State is EntityState.Added) return false;
+        var stateId = entry.State is EntityState.Detached ? item.StateId : entry.Property(x => x.StateId).OriginalValue;
         return await StateCategoryAsync(stateId, cancellationToken) == WorkflowStateCategory.Removed;
     }
 
     /// <summary>
-    /// Whether an item's estimate counts in a sprint's scope right now: the effect of its
-    /// latest scope entry, counting entries staged in this unit of work.
+    /// Whether an item's estimate counts in a sprint's scope right now: its adds outnumber
+    /// its removals, counting entries staged in this unit of work. A net count rather than
+    /// the latest entry, because one request can log several entries at the same instant (a
+    /// sprint move and a cancel, or a re-estimate and a cancel) and their order is not kept.
     /// </summary>
     internal async Task<bool> CountsInScopeAsync(Guid sprintId, Guid itemId, CancellationToken cancellationToken)
     {
-        // Staged entries are newer than any saved one. A re-estimate stages a removal and an
-        // add together and leaves the item counted, so any staged add means it counts.
         var staged = ChangeTracker.Entries<SprintScopeLog>()
             .Where(x => x.State == EntityState.Added && x.Entity.SprintId == sprintId && x.Entity.ItemId == itemId)
-            .Select(x => x.Entity.Change).ToList();
-        if (staged.Count > 0) return staged.Contains(SprintScopeChange.Added);
-        var last = await SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprintId && x.ItemId == itemId)
-            .OrderByDescending(x => x.At).ThenBy(x => x.Change).Select(x => (SprintScopeChange?)x.Change).FirstOrDefaultAsync(cancellationToken);
-        return last == SprintScopeChange.Added;
+            .Sum(x => x.Entity.Change == SprintScopeChange.Added ? 1 : -1);
+        var saved = await SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprintId && x.ItemId == itemId)
+            .SumAsync(x => x.Change == SprintScopeChange.Added ? 1 : -1, cancellationToken);
+        return saved + staged > 0;
     }
 
     /// <summary>

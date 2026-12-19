@@ -171,7 +171,6 @@ public static class SprintMetricsEndpoints
         // Once the sprint is completed its unfinished work has moved on, and samples or live
         // reads taken after that no longer see it. It was still left when the sprint closed:
         // its completion entries hold what it was then.
-        var closedOn = sprint.CompletedAt is { } closed ? LocalDay(closed, zone) : (DateOnly?)null;
         var carriedOver = sprint.CompletedAt is { } closedAt
             ? (await work.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprint.Id && x.At == closedAt && x.Change == SprintScopeChange.Removed)
                 .Select(x => new { x.Points, x.RemainingHours }).ToListAsync(ct))
@@ -188,18 +187,29 @@ public static class SprintMetricsEndpoints
         var days = new List<BurndownDay>();
         for (var day = sprint.StartsOn; day <= sprint.EndsOn; day = day.AddDays(1))
         {
-            var dayScope = scope.Where(entry => LocalDay(entry.At, zone) <= day).ToList();
-            var changes = scope.Where(entry => LocalDay(entry.At, zone) == day)
+            // A past day's point is its sample, taken as the day began, so it counts the scope
+            // logged before that day; today's live point counts today's changes too. A point's
+            // annotations are the changes since the point before it.
+            bool Counted(AnalyticsScopeLog entry, DateOnly point) => point < today ? LocalDay(entry.At, zone) < point : LocalDay(entry.At, zone) <= point;
+            var dayScope = scope.Where(entry => Counted(entry, day)).ToList();
+            var changes = scope.Where(entry => Counted(entry, day) && !Counted(entry, day.AddDays(-1)))
                 .Select(entry => new ScopeChangeAnnotation(entry.ItemId, entry.Added, Value(entry, unit), entry.At)).ToList();
             var totalScope = dayScope.Sum(entry => entry.Added ? Value(entry, unit) : -Value(entry, unit));
-            var state = snapshots.Where(snapshot => snapshot.Day == day && !cancelledStates.Contains(snapshot.StateId))
+            var sampled = snapshots.Where(snapshot => snapshot.Day == day).ToList();
+            var state = sampled.Where(snapshot => !cancelledStates.Contains(snapshot.StateId))
                 .Select(snapshot => (snapshot.StateId, snapshot.Points, snapshot.RemainingHours)).ToList();
+            // A sample taken after the completion no longer sees the work carried over.
+            var afterClose = sprint.CompletedAt is { } closedBy && sampled.Any(snapshot => snapshot.CapturedAt >= closedBy);
+            // The sweep does not sample cancelled work, so a day whose every planned item had
+            // been cancelled has no rows but nothing left: zero, not a gap.
+            var emptied = day < today && dayScope.Count > 0
+                && dayScope.GroupBy(entry => entry.ItemId).All(item => item.Sum(entry => entry.Added ? 1 : -1) <= 0);
             // A day with no sample at all (the sweep did not run, or the work was only moved
             // in when a late sprint started) has no value rather than a drop to zero.
-            decimal? remaining = day == today ? Left(live) + (closedOn is null ? 0 : carriedOver)
-                : closedOn is { } closeDay && day > closeDay ? (day > today ? null : Left(state) + carriedOver)
-                : state.Count == 0 ? null
-                : Left(state);
+            decimal? remaining = day == today ? Left(live) + (sprint.CompletedAt is null ? 0 : carriedOver)
+                : sampled.Count > 0 ? Left(state) + (afterClose ? carriedOver : 0)
+                : emptied ? 0
+                : null;
             var elapsedWorkingDays = Enumerable.Range(0, day.DayNumber - sprint.StartsOn.DayNumber)
                 .Count(offset => team.WorkingDays.Contains((int)sprint.StartsOn.AddDays(offset).DayOfWeek));
             var ideal = workingDays == 0 ? initialScope : Math.Max(0, initialScope * (workingDays - elapsedWorkingDays) / workingDays);

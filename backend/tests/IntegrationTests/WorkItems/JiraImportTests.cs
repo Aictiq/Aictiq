@@ -213,6 +213,8 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
         Assert.Equal("2,9.00,2,7.00,1,4.00", await OutcomeAsync("Sprint 2"));
         Assert.Equal("3,15.00,1,1.00,1,8.00", await OutcomeAsync("Sprint 3"));
         Assert.Equal("1,2.00,,,,", await OutcomeAsync("Sprint 4"));
+        // Work imported as cancelled still joined its sprint, as the committed figure counts it.
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM work.sprint_scope_log l JOIN work.items i ON i.id = l.item_id WHERE i.external_ref = @p0 AND l.change = 0", "ACME-18"));
 
         // The active sprint's scope reaches analytics dated when the issue joined it, not when the
         // import ran, so its burndown starts from the work it was started with. The event itself

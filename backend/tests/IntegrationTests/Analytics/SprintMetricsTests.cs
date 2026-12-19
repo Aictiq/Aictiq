@@ -24,7 +24,8 @@ public sealed class SprintMetricsTests(PostgresFixture postgres, GarageFixture g
     public async Task burndown_matches_the_daily_snapshot_and_scope_fixture_for_points_and_hours()
     {
         var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
-        var sprint = await CreateSprintAsync(team.Id, new DateOnly(2030, 1, 7), new DateOnly(2030, 1, 12));
+        // In the past, so every point is a daily sample rather than a live read or a day ahead.
+        var sprint = await CreateSprintAsync(team.Id, new DateOnly(2025, 1, 6), new DateOnly(2025, 1, 11));
         var first = await CreateAsync(WorkItemType.Bug, "First", points: 5, estimateHours: 10, remainingHours: 10);
         var removed = await CreateAsync(WorkItemType.Bug, "Removed", points: 3, estimateHours: 6, remainingHours: 6);
         var added = await CreateAsync(WorkItemType.Bug, "Added", points: 2, estimateHours: 4, remainingHours: 4);
@@ -38,15 +39,18 @@ public sealed class SprintMetricsTests(PostgresFixture postgres, GarageFixture g
         Assert.Equal(BurndownUnit.Points, points.Unit);
         Assert.Equal(BurndownUnit.Hours, hours.Unit);
         // The sprint's end date (exclusive) closes it: its sample is where the last day ended.
-        Assert.Equal(new DateOnly(2030, 1, 12), points.Days[^1].Day);
+        Assert.Equal(new DateOnly(2025, 1, 11), points.Days[^1].Day);
         Assert.Equal([8m, 10m, 7m, 7m, 7m, 7m], points.Days.Select(day => day.Scope));
         Assert.Equal([8m, 10m, 7m, 7m, 7m, 7m], points.Days.Select(day => day.Remaining));
         Assert.Equal([16m, 20m, 14m, 14m, 14m, 14m], hours.Days.Select(day => day.Scope));
         Assert.Equal([16m, 20m, 12m, 12m, 12m, 7m], hours.Days.Select(day => day.Remaining));
         Assert.Equal([0m, 0m, 2m, 2m, 2m, 7m], hours.Days.Select(day => day.Completed));
-        Assert.Equal(8m, points.Days[0].IdealRemaining);
-        Assert.Equal(6.4m, points.Days[1].IdealRemaining);
+        // Scope on a sample's day is what had been logged before the sample: the item added on
+        // the first day shows on the second, next to the sample that first holds it.
+        Assert.Equal(10m, points.Days[0].IdealRemaining);
+        Assert.Equal(8m, points.Days[1].IdealRemaining);
         Assert.Equal(0m, points.Days[^1].IdealRemaining);
+        Assert.Equal(added.Id, Assert.Single(points.Days[1].ScopeChanges).ItemId);
         var change = Assert.Single(points.Days[2].ScopeChanges);
         Assert.False(change.Added); Assert.Equal(3m, change.Value); Assert.Equal(removed.Id, change.ItemId);
     }
@@ -142,25 +146,90 @@ public sealed class SprintMetricsTests(PostgresFixture postgres, GarageFixture g
             Scope(open, false, 3, 6, completedAt.AddMilliseconds(5));
             await analytics.SaveChangesAsync(CancellationToken);
         }
-        // No sample on the 6th: the work was only moved in when the sprint started.
-        for (var day = 7; day <= 9; day++)
+        // No sample on the 6th or 7th: the work was only moved in on the 7th, as the sprint started.
+        for (var day = 8; day <= 9; day++)
             await SeedSnapshotsAsync(sprint.Id, new DateOnly(2025, 1, day), (done, done.StateId), (open, open.StateId));
-        // After the completion only the done item is left in the sprint to be sampled.
-        for (var day = 10; day <= 11; day++)
-            await SeedSnapshotsAsync(sprint.Id, new DateOnly(2025, 1, day), (done with { RemainingHours = 0 }, completedState));
+        // The sweep missed the 10th. After the completion only the done item is left in the
+        // sprint to be sampled, and that sample is the one that misses the carried-over work.
+        await SeedSnapshotsAsync(sprint.Id, new DateOnly(2025, 1, 11), (done with { RemainingHours = 0 }, completedState));
 
         var points = await BurndownAsync(sprint.Id);
         var hours = await BurndownAsync(sprint.Id, "hours");
 
         Assert.Equal(6, points.Days.Count);
         Assert.Equal(new DateOnly(2025, 1, 11), points.Days[^1].Day);
-        Assert.Equal([null, 8m, 8m, 8m, 3m, 3m], points.Days.Select(day => day.Remaining));
+        Assert.Equal([null, null, 8m, 8m, null, 3m], points.Days.Select(day => day.Remaining));
         // The carry-over at completion is where the sprint ended, not a scope change.
-        Assert.Equal([0m, 8m, 8m, 8m, 8m, 8m], points.Days.Select(day => day.Scope));
-        Assert.Equal([null, 0m, 0m, 0m, 5m, 5m], points.Days.Select(day => day.Completed));
-        Assert.Equal([null, 16m, 16m, 16m, 6m, 6m], hours.Days.Select(day => day.Remaining));
+        Assert.Equal([0m, 0m, 8m, 8m, 8m, 8m], points.Days.Select(day => day.Scope));
+        Assert.Equal([null, null, 0m, 0m, null, 5m], points.Days.Select(day => day.Completed));
+        Assert.Equal([null, null, 16m, 16m, null, 6m], hours.Days.Select(day => day.Remaining));
         Assert.Equal(8m, points.Days[0].IdealRemaining);
         Assert.Equal(0m, points.Days[^1].IdealRemaining);
+    }
+
+    [Theory]
+    [InlineData("move")]
+    [InlineData("re-estimate")]
+    public async Task a_cancel_in_the_same_request_as_a_sprint_move_or_re_estimate_nets_out_when_reopened_and_moved_out(string with)
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, new DateOnly(2030, 3, 4), new DateOnly(2030, 3, 9));
+        var item = await CreateAsync(WorkItemType.Bug, "Cancelled with another change", points: 3);
+        var removedState = (await WorkflowsAsync()).Single(x => x.IsDefault).States.First(x => x.Category == WorkflowStateCategory.Removed).Id;
+        if (with == "move")
+        {
+            // One bulk request moves the item into the sprint and cancels it: an add and a
+            // removal at the same instant.
+            item = await GetItemAsync(item.Key);
+            (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/bulk",
+                new BulkUpdateItemsRequest([item.Key], new BulkItemSet(removedState, null, null, team.Id, sprint.Id, null, null), new Dictionary<string, uint> { [item.Key] = item.Version }),
+                ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        }
+        else
+        {
+            // One PATCH re-estimates and cancels it: the old estimate out, the new one in and
+            // out again, all at the same instant.
+            item = await AssignAsync(item, team.Id, sprint.Id);
+            (await Client.PatchAsync(ItemPath(item.Key), Json($$"""{"points":5,"stateId":"{{removedState}}","version":{{item.Version}}}"""), CancellationToken)).EnsureSuccessStatusCode();
+        }
+        Assert.Equal(0, Net(await WorkScopeLogAsync(item.Id)));
+
+        await SetStateAsync("patch", item.Key, item.StateId);
+        Assert.Equal(1, Net(await WorkScopeLogAsync(item.Id)));
+
+        item = await GetItemAsync(item.Key);
+        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/bulk",
+            new BulkUpdateItemsRequest([item.Key], new BulkItemSet(null, null, null, null, null, null, null, RemoveSprint: true), new Dictionary<string, uint> { [item.Key] = item.Version }),
+            ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        var log = await WorkScopeLogAsync(item.Id);
+        Assert.Equal(0, Net(log));
+        Assert.All(log, x => Assert.Equal(sprint.Id, x.SprintId));
+        static int Net(IEnumerable<Aictiq.Modules.WorkItems.Domain.SprintScopeLog> rows) => rows.Sum(x => x.Change == SprintScopeChange.Added ? 1 : -1);
+    }
+
+    [Fact]
+    public async Task a_day_whose_every_item_was_cancelled_has_nothing_left_rather_than_no_value()
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, new DateOnly(2025, 2, 3), new DateOnly(2025, 2, 8));
+        var item = await CreateAsync(WorkItemType.Bug, "Cancelled on the second day", points: 5);
+        await using (var scope = Context.Factory.Services.CreateAsyncScope())
+        {
+            using var tenant = scope.ServiceProvider.GetRequiredService<AmbientCurrentTenant>().Use(Organization.Id);
+            var analytics = scope.ServiceProvider.GetRequiredService<AnalyticsDbContext>();
+            foreach (var (added, at) in new[] { (true, new DateTimeOffset(2025, 2, 2, 12, 0, 0, TimeSpan.Zero)), (false, new DateTimeOffset(2025, 2, 4, 12, 0, 0, TimeSpan.Zero)) })
+                analytics.SprintScopeLog.Add(new Aictiq.Modules.Analytics.Domain.SprintScopeLog { EventId = Guid.NewGuid(), OrganizationId = Organization.Id,
+                    SprintId = sprint.Id, ItemId = item.Id, Added = added, Points = 5, At = at });
+            await analytics.SaveChangesAsync(CancellationToken);
+        }
+        // Sampled while it was open; the sweep skips it once it is cancelled.
+        await SeedSnapshotsAsync(sprint.Id, new DateOnly(2025, 2, 3), (item, item.StateId));
+        await SeedSnapshotsAsync(sprint.Id, new DateOnly(2025, 2, 4), (item, item.StateId));
+
+        var points = await BurndownAsync(sprint.Id);
+
+        Assert.Equal([5m, 5m, 0m, 0m, 0m, 0m], points.Days.Select(day => day.Scope));
+        Assert.Equal([5m, 5m, 0m, 0m, 0m, 0m], points.Days.Select(day => day.Remaining));
     }
 
     [Fact]
@@ -253,7 +322,8 @@ public sealed class SprintMetricsTests(PostgresFixture postgres, GarageFixture g
             analytics.ItemStateDaily.Add(new ItemStateDaily
             {
                 OrganizationId = Organization.Id, ItemId = item.Id, Day = day, ProjectId = Project.Id, StateId = stateId, SprintId = sprintId,
-                Points = item.Points, EstimateHours = item.EstimateHours, RemainingHours = item.RemainingHours, CapturedAt = DateTimeOffset.UtcNow
+                Points = item.Points, EstimateHours = item.EstimateHours, RemainingHours = item.RemainingHours,
+                CapturedAt = new DateTimeOffset(day.ToDateTime(new TimeOnly(0, 5)), TimeSpan.Zero)
             });
         await analytics.SaveChangesAsync(CancellationToken);
     }
@@ -280,7 +350,7 @@ public sealed class SprintMetricsTests(PostgresFixture postgres, GarageFixture g
         await using var scope = Context.Factory.Services.CreateAsyncScope();
         using var tenant = scope.ServiceProvider.GetRequiredService<AmbientCurrentTenant>().Use(Organization.Id);
         var analytics = scope.ServiceProvider.GetRequiredService<AnalyticsDbContext>();
-        var day = new DateOnly(2030, 1, 7);
+        var day = new DateOnly(2025, 1, 6);
         void Scope(WorkItemView item, bool isAdded, decimal points, decimal hours, int offset) => analytics.SprintScopeLog.Add(new Aictiq.Modules.Analytics.Domain.SprintScopeLog
         {
             EventId = Guid.NewGuid(), OrganizationId = Organization.Id, SprintId = sprintId, ItemId = item.Id,
@@ -291,10 +361,12 @@ public sealed class SprintMetricsTests(PostgresFixture postgres, GarageFixture g
             OrganizationId = Organization.Id, ItemId = item.Id, Day = day.AddDays(offset), ProjectId = Project.Id,
             StateId = item.StateId, SprintId = sprintId, Points = item.Points, EstimateHours = item.EstimateHours,
             RemainingHours = remainingHours, CompletedHours = (item.EstimateHours ?? 0) - remainingHours,
-            CapturedAt = DateTimeOffset.UtcNow
+            CapturedAt = new DateTimeOffset(day.AddDays(offset).ToDateTime(new TimeOnly(0, 5)), TimeSpan.Zero)
         });
 
-        Scope(first, true, 5, 10, 0); Scope(removed, true, 3, 6, 0); Scope(added, true, 2, 4, 1); Scope(removed, false, 3, 6, 2);
+        // Changes at noon reach the next day's sample: planned the day before the start, one
+        // item added on the first day and one taken out on the second.
+        Scope(first, true, 5, 10, -1); Scope(removed, true, 3, 6, -1); Scope(added, true, 2, 4, 0); Scope(removed, false, 3, 6, 1);
         Snapshot(first, 0, 10); Snapshot(removed, 0, 6);
         Snapshot(first, 1, 10); Snapshot(removed, 1, 6); Snapshot(added, 1, 4);
         for (var offset = 2; offset < 5; offset++) { Snapshot(first, offset, 8); Snapshot(added, offset, 4); }
