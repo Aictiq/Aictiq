@@ -17,7 +17,9 @@ using Aictiq.Modules.Wiki.Endpoints;
 using Aictiq.Modules.WorkItems.Archives;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
+using Aictiq.Modules.WorkItems.Contracts;
 using Aictiq.Modules.WorkItems.Workers;
+using Aictiq.SharedKernel.Outbox;
 using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Storage;
 
@@ -151,7 +153,7 @@ public sealed class ArchiveTests(PostgresFixture postgres, GarageFixture garage)
     }
 
     [Fact]
-    public async Task a_completed_sprint_keeps_its_velocity_and_scope_history_through_an_archive()
+    public async Task a_completed_sprint_keeps_its_velocity_and_scope_history_through_an_archive_even_one_without_its_history()
     {
         await CreateProjectAsync("Velocity", "VEL", ProjectVisibility.Organization);
         var teamId = await DefaultTeamAsync("VEL");
@@ -181,8 +183,10 @@ public sealed class ArchiveTests(PostgresFixture postgres, GarageFixture garage)
         Assert.Equal((8m, 5m), await VelocityAsync(restoredTeam));
         Assert.Equal("2,8.00,1,5.00,1,3.00", await OutcomeAsync(restoredSprint));
         Assert.Equal(sourceScope, await ScalarAsync<long>("SELECT count(*) FROM work.sprint_scope_log WHERE sprint_id = @p0", restoredSprint));
-        Assert.Equal(sourceScope, await ScalarAsync<long>("SELECT count(*) FROM shared.outbox_messages o JOIN work.sprint_scope_log l ON l.sprint_id = @p0 AND o.payload::text LIKE '%' || l.item_id::text || '%' "
-            + "AND o.payload::text LIKE '%' || @p0::text || '%' AND o.occurred_at = l.at WHERE o.type LIKE '%SprintScopeChanged%'", restoredSprint));
+        // Analytics, which burndown and velocity read, gets the history at its original times.
+        await DrainOutboxAsync();
+        Assert.Equal(sourceScope, await ScalarAsync<long>("SELECT count(*) FROM analytics.sprint_scope_log a JOIN work.sprint_scope_log l ON l.sprint_id = a.sprint_id "
+            + "AND l.item_id = a.item_id AND l.at = a.at AND a.added = (l.change = 0) WHERE a.sprint_id = @p0", restoredSprint));
 
         // An archive from before the sprint carried them still restores what the sprint holds:
         // its finished work counts as completed, each item in it as joined when it was created.
@@ -199,6 +203,35 @@ public sealed class ArchiveTests(PostgresFixture postgres, GarageFixture garage)
         var olderSprint = await ScalarAsync<Guid>("SELECT id FROM work.sprints WHERE team_id = @p0", await DefaultTeamAsync("VEY"));
         Assert.Equal(",,1,5.00,,", await OutcomeAsync(olderSprint));
         Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM work.sprint_scope_log l JOIN work.items i ON i.id = l.item_id AND i.created_at = l.at WHERE l.sprint_id = @p0 AND l.change = 0", olderSprint));
+
+        // An empty history is no history either: the item left in the sprint still joins it.
+        var emptied = Rewrite(archive, ArchiveFormat.Sprints, json =>
+        {
+            var sprints = JsonNode.Parse(json)!.AsArray();
+            foreach (var entry in sprints.Select(x => x!.AsObject())) entry["scope"] = new JsonArray();
+            return sprints.ToJsonString();
+        });
+        await ImportAsync(emptied, "VEL", "VEZ");
+        var emptiedSprint = await ScalarAsync<Guid>("SELECT id FROM work.sprints WHERE team_id = @p0", await DefaultTeamAsync("VEZ"));
+        Assert.Equal("2,8.00,1,5.00,1,3.00", await OutcomeAsync(emptiedSprint));
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM work.sprint_scope_log WHERE sprint_id = @p0", emptiedSprint));
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM work.sprint_scope_log l JOIN work.items i ON i.id = l.item_id AND i.created_at = l.at WHERE l.sprint_id = @p0 AND l.change = 0", emptiedSprint));
+    }
+
+    /// <summary>Runs the Workers' outbox consumer over the API's container, where Analytics' handlers are registered.</summary>
+    private async Task DrainOutboxAsync()
+    {
+        var services = _context.Factory.Services;
+        var processor = new OutboxProcessor(services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<IServiceScopeFactory>(),
+            new IntegrationEventTypeRegistry([typeof(SprintScopeChanged).Assembly]), NullLogger<OutboxProcessor>.Instance);
+        // Events other modules handle may fail here and are retried until dead-lettered, so the
+        // loop waits on the scope events themselves rather than on an empty queue.
+        for (var round = 0; round < 200; round++)
+        {
+            await processor.ProcessPendingAsync(Ct);
+            if (await ScalarAsync<long>("SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%SprintScopeChanged%' AND processed_at IS NULL AND dead_lettered_at IS NULL") == 0) break;
+        }
+        Assert.Equal(0L, await ScalarAsync<long>("SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%SprintScopeChanged%' AND processed_at IS NULL"));
     }
 
     private async Task<Guid> DefaultTeamAsync(string projectKey) =>

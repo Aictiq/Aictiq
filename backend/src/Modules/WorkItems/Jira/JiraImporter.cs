@@ -113,6 +113,8 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         public List<(Guid ItemId, string IssueKey, string ParentKey)> Parents { get; } = [];
         /// <summary>Jira sprint id to what its issues say about it, tallied over every issue read, imported now or before.</summary>
         public Dictionary<string, SprintTally> Outcomes { get; } = new(StringComparer.Ordinal);
+        /// <summary>Jira sprints holding an issue that failed to import: their figures would be short, so they wait for a run that brings it.</summary>
+        public HashSet<string> Unsettled { get; } = new(StringComparer.Ordinal);
     }
 
     private sealed class SprintTally
@@ -155,6 +157,9 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         {
             Reset(run);
             AddFailure(job, key, "issue", exception is JiraException ? exception.Message : $"It could not be saved: {Root(exception).Message}");
+            if (run.FieldIds.Sprint is { } sprintField && fields.TryGetProperty(sprintField, out var held) && held.ValueKind == JsonValueKind.Array)
+                foreach (var sprint in held.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object))
+                    if (JiraClient.Text(sprint, "id") is { } sprintId) run.Unsettled.Add(sprintId);
             return true;
         }
         if (item is null) return false;
@@ -319,13 +324,15 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
     /// issue that was still open when it closed, so an issue whose last sprint is the closed one
     /// and that is done was completed there, and any other was carried over. Scope changes during
     /// a sprint are not in the issue, so committed is what was in it and already created when it
-    /// started, at the issue's current estimate.
+    /// started, at the issue's current estimate. Work resolved after the sprint closed was finished
+    /// later, so it was carried over; a done issue without a resolution date is taken as done in time.
     /// </summary>
     private static void Tally(Run run, JsonElement fields, Guid? teamId, Guid stateId, decimal? points, DateTimeOffset created)
     {
         if (teamId is null || run.FieldIds.Sprint is not { } field || !fields.TryGetProperty(field, out var sprints)
             || sprints.ValueKind != JsonValueKind.Array || Latest(sprints) is not { } latest) return;
         var lastId = JiraClient.Text(latest, "id");
+        var resolved = JiraClient.Date(fields, "resolutiondate");
         var category = run.States.FirstOrDefault(x => x.Id == stateId)?.Category;
         var value = points ?? 0;
         foreach (var sprint in sprints.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object && JiraClient.Text(x, "id") is not null).DistinctBy(x => JiraClient.Text(x, "id")))
@@ -338,7 +345,8 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
                 if (created <= start) { tally.CommittedItems++; tally.CommittedPoints += value; }
             }
             if (JiraClient.Text(sprint, "state") != "closed") continue;
-            if (id == lastId && category == WorkflowStateCategory.Completed) { tally.CompletedItems++; tally.CompletedPoints += value; }
+            var closed = JiraClient.Date(sprint, "completeDate") ?? JiraClient.Date(sprint, "endDate");
+            if (id == lastId && category == WorkflowStateCategory.Completed && (resolved is null || closed is null || resolved <= closed)) { tally.CompletedItems++; tally.CompletedPoints += value; }
             // Cancelled work is closed, not unfinished, as when a sprint is completed here.
             else if (id != lastId || category != WorkflowStateCategory.Removed) { tally.CarriedOverItems++; tally.CarriedOverPoints += value; }
         }
@@ -352,7 +360,7 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
     private async Task RecordOutcomesAsync(Run run, CancellationToken ct)
     {
         if (run.TeamId is not { } teamId || run.Outcomes.Count == 0) return;
-        var refs = run.Outcomes.Keys.ToDictionary(id => $"jira:{run.Credentials.Site.Host}:{id}", id => run.Outcomes[id], StringComparer.Ordinal);
+        var refs = run.Outcomes.Keys.Where(id => !run.Unsettled.Contains(id)).ToDictionary(id => $"jira:{run.Credentials.Site.Host}:{id}", id => run.Outcomes[id], StringComparer.Ordinal);
         var keys = refs.Keys.ToArray();
         foreach (var sprint in await db.Sprints.Where(x => x.TeamId == teamId && x.ExternalRef != null && keys.Contains(x.ExternalRef)).ToListAsync(ct))
         {

@@ -137,7 +137,7 @@ public static class SprintEndpoints
         foreach (var item in await db.Items.Where(x => x.SprintId == sprintId).ToListAsync(ct))
         {
             item.SprintId = null; item.UpdatedAt = now;
-            item.SprintScopeChanged(sprintId, false);
+            item.SprintScopeChanged(sprintId, false, now);
         }
         sprint.Changed(team.ProjectId, user.UserId!);
         db.Sprints.Remove(sprint);
@@ -328,7 +328,7 @@ public static class SprintEndpoints
     private static void RescopeEntry(WorkItemsDbContext db, WorkItem item, Guid sprintId, bool added, decimal? points, decimal? hours, DateTimeOffset now)
     {
         db.SprintScopeLog.Add(new SprintScopeLog { OrganizationId = item.OrganizationId, SprintId = sprintId, ItemId = item.Id, Change = added ? SprintScopeChange.Added : SprintScopeChange.Removed, Points = points, RemainingHours = hours, At = now });
-        item.SprintScopeChanged(sprintId, added, points, hours);
+        item.SprintScopeChanged(sprintId, added, points, hours, now);
     }
 
     /// <summary>

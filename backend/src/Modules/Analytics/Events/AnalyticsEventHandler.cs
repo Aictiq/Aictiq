@@ -43,7 +43,7 @@ internal sealed class ScopeAnalyticsEventHandler(AnalyticsDbContext db, AmbientC
         {
             EventId = @event.EventId, OrganizationId = @event.OrganizationId, SprintId = @event.SprintId,
             ItemId = @event.ItemId, Added = @event.Added, Points = @event.Points,
-            RemainingHours = @event.RemainingHours, At = @event.OccurredAt
+            RemainingHours = @event.RemainingHours, At = @event.At ?? @event.OccurredAt
         });
         await TransitionAnalyticsEventHandler.SaveIdempotentlyAsync(db, cancellationToken);
         await cache.RemoveByTagAsync(SprintMetricsEndpoints.SprintCacheTag(@event.SprintId), cancellationToken);

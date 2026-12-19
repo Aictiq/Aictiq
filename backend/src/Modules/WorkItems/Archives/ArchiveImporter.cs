@@ -467,8 +467,9 @@ public sealed partial class ArchiveImporter(WorkItemsDbContext db, TenancyDbCont
 
     /// <summary>
     /// Each sprint's scope history, replayed at the times it happened, so burndown and velocity read
-    /// as they did where the archive was made. An archive without it gets one entry per item left in
-    /// the sprint, as of the item's creation; and a completed sprint without a recorded outcome counts
+    /// as they did where the archive was made. An item left in the sprint that the history never shows
+    /// joining it (an archive written before the history was, or one that lost it) joins as of its
+    /// creation; and a completed sprint without a recorded outcome counts
     /// the finished items it still holds, since the transitions it was computed from do not travel.
     /// </summary>
     private async Task SprintScopeAsync(Run run, Maps maps, List<ArchiveSprint> sprints, List<ArchiveItem> items, List<ArchiveWorkflow> workflows, CancellationToken ct)
@@ -479,7 +480,9 @@ public sealed partial class ArchiveImporter(WorkItemsDbContext db, TenancyDbCont
         {
             if (!maps.Sprints.TryGetValue(archived.Id, out var sprintId)) continue;
             var placed = items.Where(i => i.SprintId == archived.Id && run.Items.ContainsKey($"{maps.ProjectKey}-{i.Number}")).ToList();
-            var changes = archived.Scope ?? placed.Select(i => new ArchiveScopeChange(i.Key, true, i.Points, i.RemainingHours, i.CreatedAt)).ToList();
+            var changes = (archived.Scope ?? []).ToList();
+            var joined = changes.Where(c => c.Added).Select(c => c.Item).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            changes.AddRange(placed.Where(i => !joined.Contains(i.Key)).Select(i => new ArchiveScopeChange(i.Key, true, i.Points, i.RemainingHours, i.CreatedAt)));
             var sprint = await db.Sprints.SingleAsync(x => x.Id == sprintId, ct);
             foreach (var change in changes)
             {

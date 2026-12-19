@@ -93,7 +93,11 @@ public sealed record AttachmentDeleted(string ObjectKey) : DomainEvent, IIntegra
 public sealed record ItemsBulkUpdated(
     Guid OrganizationId, Guid ProjectId, IReadOnlyList<string> Keys, string ActorId) : DomainEvent, IIntegrationEvent;
 
-public sealed record SprintScopeChanged(Guid OrganizationId, Guid SprintId, Guid ItemId, bool Added, decimal? Points = null, decimal? RemainingHours = null) : DomainEvent, IIntegrationEvent;
+/// <param name="At">When the item joined or left the sprint, which an import dates at the source; the event's
+/// own OccurredAt stays the moment it was raised, so a replayed history never jumps the outbox queue.
+/// Null in events written before it existed.</param>
+public sealed record SprintScopeChanged(Guid OrganizationId, Guid SprintId, Guid ItemId, bool Added, decimal? Points = null, decimal? RemainingHours = null,
+    DateTimeOffset? At = null) : DomainEvent, IIntegrationEvent;
 /// <summary><see cref="Name"/> and <see cref="ProjectId"/> let shared notification channels name and link the
 /// sprint; events written before they existed carry nulls.</summary>
 public sealed record SprintStarted(Guid OrganizationId, Guid SprintId, Guid TeamId) : DomainEvent, IIntegrationEvent

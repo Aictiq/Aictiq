@@ -14,7 +14,9 @@ using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.Modules.WorkItems.Jira;
+using Aictiq.Modules.WorkItems.Contracts;
 using Aictiq.Modules.WorkItems.Workers;
+using Aictiq.SharedKernel.Outbox;
 using Aictiq.SharedKernel.Authorization;
 
 namespace Aictiq.IntegrationTests.WorkItems;
@@ -193,10 +195,11 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
         var queued = (await start.Content.ReadFromJsonAsync<JiraImportJobView>(ApiTestContext.Json, Ct))!;
         Assert.True(await Worker().RunOnceAsync(Ct));
         var job = (await _client.GetFromJsonAsync<JiraImportJobView>($"{Base}/imports/jira/{queued.Id}", ApiTestContext.Json, Ct))!;
-        Assert.True(job is { Status: JiraImportStatus.Completed, CreatedItems: 6, CreatedSprints: 4 }, JsonSerializer.Serialize(job));
+        Assert.True(job is { Status: JiraImportStatus.Completed, CreatedItems: 8, CreatedSprints: 4 }, JsonSerializer.Serialize(job));
 
         // Committed is what was in the sprint and created when it started; an issue that moved on
-        // to a later sprint was carried over; one finished in its last sprint was completed there.
+        // to a later sprint, or was only resolved after the sprint closed, was carried over; one
+        // finished in its last sprint was completed there; cancelled work is neither.
         var teamId = await ScalarAsync<Guid>("SELECT id FROM tenancy.teams WHERE project_id = @p0 AND is_default", _project.Id);
         async Task<Dictionary<string, (decimal, decimal)>> VelocityAsync() =>
             (await _client.GetFromJsonAsync<TeamVelocityView>($"/api/v1/orgs/{Slug}/teams/{teamId}/velocity", ApiTestContext.Json, Ct))!
@@ -204,17 +207,22 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
         var velocity = await VelocityAsync();
         Assert.Equal(3, velocity.Count);
         Assert.Equal((8m, 3m), velocity["Sprint 1"]);
-        Assert.Equal((5m, 7m), velocity["Sprint 2"]);
-        Assert.Equal((9m, 1m), velocity["Sprint 3"]);
+        Assert.Equal((9m, 7m), velocity["Sprint 2"]);
+        Assert.Equal((15m, 1m), velocity["Sprint 3"]);
         Assert.Equal("2,8.00,1,3.00,1,5.00", await OutcomeAsync("Sprint 1"));
-        Assert.Equal("1,5.00,2,7.00,0,0.00", await OutcomeAsync("Sprint 2"));
-        Assert.Equal("2,9.00,1,1.00,1,8.00", await OutcomeAsync("Sprint 3"));
+        Assert.Equal("2,9.00,2,7.00,1,4.00", await OutcomeAsync("Sprint 2"));
+        Assert.Equal("3,15.00,1,1.00,1,8.00", await OutcomeAsync("Sprint 3"));
         Assert.Equal("1,2.00,,,,", await OutcomeAsync("Sprint 4"));
 
         // The active sprint's scope reaches analytics dated when the issue joined it, not when the
-        // import ran, so its burndown starts from the work it was started with.
-        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FILTER (WHERE o.occurred_at = i.created_at) FROM shared.outbox_messages o "
-            + "JOIN work.items i ON o.payload::text LIKE '%' || i.id::text || '%' WHERE o.type LIKE '%SprintScopeChanged%' AND i.external_ref = @p0", "ACME-16"));
+        // import ran, so its burndown starts from the work it was started with. The event itself
+        // is queued as of now, behind everything raised before it.
+        Assert.Equal(0L, await ScalarAsync<long>("SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%SprintScopeChanged%' AND occurred_at < now() - interval '1 hour'"));
+        await DrainOutboxAsync();
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM analytics.sprint_scope_log l JOIN work.items i ON i.id = l.item_id AND l.at = i.created_at WHERE i.external_ref = @p0 AND l.added", "ACME-16"));
+        var active = await ScalarAsync<Guid>("SELECT id FROM work.sprints WHERE name = @p0", "Sprint 4");
+        var burndown = (await _client.GetFromJsonAsync<SprintBurndownView>($"/api/v1/orgs/{Slug}/sprints/{active}/burndown", ApiTestContext.Json, Ct))!;
+        Assert.Equal((new DateOnly(2024, 2, 12), 2m, 2m), (burndown.Days[0].Day, burndown.Days[0].Scope, burndown.Days[0].IdealRemaining));
 
         // A sprint imported before these figures existed gets them from the next run, which skips every issue.
         await ScalarAsync<long>("WITH cleared AS (UPDATE work.sprints SET committed_items = NULL, committed_points = NULL, completed_items = NULL, completed_points = NULL, "
@@ -222,9 +230,25 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
         var again = (await (await _client.PostAsJsonAsync($"{Base}/import/jira", body, ApiTestContext.Json, Ct)).Content.ReadFromJsonAsync<JiraImportJobView>(ApiTestContext.Json, Ct))!;
         Assert.True(await Worker().RunOnceAsync(Ct));
         again = (await _client.GetFromJsonAsync<JiraImportJobView>($"{Base}/imports/jira/{again.Id}", ApiTestContext.Json, Ct))!;
-        Assert.Equal((JiraImportStatus.Completed, 0, 6), (again.Status, again.CreatedItems, again.SkippedIssues));
+        Assert.Equal((JiraImportStatus.Completed, 0, 8), (again.Status, again.CreatedItems, again.SkippedIssues));
         Assert.Equal(velocity, await VelocityAsync());
         Assert.Equal("2,8.00,1,3.00,1,5.00", await OutcomeAsync("Sprint 1"));
+    }
+
+    /// <summary>Runs the Workers' outbox consumer over the API's container, where Analytics' handlers are registered.</summary>
+    private async Task DrainOutboxAsync()
+    {
+        var services = _context.Factory.Services;
+        var processor = new OutboxProcessor(services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<IServiceScopeFactory>(),
+            new IntegrationEventTypeRegistry([typeof(SprintScopeChanged).Assembly]), NullLogger<OutboxProcessor>.Instance);
+        // Events other modules handle may fail here and are retried until dead-lettered, so the
+        // loop waits on the scope events themselves rather than on an empty queue.
+        for (var round = 0; round < 200; round++)
+        {
+            await processor.ProcessPendingAsync(Ct);
+            if (await ScalarAsync<long>("SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%SprintScopeChanged%' AND processed_at IS NULL AND dead_lettered_at IS NULL") == 0) break;
+        }
+        Assert.Equal(0L, await ScalarAsync<long>("SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%SprintScopeChanged%' AND processed_at IS NULL"));
     }
 
     private Task<string> OutcomeAsync(string sprint) => ScalarAsync<string>("SELECT concat_ws(',', coalesce(committed_items::text, ''), coalesce(committed_points::text, ''), "
@@ -398,25 +422,29 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
 
         /// <summary>
         /// Three closed sprints and an active one. ACME-12 was carried from Sprint 1 into Sprint 2;
-        /// ACME-13 joined Sprint 2 after it started; ACME-14 was still open when Sprint 3 closed.
+        /// ACME-13 joined Sprint 2 after it started; ACME-14 was still open when Sprint 3 closed;
+        /// ACME-17 is done but was only resolved weeks after Sprint 2 closed; ACME-18 was cancelled.
         /// </summary>
         public static object[] ScrumHistory =>
         [
-            ScrumStory(11, "Done", "done", "2023-12-20", 3, S1),
-            ScrumStory(12, "Done", "done", "2023-12-20", 5, S1, S2),
-            ScrumStory(13, "Done", "done", "2024-01-20", 2, S2),
-            ScrumStory(14, "In Progress", "indeterminate", "2024-01-25", 8, S3),
-            ScrumStory(15, "Done", "done", "2024-01-25", 1, S3),
-            ScrumStory(16, "To Do", "new", "2024-02-05", 2, S4),
+            ScrumStory(11, "Done", "done", "2023-12-20", 3, [S1], "2024-01-10"),
+            ScrumStory(12, "Done", "done", "2023-12-20", 5, [S1, S2], "2024-01-20"),
+            ScrumStory(13, "Done", "done", "2024-01-20", 2, [S2]),
+            ScrumStory(14, "In Progress", "indeterminate", "2024-01-25", 8, [S3]),
+            ScrumStory(15, "Done", "done", "2024-01-25", 1, [S3], "2024-02-01"),
+            ScrumStory(16, "To Do", "new", "2024-02-05", 2, [S4]),
+            ScrumStory(17, "Done", "done", "2024-01-10", 4, [S2], "2024-02-20"),
+            ScrumStory(18, "Removed", "done", "2024-01-25", 6, [S3], "2024-02-05"),
         ];
 
-        private static object ScrumStory(int number, string status, string category, string created, decimal points, params object[] sprints) => new Dictionary<string, object?>
+        private static object ScrumStory(int number, string status, string category, string created, decimal points, object[] sprints, string? resolved = null) => new Dictionary<string, object?>
         {
             ["id"] = number.ToString(), ["key"] = $"ACME-{number}",
             ["fields"] = new Dictionary<string, object?>
             {
                 ["summary"] = $"Story {number}", ["issuetype"] = new { name = "Story", subtask = false }, ["status"] = Status(status, category),
-                ["created"] = $"{created}T09:00:00.000+0000", ["customfield_10016"] = points, ["customfield_10020"] = sprints,
+                ["created"] = $"{created}T09:00:00.000+0000", ["resolutiondate"] = resolved is null ? null : $"{resolved}T12:00:00.000+0000",
+                ["customfield_10016"] = points, ["customfield_10020"] = sprints,
             },
         };
 
