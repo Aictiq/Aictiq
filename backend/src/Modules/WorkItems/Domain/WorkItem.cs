@@ -91,7 +91,10 @@ public sealed class WorkItem : TenantEntity, IAudited
 
     public void ClearLoggedHours() => LoggedHours = null;
 
-    public void SprintScopeChanged(Guid sprintId, bool added) => Raise(new SprintScopeChanged(OrganizationId, sprintId, Id, added, Points, RemainingHours));
+    /// <param name="at">When the item joined or left the sprint, which analytics records as the
+    /// change's time; an import passes the source's date rather than the moment it ran.</param>
+    public void SprintScopeChanged(Guid sprintId, bool added, DateTimeOffset? at = null) =>
+        Raise(new SprintScopeChanged(OrganizationId, sprintId, Id, added, Points, RemainingHours) { OccurredAt = at ?? DateTimeOffset.UtcNow });
     /// <summary>A scope entry with explicit values, for re-estimates of an item already in the sprint.</summary>
     public void SprintScopeChanged(Guid sprintId, bool added, decimal? points, decimal? remainingHours) => Raise(new SprintScopeChanged(OrganizationId, sprintId, Id, added, points, remainingHours));
 

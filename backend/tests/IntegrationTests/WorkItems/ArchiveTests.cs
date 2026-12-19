@@ -4,11 +4,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Aictiq.IntegrationTests.Storage;
+using Aictiq.Modules.Analytics.Endpoints;
 using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.Wiki.Endpoints;
@@ -146,6 +148,104 @@ public sealed class ArchiveTests(PostgresFixture postgres, GarageFixture garage)
         Assert.Equal(2L, await ScalarAsync<long>("SELECT count(*) FROM audit.audit_log WHERE entity_type = 'ArchiveExport' AND field = '(created)' AND organization_id = @p0", _organizationId));
         Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM audit.audit_log WHERE entity_type = 'ArchiveImport' AND field = '(created)' AND organization_id = @p0", _organizationId));
         Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM audit.audit_log WHERE entity_type = 'ArchiveImport' AND new_value = 'Completed'"));
+    }
+
+    [Fact]
+    public async Task a_completed_sprint_keeps_its_velocity_and_scope_history_through_an_archive()
+    {
+        await CreateProjectAsync("Velocity", "VEL", ProjectVisibility.Organization);
+        var teamId = await DefaultTeamAsync("VEL");
+        var sprint = await PostAsync<SprintView>($"{Org}/teams/{teamId}/sprints", new CreateSprintRequest("Sprint 1", "", new DateOnly(2030, 3, 4), new DateOnly(2030, 3, 18)));
+        var finished = await PostAsync<WorkItemView>($"{Org}/projects/VEL/items", Item(WorkItemType.Story, "Finished", null) with { Points = 5 });
+        var unfinished = await PostAsync<WorkItemView>($"{Org}/projects/VEL/items", Item(WorkItemType.Story, "Unfinished", null) with { Points = 3 });
+        var planned = await BulkAsync("VEL", [finished, unfinished], new BulkItemSet(null, null, null, teamId, sprint.Id, null, null));
+        (await _owner.PostAsync($"{Org}/sprints/{sprint.Id}/start", null, Ct)).EnsureSuccessStatusCode();
+        var doneState = await ScalarAsync<Guid>("""
+            SELECT s.id FROM work.workflow_states s JOIN work.workflows w ON w.id = s.workflow_id JOIN tenancy.projects p ON p.id = w.project_id
+            WHERE p.key = 'VEL' AND w.is_default AND s.category = @p0 ORDER BY s.position LIMIT 1
+            """, (short)WorkflowStateCategory.Completed);
+        await BulkAsync("VEL", [planned[0]], new BulkItemSet(doneState, null, null, null, null, null, null));
+        (await _owner.PostAsJsonAsync($"{Org}/sprints/{sprint.Id}/complete", new CompleteSprintRequest(null, true), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal((8m, 5m), await VelocityAsync(teamId));
+
+        var export = await StartExportAsync(_owner, $"{Org}/projects/VEL/archive-exports");
+        Assert.True(await Worker().RunExportOnceAsync(Ct));
+        var archive = await DownloadAsync(_owner, (await _owner.GetFromJsonAsync<ArchiveExportView>($"{Org}/projects/VEL/archive-exports/{export.Id}", ApiTestContext.Json, Ct))!.DownloadUrl!);
+        var sourceScope = await ScalarAsync<long>("SELECT count(*) FROM work.sprint_scope_log WHERE sprint_id = @p0", sprint.Id);
+        Assert.True(sourceScope >= 3, $"Expected the joins and the carry-over in the scope log, found {sourceScope}");
+
+        // The archive carries the sprint's figures and scope history, and a restore keeps both.
+        await ImportAsync(archive, "VEL", "VEX");
+        var restoredTeam = await DefaultTeamAsync("VEX");
+        var restoredSprint = await ScalarAsync<Guid>("SELECT id FROM work.sprints WHERE team_id = @p0", restoredTeam);
+        Assert.Equal((8m, 5m), await VelocityAsync(restoredTeam));
+        Assert.Equal("2,8.00,1,5.00,1,3.00", await OutcomeAsync(restoredSprint));
+        Assert.Equal(sourceScope, await ScalarAsync<long>("SELECT count(*) FROM work.sprint_scope_log WHERE sprint_id = @p0", restoredSprint));
+        Assert.Equal(sourceScope, await ScalarAsync<long>("SELECT count(*) FROM shared.outbox_messages o JOIN work.sprint_scope_log l ON l.sprint_id = @p0 AND o.payload::text LIKE '%' || l.item_id::text || '%' "
+            + "AND o.payload::text LIKE '%' || @p0::text || '%' AND o.occurred_at = l.at WHERE o.type LIKE '%SprintScopeChanged%'", restoredSprint));
+
+        // An archive from before the sprint carried them still restores what the sprint holds:
+        // its finished work counts as completed, each item in it as joined when it was created.
+        var older = Rewrite(archive, ArchiveFormat.Sprints, json =>
+        {
+            var sprints = JsonNode.Parse(json)!.AsArray();
+            foreach (var entry in sprints.Select(x => x!.AsObject()))
+                foreach (var field in new[] { "scope", "committedItems", "committedPoints", "completedItems", "completedPoints", "carriedOverItems", "carriedOverPoints" })
+                    entry.Remove(field);
+            return sprints.ToJsonString();
+        });
+        Assert.DoesNotContain("committedPoints", Encoding.UTF8.GetString(Bytes(new ZipArchive(new MemoryStream(older)), ArchiveFormat.Sprints)));
+        await ImportAsync(older, "VEL", "VEY");
+        var olderSprint = await ScalarAsync<Guid>("SELECT id FROM work.sprints WHERE team_id = @p0", await DefaultTeamAsync("VEY"));
+        Assert.Equal(",,1,5.00,,", await OutcomeAsync(olderSprint));
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FROM work.sprint_scope_log l JOIN work.items i ON i.id = l.item_id AND i.created_at = l.at WHERE l.sprint_id = @p0 AND l.change = 0", olderSprint));
+    }
+
+    private async Task<Guid> DefaultTeamAsync(string projectKey) =>
+        await ScalarAsync<Guid>("SELECT t.id FROM tenancy.teams t JOIN tenancy.projects p ON p.id = t.project_id WHERE p.key = @p0 AND t.is_default", projectKey);
+
+    private async Task<(decimal, decimal)> VelocityAsync(Guid teamId)
+    {
+        var sprint = Assert.Single((await _owner.GetFromJsonAsync<TeamVelocityView>($"{Org}/teams/{teamId}/velocity", ApiTestContext.Json, Ct))!.Sprints);
+        return (sprint.CommittedPoints, sprint.CompletedPoints);
+    }
+
+    private Task<string> OutcomeAsync(Guid sprintId) => ScalarAsync<string>("SELECT concat_ws(',', coalesce(committed_items::text, ''), coalesce(committed_points::text, ''), "
+        + "coalesce(completed_items::text, ''), coalesce(completed_points::text, ''), coalesce(carried_over_items::text, ''), coalesce(carried_over_points::text, '')) FROM work.sprints WHERE id = @p0", sprintId);
+
+    private async Task<List<WorkItemView>> BulkAsync(string projectKey, IReadOnlyList<WorkItemView> items, BulkItemSet set)
+    {
+        var response = await _owner.PostAsJsonAsync($"{Org}/projects/{projectKey}/items/bulk", new BulkUpdateItemsRequest(items.Select(x => x.Key).ToList(), set,
+            items.ToDictionary(x => x.Key, x => x.Version)), ApiTestContext.Json, Ct);
+        response.EnsureSuccessStatusCode();
+        var results = (await response.Content.ReadFromJsonAsync<BulkUpdateItemsResponse>(ApiTestContext.Json, Ct))!.Results;
+        Assert.All(results, r => Assert.True(r.Item is not null, $"{r.Key}: {r.Status} {r.Detail}"));
+        return results.Select(r => r.Item!).ToList();
+    }
+
+    private async Task ImportAsync(byte[] archive, string sourceKey, string key)
+    {
+        var uploaded = await UploadAsync(archive);
+        var started = await _owner.PostAsJsonAsync($"{Org}/archive-imports/{uploaded.Id}/start", new { keys = new Dictionary<string, string> { [sourceKey] = key } }, Ct);
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        Assert.True(await Worker().RunImportOnceAsync(Ct));
+        var imported = (await _owner.GetFromJsonAsync<ArchiveImportView>($"{Org}/archive-imports/{uploaded.Id}", ApiTestContext.Json, Ct))!;
+        Assert.True(imported.Status == ArchiveImportStatus.Completed && imported.Failures.Count == 0, imported.Error + JsonSerializer.Serialize(imported.Failures));
+    }
+
+    private static byte[] Rewrite(byte[] archive, string path, Func<string, string> change)
+    {
+        using var output = new MemoryStream();
+        using (var source = new ZipArchive(new MemoryStream(archive)))
+        using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var entry in source.Entries)
+            {
+                var bytes = Bytes(source, entry.FullName);
+                if (entry.FullName == path) bytes = Encoding.UTF8.GetBytes(change(Encoding.UTF8.GetString(bytes)));
+                using var stream = target.CreateEntry(entry.FullName).Open();
+                stream.Write(bytes);
+            }
+        return output.ToArray();
     }
 
     [Fact]

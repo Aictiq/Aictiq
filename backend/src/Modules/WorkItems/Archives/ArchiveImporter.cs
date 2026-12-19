@@ -242,6 +242,7 @@ public sealed partial class ArchiveImporter(WorkItemsDbContext db, TenancyDbCont
             if (!attachment.Missing) maps.Attachments.TryAdd(attachment.Id, Guid.CreateVersion7());
 
         var itemIds = await ItemsAsync(run, maps, items, ct);
+        await SprintScopeAsync(run, maps, sprints, items, workflows, ct);
         await CommentsAndLinksAsync(run, maps, items, itemIds, ct);
         var pageIds = await WikiAsync(run, maps, pages, ct);
         await AttachmentsAsync(run, maps, items, itemIds, pages, pageIds, ct);
@@ -444,6 +445,8 @@ public sealed partial class ArchiveImporter(WorkItemsDbContext db, TenancyDbCont
                 OrganizationId = job.OrganizationId, TeamId = teamId, Name = Trim(archived.Name.Trim() is { Length: > 0 } n ? n : "Sprint", 100), Goal = Trim(archived.Goal ?? "", 2000),
                 StartsOn = archived.StartsOn, EndsOn = archived.EndsOn > archived.StartsOn ? archived.EndsOn : archived.StartsOn.AddDays(1), State = archived.State,
                 AutoCreateNext = archived.AutoCreateNext, CreatedAt = archived.CreatedAt, StartedAt = archived.StartedAt, CompletedAt = archived.CompletedAt,
+                CommittedItems = archived.CommittedItems, CommittedPoints = archived.CommittedPoints, CompletedItems = archived.CompletedItems,
+                CompletedPoints = archived.CompletedPoints, CarriedOverItems = archived.CarriedOverItems, CarriedOverPoints = archived.CarriedOverPoints,
             };
             db.Sprints.Add(sprint);
             foreach (var capacity in archived.Capacities.Select(c => (c, id: Match(run, c.User))).Where(x => x.id is not null).DistinctBy(x => x.id))
@@ -459,6 +462,39 @@ public sealed partial class ArchiveImporter(WorkItemsDbContext db, TenancyDbCont
                 foreach (var entry in db.ChangeTracker.Entries().Where(e => e.State == EntityState.Added).ToList()) entry.State = EntityState.Detached;
                 Fail(run, maps.SourceKey, "sprint", $"Sprint \"{archived.Name}\" overlaps another sprint of its team or is a second active one; its items stay in the backlog.");
             }
+        }
+    }
+
+    /// <summary>
+    /// Each sprint's scope history, replayed at the times it happened, so burndown and velocity read
+    /// as they did where the archive was made. An archive without it gets one entry per item left in
+    /// the sprint, as of the item's creation; and a completed sprint without a recorded outcome counts
+    /// the finished items it still holds, since the transitions it was computed from do not travel.
+    /// </summary>
+    private async Task SprintScopeAsync(Run run, Maps maps, List<ArchiveSprint> sprints, List<ArchiveItem> items, List<ArchiveWorkflow> workflows, CancellationToken ct)
+    {
+        var job = run.Job;
+        var completedStates = workflows.SelectMany(w => w.States).Where(s => s.Category == WorkflowStateCategory.Completed).Select(s => s.Id).ToHashSet();
+        foreach (var archived in sprints)
+        {
+            if (!maps.Sprints.TryGetValue(archived.Id, out var sprintId)) continue;
+            var placed = items.Where(i => i.SprintId == archived.Id && run.Items.ContainsKey($"{maps.ProjectKey}-{i.Number}")).ToList();
+            var changes = archived.Scope ?? placed.Select(i => new ArchiveScopeChange(i.Key, true, i.Points, i.RemainingHours, i.CreatedAt)).ToList();
+            var sprint = await db.Sprints.SingleAsync(x => x.Id == sprintId, ct);
+            foreach (var change in changes)
+            {
+                if (!run.Items.TryGetValue(Rekey(run, change.Item), out var itemId)) continue;
+                db.SprintScopeLog.Add(new SprintScopeLog { OrganizationId = job.OrganizationId, SprintId = sprintId, ItemId = itemId,
+                    Change = change.Added ? SprintScopeChange.Added : SprintScopeChange.Removed, Points = change.Points, RemainingHours = change.RemainingHours, At = change.At });
+                sprint.ScopeChanged(itemId, change.Added, change.Points, change.RemainingHours, change.At);
+            }
+            if (sprint.State == SprintState.Completed && sprint.CompletedItems is null)
+            {
+                var done = placed.Where(i => completedStates.Contains(i.StateId)).ToList();
+                sprint.CompletedItems = done.Count; sprint.CompletedPoints = done.Sum(i => i.Points ?? 0);
+            }
+            await db.SaveChangesAsync(ct);
+            Detach(job);
         }
     }
 

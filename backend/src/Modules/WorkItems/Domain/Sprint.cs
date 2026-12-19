@@ -35,6 +35,9 @@ public sealed class Sprint : TenantEntity
     public void Complete(Guid? projectId = null) => Raise(new SprintCompleted(OrganizationId, Id, TeamId) { Name = Name, ProjectId = projectId });
     public void Started(Guid? projectId = null) => Raise(new SprintStarted(OrganizationId, Id, TeamId) { Name = Name, ProjectId = projectId });
     public void Changed(Guid projectId, string actorId) => Raise(new SprintChanged(projectId, Id, TeamId, actorId));
+    /// <summary>A scope change replayed from an import, at the time it happened at the source.</summary>
+    public void ScopeChanged(Guid itemId, bool added, decimal? points, decimal? remainingHours, DateTimeOffset at) =>
+        Raise(new SprintScopeChanged(OrganizationId, Id, itemId, added, points, remainingHours) { OccurredAt = at });
 }
 
 /// <summary>Append-only sprint membership history with the scope metrics at that instant.</summary>

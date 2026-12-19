@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Aictiq.IntegrationTests.Storage;
+using Aictiq.Modules.Analytics.Endpoints;
 using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
@@ -182,6 +183,53 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
         Assert.Equal(2, (await _client.GetFromJsonAsync<List<JiraImportJobView>>($"{Base}/imports/jira", ApiTestContext.Json, Ct))!.Count);
     }
 
+    [Fact]
+    public async Task closed_jira_sprints_keep_their_committed_completed_and_carried_over_work()
+    {
+        _jira.Issues = FakeJira.ScrumHistory;
+        var body = new { siteUrl = Site, email = "me@acme.test", apiToken = Token, jiraProjectKey = "ACME" };
+        var start = await _client.PostAsJsonAsync($"{Base}/import/jira", body, ApiTestContext.Json, Ct);
+        Assert.Equal(HttpStatusCode.Accepted, start.StatusCode);
+        var queued = (await start.Content.ReadFromJsonAsync<JiraImportJobView>(ApiTestContext.Json, Ct))!;
+        Assert.True(await Worker().RunOnceAsync(Ct));
+        var job = (await _client.GetFromJsonAsync<JiraImportJobView>($"{Base}/imports/jira/{queued.Id}", ApiTestContext.Json, Ct))!;
+        Assert.True(job is { Status: JiraImportStatus.Completed, CreatedItems: 6, CreatedSprints: 4 }, JsonSerializer.Serialize(job));
+
+        // Committed is what was in the sprint and created when it started; an issue that moved on
+        // to a later sprint was carried over; one finished in its last sprint was completed there.
+        var teamId = await ScalarAsync<Guid>("SELECT id FROM tenancy.teams WHERE project_id = @p0 AND is_default", _project.Id);
+        async Task<Dictionary<string, (decimal, decimal)>> VelocityAsync() =>
+            (await _client.GetFromJsonAsync<TeamVelocityView>($"/api/v1/orgs/{Slug}/teams/{teamId}/velocity", ApiTestContext.Json, Ct))!
+                .Sprints.ToDictionary(x => x.SprintName, x => (x.CommittedPoints, x.CompletedPoints));
+        var velocity = await VelocityAsync();
+        Assert.Equal(3, velocity.Count);
+        Assert.Equal((8m, 3m), velocity["Sprint 1"]);
+        Assert.Equal((5m, 7m), velocity["Sprint 2"]);
+        Assert.Equal((9m, 1m), velocity["Sprint 3"]);
+        Assert.Equal("2,8.00,1,3.00,1,5.00", await OutcomeAsync("Sprint 1"));
+        Assert.Equal("1,5.00,2,7.00,0,0.00", await OutcomeAsync("Sprint 2"));
+        Assert.Equal("2,9.00,1,1.00,1,8.00", await OutcomeAsync("Sprint 3"));
+        Assert.Equal("1,2.00,,,,", await OutcomeAsync("Sprint 4"));
+
+        // The active sprint's scope reaches analytics dated when the issue joined it, not when the
+        // import ran, so its burndown starts from the work it was started with.
+        Assert.Equal(1L, await ScalarAsync<long>("SELECT count(*) FILTER (WHERE o.occurred_at = i.created_at) FROM shared.outbox_messages o "
+            + "JOIN work.items i ON o.payload::text LIKE '%' || i.id::text || '%' WHERE o.type LIKE '%SprintScopeChanged%' AND i.external_ref = @p0", "ACME-16"));
+
+        // A sprint imported before these figures existed gets them from the next run, which skips every issue.
+        await ScalarAsync<long>("WITH cleared AS (UPDATE work.sprints SET committed_items = NULL, committed_points = NULL, completed_items = NULL, completed_points = NULL, "
+            + "carried_over_items = NULL, carried_over_points = NULL WHERE external_ref IS NOT NULL RETURNING 1) SELECT count(*) FROM cleared");
+        var again = (await (await _client.PostAsJsonAsync($"{Base}/import/jira", body, ApiTestContext.Json, Ct)).Content.ReadFromJsonAsync<JiraImportJobView>(ApiTestContext.Json, Ct))!;
+        Assert.True(await Worker().RunOnceAsync(Ct));
+        again = (await _client.GetFromJsonAsync<JiraImportJobView>($"{Base}/imports/jira/{again.Id}", ApiTestContext.Json, Ct))!;
+        Assert.Equal((JiraImportStatus.Completed, 0, 6), (again.Status, again.CreatedItems, again.SkippedIssues));
+        Assert.Equal(velocity, await VelocityAsync());
+        Assert.Equal("2,8.00,1,3.00,1,5.00", await OutcomeAsync("Sprint 1"));
+    }
+
+    private Task<string> OutcomeAsync(string sprint) => ScalarAsync<string>("SELECT concat_ws(',', coalesce(committed_items::text, ''), coalesce(committed_points::text, ''), "
+        + "coalesce(completed_items::text, ''), coalesce(completed_points::text, ''), coalesce(carried_over_items::text, ''), coalesce(carried_over_points::text, '')) FROM work.sprints WHERE name = @p0", sprint);
+
     private JiraImportWorker Worker() => new(_context.Factory.Services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System,
         Options.Create(new JiraImportOptions()), NullLogger<JiraImportWorker>.Instance);
 
@@ -236,6 +284,8 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
     private sealed class FakeJira : HttpMessageHandler
     {
         public string MemberEmail { get; set; } = "";
+        /// <summary>Issues the project search returns instead of the standard three.</summary>
+        public object[]? Issues { get; set; }
         public ConcurrentQueue<(string Host, string Path, bool Authorized)> Requests { get; } = new();
 
         private static readonly string Expected = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"me@acme.test:{Token}"));
@@ -260,7 +310,7 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
                     new { name = "Story", subtask = false, statuses = Statuses },
                     new { name = "Sub-task", subtask = true, statuses = Statuses },
                 }),
-                "/rest/api/3/search/approximate-count" => Json(new { count = 3 }),
+                "/rest/api/3/search/approximate-count" => Json(new { count = Issues?.Length ?? 3 }),
                 "/rest/api/3/field" => Json(new object[]
                 {
                     new { id = "summary", name = "Summary", schema = new { type = "string" } },
@@ -268,6 +318,7 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
                     new { id = "customfield_10020", name = "Sprint", schema = new { type = "array", custom = "com.pyxis.greenhopper.jira:gh-sprint" } },
                 }),
                 "/rest/api/3/user/assignable/search" => Json(new object[] { Marta, Ghost }),
+                "/rest/api/3/search/jql" when Issues is not null => Json(new { issues = Issues, isLast = true }),
                 "/rest/api/3/search/jql" => Json(body.Contains("\"p2\"", StringComparison.Ordinal)
                     // The sub-task comes before its parent story, so it has to wait for it.
                     ? new { issues = new[] { Story }, isLast = true }
@@ -281,7 +332,7 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
                         new { id = "2", author = Ghost, created = "2024-01-17T10:00:00.000+0000", body = Doc(Paragraph(Text("Ship it"))) },
                     },
                 }),
-                "/rest/api/3/issue/ACME-1/comment" or "/rest/api/3/issue/ACME-3/comment" => Json(new { total = 0, startAt = 0, maxResults = 100, comments = Array.Empty<object>() }),
+                var path when path.StartsWith("/rest/api/3/issue/", StringComparison.Ordinal) && path.EndsWith("/comment", StringComparison.Ordinal) => Json(new { total = 0, startAt = 0, maxResults = 100, comments = Array.Empty<object>() }),
                 "/rest/api/3/attachment/content/501" => new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://api.media.atlassian.com/file/501/binary?token=signed") } },
                 _ => Json(HttpStatusCode.NotFound, new { errorMessages = new[] { $"No fake for {url.AbsolutePath}" } }),
             };
@@ -337,6 +388,35 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
                 ["summary"] = "Card form", ["issuetype"] = new { name = "Sub-task", subtask = true }, ["status"] = Status("To Do", "new"),
                 ["parent"] = new { key = "ACME-2" }, ["created"] = "2024-01-20T10:00:00.000+0000", ["timeoriginalestimate"] = 7200,
                 ["customfield_10020"] = new[] { Sprint(9, "Sprint 1", "closed", "2024-01-15T00:00:00.000Z", "2024-01-29T00:00:00.000Z") },
+            },
+        };
+
+        private static readonly object S1 = Sprint(21, "Sprint 1", "closed", "2024-01-01T00:00:00.000Z", "2024-01-15T00:00:00.000Z");
+        private static readonly object S2 = Sprint(22, "Sprint 2", "closed", "2024-01-15T00:00:00.000Z", "2024-01-29T00:00:00.000Z");
+        private static readonly object S3 = Sprint(23, "Sprint 3", "closed", "2024-01-29T00:00:00.000Z", "2024-02-12T00:00:00.000Z");
+        private static readonly object S4 = Sprint(24, "Sprint 4", "active", "2024-02-12T00:00:00.000Z", "2024-02-26T00:00:00.000Z");
+
+        /// <summary>
+        /// Three closed sprints and an active one. ACME-12 was carried from Sprint 1 into Sprint 2;
+        /// ACME-13 joined Sprint 2 after it started; ACME-14 was still open when Sprint 3 closed.
+        /// </summary>
+        public static object[] ScrumHistory =>
+        [
+            ScrumStory(11, "Done", "done", "2023-12-20", 3, S1),
+            ScrumStory(12, "Done", "done", "2023-12-20", 5, S1, S2),
+            ScrumStory(13, "Done", "done", "2024-01-20", 2, S2),
+            ScrumStory(14, "In Progress", "indeterminate", "2024-01-25", 8, S3),
+            ScrumStory(15, "Done", "done", "2024-01-25", 1, S3),
+            ScrumStory(16, "To Do", "new", "2024-02-05", 2, S4),
+        ];
+
+        private static object ScrumStory(int number, string status, string category, string created, decimal points, params object[] sprints) => new Dictionary<string, object?>
+        {
+            ["id"] = number.ToString(), ["key"] = $"ACME-{number}",
+            ["fields"] = new Dictionary<string, object?>
+            {
+                ["summary"] = $"Story {number}", ["issuetype"] = new { name = "Story", subtask = false }, ["status"] = Status(status, category),
+                ["created"] = $"{created}T09:00:00.000+0000", ["customfield_10016"] = points, ["customfield_10020"] = sprints,
             },
         };
 

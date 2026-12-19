@@ -94,8 +94,16 @@ public sealed record ArchiveItem(
 
 public sealed record ArchiveCapacity(ArchivePerson User, decimal HoursPerDay, int DaysOff);
 
+/// <param name="Scope">Every item that joined or left the sprint, oldest first, which burndown and
+/// velocity are computed from. Absent in an archive written before it was added.</param>
+/// <param name="CommittedItems">The sprint report's fixed figures, where the sprint recorded them.</param>
 public sealed record ArchiveSprint(Guid Id, string Team, string Name, string Goal, DateOnly StartsOn, DateOnly EndsOn, SprintState State,
-    bool AutoCreateNext, DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? CompletedAt, IReadOnlyList<ArchiveCapacity> Capacities);
+    bool AutoCreateNext, DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? CompletedAt, IReadOnlyList<ArchiveCapacity> Capacities,
+    IReadOnlyList<ArchiveScopeChange>? Scope = null, int? CommittedItems = null, decimal? CommittedPoints = null, int? CompletedItems = null,
+    decimal? CompletedPoints = null, int? CarriedOverItems = null, decimal? CarriedOverPoints = null);
+
+/// <param name="Item">The item's key.</param>
+public sealed record ArchiveScopeChange(string Item, bool Added, decimal? Points, decimal? RemainingHours, DateTimeOffset At);
 
 public sealed record ArchiveLabel(string Name, string? Color, string? Description, string? Group);
 

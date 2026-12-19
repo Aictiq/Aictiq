@@ -63,6 +63,7 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
                 await ProgressAsync(job, ct);
             }
             await LinkParentsAsync(run, ct);
+            await RecordOutcomesAsync(run, ct);
             job.TotalIssues = job.ProcessedIssues;
             Finish(job, JiraImportStatus.Completed);
             await db.SaveChangesAsync(ct);
@@ -110,6 +111,15 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         /// <summary>Jira sprint id to the Aictiq sprint, or null for one that could not be created.</summary>
         public Dictionary<string, Guid?> Sprints { get; } = new(StringComparer.Ordinal);
         public List<(Guid ItemId, string IssueKey, string ParentKey)> Parents { get; } = [];
+        /// <summary>Jira sprint id to what its issues say about it, tallied over every issue read, imported now or before.</summary>
+        public Dictionary<string, SprintTally> Outcomes { get; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class SprintTally
+    {
+        public bool Started;
+        public int CommittedItems, CompletedItems, CarriedOverItems;
+        public decimal CommittedPoints, CompletedPoints, CarriedOverPoints;
     }
 
     private async Task<Run> PrepareAsync(JiraImportJob job, JiraCredentials credentials, CancellationToken ct)
@@ -132,7 +142,12 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         var key = JiraClient.Text(issue, "key") ?? "";
         var fields = issue.TryGetProperty("fields", out var f) ? f : default;
         if (key.Length == 0 || fields.ValueKind != JsonValueKind.Object) { AddFailure(job, key.Length == 0 ? null : key, "issue", "Jira returned this issue without its fields."); return true; }
-        if (await db.Items.AnyAsync(x => x.ProjectId == job.ProjectId && x.ExternalRef == key, ct)) { job.SkippedIssues++; return true; }
+        if (await db.Items.AsNoTracking().Where(x => x.ProjectId == job.ProjectId && x.ExternalRef == key)
+                .Select(x => new { x.TeamId, x.StateId, x.Points, x.CreatedAt }).FirstOrDefaultAsync(ct) is { } existing)
+        {
+            Tally(run, fields, existing.TeamId, existing.StateId, existing.Points, existing.CreatedAt);
+            job.SkippedIssues++; return true;
+        }
 
         WorkItem? item;
         try { item = await CreateItemAsync(run, key, fields, final, ct); }
@@ -143,6 +158,7 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
             return true;
         }
         if (item is null) return false;
+        Tally(run, fields, item.TeamId, item.StateId, item.Points, item.CreatedAt);
 
         try { await ImportCommentsAsync(run, item, key, ct); }
         catch (Exception exception) when (exception is DbUpdateException or JiraException)
@@ -296,6 +312,60 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         return all.FirstOrDefault(x => JiraClient.Text(x, "state") == "active") is { ValueKind: JsonValueKind.Object } active ? active
             : all.FirstOrDefault(x => JiraClient.Text(x, "state") == "future") is { ValueKind: JsonValueKind.Object } future ? future
             : all.OrderBy(x => JiraClient.Date(x, "completeDate") ?? JiraClient.Date(x, "endDate") ?? DateTimeOffset.MinValue).Last();
+    }
+
+    /// <summary>
+    /// Counts the issue into every sprint it was in. Jira keeps a closed sprint in the field of an
+    /// issue that was still open when it closed, so an issue whose last sprint is the closed one
+    /// and that is done was completed there, and any other was carried over. Scope changes during
+    /// a sprint are not in the issue, so committed is what was in it and already created when it
+    /// started, at the issue's current estimate.
+    /// </summary>
+    private static void Tally(Run run, JsonElement fields, Guid? teamId, Guid stateId, decimal? points, DateTimeOffset created)
+    {
+        if (teamId is null || run.FieldIds.Sprint is not { } field || !fields.TryGetProperty(field, out var sprints)
+            || sprints.ValueKind != JsonValueKind.Array || Latest(sprints) is not { } latest) return;
+        var lastId = JiraClient.Text(latest, "id");
+        var category = run.States.FirstOrDefault(x => x.Id == stateId)?.Category;
+        var value = points ?? 0;
+        foreach (var sprint in sprints.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object && JiraClient.Text(x, "id") is not null).DistinctBy(x => JiraClient.Text(x, "id")))
+        {
+            var id = JiraClient.Text(sprint, "id")!;
+            if (!run.Outcomes.TryGetValue(id, out var tally)) run.Outcomes[id] = tally = new SprintTally();
+            if (JiraClient.Date(sprint, "startDate") is { } start)
+            {
+                tally.Started = true;
+                if (created <= start) { tally.CommittedItems++; tally.CommittedPoints += value; }
+            }
+            if (JiraClient.Text(sprint, "state") != "closed") continue;
+            if (id == lastId && category == WorkflowStateCategory.Completed) { tally.CompletedItems++; tally.CompletedPoints += value; }
+            // Cancelled work is closed, not unfinished, as when a sprint is completed here.
+            else if (id != lastId || category != WorkflowStateCategory.Removed) { tally.CarriedOverItems++; tally.CarriedOverPoints += value; }
+        }
+    }
+
+    /// <summary>
+    /// The sprint report's figures for the imported sprints that Jira had started, since their
+    /// history is not here to compute them from. A sprint that already holds them keeps them: a
+    /// second Jira project sharing the sprint would only know its own share of it.
+    /// </summary>
+    private async Task RecordOutcomesAsync(Run run, CancellationToken ct)
+    {
+        if (run.TeamId is not { } teamId || run.Outcomes.Count == 0) return;
+        var refs = run.Outcomes.Keys.ToDictionary(id => $"jira:{run.Credentials.Site.Host}:{id}", id => run.Outcomes[id], StringComparer.Ordinal);
+        var keys = refs.Keys.ToArray();
+        foreach (var sprint in await db.Sprints.Where(x => x.TeamId == teamId && x.ExternalRef != null && keys.Contains(x.ExternalRef)).ToListAsync(ct))
+        {
+            var tally = refs[sprint.ExternalRef!];
+            if (sprint.State == SprintState.Planned) continue;
+            if (sprint.CommittedItems is null && tally.Started) { sprint.CommittedItems = tally.CommittedItems; sprint.CommittedPoints = tally.CommittedPoints; }
+            if (sprint.State == SprintState.Completed && sprint.CompletedItems is null)
+            {
+                sprint.CompletedItems = tally.CompletedItems; sprint.CompletedPoints = tally.CompletedPoints;
+                sprint.CarriedOverItems = tally.CarriedOverItems; sprint.CarriedOverPoints = tally.CarriedOverPoints;
+            }
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

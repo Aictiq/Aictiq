@@ -130,6 +130,9 @@ public sealed class ArchiveExporter(WorkItemsDbContext db, TenancyDbContext tena
         var sprints = await db.Sprints.AsNoTracking().Where(x => teamIds.Contains(x.TeamId)).OrderBy(x => x.StartsOn).ToListAsync(ct);
         var sprintIds = sprints.Select(x => x.Id).ToArray();
         var capacities = await db.SprintCapacities.AsNoTracking().Where(x => sprintIds.Contains(x.SprintId)).ToListAsync(ct);
+        var scope = (await db.SprintScopeLog.AsNoTracking().Where(x => sprintIds.Contains(x.SprintId))
+            .Join(db.Items, log => log.ItemId, item => item.Id, (log, item) => new { log.SprintId, item.ProjectKey, item.Number, log.Change, log.Points, log.RemainingHours, log.At })
+            .OrderBy(x => x.At).ToListAsync(ct)).ToLookup(x => x.SprintId);
         var wikiPages = await wiki.ExportAsync(project.Id, job.RequestedBy, ct);
         await people.LoadAsync(teamMembers.Select(x => x.UserId).Concat(projectMembers.Select(x => x.UserId)).Concat(capacities.Select(x => x.UserId))
             .Concat(wikiPages.Select(x => x.CreatedBy)).Concat(wikiPages.SelectMany(x => x.Permissions).Where(x => x.Subject == WikiArchiveSubject.User).Select(x => x.SubjectId)), ct);
@@ -141,7 +144,9 @@ public sealed class ArchiveExporter(WorkItemsDbContext db, TenancyDbContext tena
         await WriteJsonAsync(zip, prefix + ArchiveFormat.Members, projectMembers.Select(m => people.Member(m.UserId, m.Role.ToString(), null)).ToList(), ct);
         await WriteJsonAsync(zip, prefix + ArchiveFormat.Sprints, sprints.Select(s => new ArchiveSprint(s.Id, teamKeys.GetValueOrDefault(s.TeamId, ""), s.Name, s.Goal,
             s.StartsOn, s.EndsOn, s.State, s.AutoCreateNext, s.CreatedAt, s.StartedAt, s.CompletedAt,
-            capacities.Where(c => c.SprintId == s.Id).Select(c => new ArchiveCapacity(people.Get(c.UserId)!, c.HoursPerDay, c.DaysOff)).ToList())).ToList(), ct);
+            capacities.Where(c => c.SprintId == s.Id).Select(c => new ArchiveCapacity(people.Get(c.UserId)!, c.HoursPerDay, c.DaysOff)).ToList(),
+            scope[s.Id].Select(x => new ArchiveScopeChange($"{x.ProjectKey}-{x.Number}", x.Change == SprintScopeChange.Added, x.Points, x.RemainingHours, x.At)).ToList(),
+            s.CommittedItems, s.CommittedPoints, s.CompletedItems, s.CompletedPoints, s.CarriedOverItems, s.CarriedOverPoints)).ToList(), ct);
 
         // Labels, workflows and templates.
         var labels = await db.Labels.AsNoTracking().Where(x => x.ProjectId == project.Id).OrderBy(x => x.Name).ToListAsync(ct);
