@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, FolderInput, GripVertical, Plus, X } from '@lucide/vue'
+import { ChevronDown, ChevronRight, CircleAlert, FolderInput, GripVertical, Plus, X } from '@lucide/vue'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { createItem, getTeamBacklog, moveItem, reparentItem, type BacklogSection, type WorkItem, type WorkItemType } from '@/api/items'
 import { getSprintCapacity, getTeamVelocity, listSprints, type Sprint } from '@/api/sprints'
+import BulkActionBar from '@/components/common/BulkActionBar.vue'
 import ItemTypeIcon from '@/components/common/ItemTypeIcon.vue'
 import AssigneeSelect from '@/components/items/AssigneeSelect.vue'
 import ItemFilterBar from '@/components/items/ItemFilterBar.vue'
@@ -16,6 +17,7 @@ import StateSelect from '@/components/items/StateSelect.vue'
 import AppShell from '@/components/shell/AppShell.vue'
 import { flattenBacklog, rankMoveForDrop } from '@/lib/backlog'
 import { vNearEnd } from '@/lib/nearEnd'
+import { useBulkEdit } from '@/composables/useBulkEdit'
 import { useCreateTicket } from '@/composables/useCreateTicket'
 import { allowsParent, childTypes, opensOnCreate, requiresParent, typeLabels } from '@/lib/hierarchy'
 import { useInlineItemEdits } from '@/composables/useInlineItemEdits'
@@ -32,7 +34,6 @@ const toast = useToast()
 const client = useQueryClient()
 useProjectRealtime(() => props.slug, () => props.projectKey)
 const collapsed = ref(new Set<string>())
-const selected = ref(new Set<string>())
 const dragging = ref<Set<string> | null>(null)
 const edits = useInlineItemEdits({
   slug: () => props.slug,
@@ -95,6 +96,17 @@ const sections = computed<Section[]>(() => {
   return result
 })
 const allItems = computed(() => sections.value.flatMap((section) => section.items))
+// The rows in the order they show, so a shift click ranges over what the eye sees.
+const visibleItems = computed(() =>
+  sections.value.flatMap((section) => flattenBacklog(section.items, collapsed.value).map((row) => row.item)),
+)
+const bulk = useBulkEdit({
+  slug: () => props.slug,
+  projectKey: () => props.projectKey,
+  items: () => visibleItems.value,
+  blocked: () => Boolean(itemModal.openKey.value) || createTicket.state.open || moving.value !== null,
+})
+const selected = bulk.selected
 const capacityPercent = computed(() => {
   const data = capacity.data.value
   return data?.capacityHours ? Math.round((data.assignedRemainingHours / data.capacityHours) * 100) : 0
@@ -119,10 +131,8 @@ function toggleCollapsed(id: string) {
   collapsed.value = next
 }
 function toggleSelection(key: string, event: MouseEvent) {
-  const next = event.metaKey || event.ctrlKey ? new Set(selected.value) : new Set<string>()
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  selected.value = next
+  if (event.shiftKey || event.metaKey || event.ctrlKey) bulk.toggle(key, event.shiftKey)
+  else bulk.select(new Set([key]), key)
 }
 function startDrag(item: WorkItem) {
   dragging.value = selected.value.has(item.key) ? new Set(selected.value) : new Set([item.key])
@@ -143,7 +153,7 @@ async function dropOn(target: WorkItem | null, section: Section, reparent = fals
         parentKey: reparent ? target?.key : undefined, version: item.version,
       })
     }
-    selected.value = new Set()
+    bulk.clear()
   } catch (error) {
     if (error instanceof ConflictError) toast.info('The backlog changed. Your move was not applied; showing the latest order.')
     else toast.error(error, 'The backlog move could not be saved.')
@@ -176,7 +186,7 @@ async function moveUnder(parent: WorkItem | null) {
       moved++
     }
     moving.value = null
-    selected.value = new Set()
+    bulk.clear()
     const subject = items.length === 1 ? items[0]!.key : `${items.length} items`
     toast.saved(parent ? `${subject} moved under ${parent.key}.` : `${subject} no longer ha${items.length === 1 ? 's' : 've'} a parent.`)
   } catch (error) {
@@ -331,11 +341,10 @@ const remaining = (item: WorkItem) => item.remainingHours ?? (item.rollup.totalC
           @update:search="update({ q: $event })"
         />
 
-        <div
-          v-if="selectedItems.length" class="bg-accent/60 mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm"
-          role="toolbar" aria-label="Selected items" data-testid="backlog-selection"
+        <BulkActionBar
+          v-if="selectedItems.length" class="mt-3" :slug="slug" :project-key="projectKey" :items="selectedItems" :team-id="teamId"
+          :apply="bulk.apply" :disabled="!edits.canEdit.value" data-testid="backlog-selection" @clear="bulk.clear"
         >
-          <strong>{{ selectedItems.length }} selected</strong>
           <button
             type="button" class="bg-background hover:bg-muted inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 disabled:opacity-50"
             :disabled="!edits.canEdit.value || selectedItems.some((item) => item.type === 'epic')"
@@ -344,8 +353,7 @@ const remaining = (item: WorkItem) => item.remainingHours ?? (item.rollup.totalC
           >
             <FolderInput class="size-4" aria-hidden="true" /> Move under…
           </button>
-          <button type="button" class="text-muted-foreground hover:text-foreground ml-auto text-xs" @click="selected = new Set()">Clear selection</button>
-        </div>
+        </BulkActionBar>
         <ParentPickerDialog
           :open="moving !== null" :slug="slug" :project-key="projectKey" :items="moving ?? []" :busy="movingBusy" :error="movingError"
           @update:open="(open: boolean) => { if (!open) moving = null }" @pick="moveUnder"
@@ -364,10 +372,15 @@ const remaining = (item: WorkItem) => item.remainingHours ?? (item.rollup.totalC
             <div
               class="hover:bg-accent/60 group grid cursor-pointer items-center gap-2 border-b px-3 py-1.5 text-sm"
               :class="[rowGrid, selected.has(row.item.key) && 'bg-accent']" :data-backlog-row="row.item.key" draggable="true" tabindex="0"
-              @click="toggleSelection(row.item.key, $event)" @keydown="keyboardReorder($event, row.item, section)"
+              @click="toggleSelection(row.item.key, $event)" @mousedown="$event.shiftKey && $event.preventDefault()" @keydown="keyboardReorder($event, row.item, section)"
               @dragstart="startDrag(row.item)" @dragover.prevent @drop.prevent="dropOn(row.item, section, $event.altKey)"
             >
               <div class="flex min-w-0 items-center gap-1.5" :style="{ paddingLeft: `${row.depth * 22}px` }">
+                <input
+                  type="checkbox" class="accent-primary size-4 flex-none cursor-pointer" :checked="selected.has(row.item.key)"
+                  :aria-label="`Select ${row.item.key}`" :aria-describedby="bulk.failures.value.has(row.item.key) ? `bulk-failure-${row.item.key}` : undefined"
+                  :data-testid="`select-${row.item.key}`" @click.stop="bulk.toggle(row.item.key, $event.shiftKey)"
+                >
                 <GripVertical class="text-muted-foreground/60 size-4 flex-none" />
                 <button v-if="row.hasChildren" class="text-muted-foreground rounded p-0.5" :aria-label="collapsed.has(row.item.id) ? `Expand ${row.item.key}` : `Collapse ${row.item.key}`" @click.stop="toggleCollapsed(row.item.id)">
                   <ChevronRight v-if="collapsed.has(row.item.id)" class="size-4" /><ChevronDown v-else class="size-4" />
@@ -405,6 +418,12 @@ const remaining = (item: WorkItem) => item.remainingHours ?? (item.rollup.totalC
                 class="opacity-60 group-hover:opacity-100 focus-within:opacity-100"
                 @copy-link="edits.copyLink(row.item)" @duplicate="edits.duplicate(row.item)" @move-under="startMoveUnder(row.item)"
               />
+              <p
+                v-if="bulk.failures.value.has(row.item.key)" :id="`bulk-failure-${row.item.key}`" :data-testid="`bulk-failure-${row.item.key}`"
+                class="text-destructive col-span-full inline-flex items-center gap-1 text-xs" :style="{ paddingLeft: `${row.depth * 22 + 22}px` }"
+              >
+                <CircleAlert class="size-3.5 flex-none" aria-hidden="true" />{{ bulk.failures.value.get(row.item.key) }}
+              </p>
             </div>
             <form
               v-if="childDraft?.parent.id === row.item.id" class="bg-muted/30 flex items-center gap-2 border-b px-3 py-2"
@@ -434,7 +453,7 @@ const remaining = (item: WorkItem) => item.remainingHours ?? (item.rollup.totalC
             <template v-else>The backlog is empty. Use the bar above to add the first item.</template>
           </div>
         </section>
-        <p v-if="sections.length" class="text-muted-foreground mt-3 text-xs">+ on a row adds a child · Ctrl-click selects several, then “Move under…” sets their parent (or hold Alt while dropping onto a row) · Alt+↑/↓ reorders the focused item</p>
+        <p v-if="sections.length" class="text-muted-foreground mt-3 text-xs">+ on a row adds a child · Ctrl-click or a checkbox selects several (Shift for a range, Esc clears), then edit them all from the bar or “Move under…” sets their parent (or hold Alt while dropping onto a row) · Alt+↑/↓ reorders the focused item</p>
       </div>
       <aside class="space-y-4">
         <div class="border-border rounded-lg border p-4">

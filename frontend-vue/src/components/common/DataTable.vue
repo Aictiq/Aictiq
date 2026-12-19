@@ -29,6 +29,8 @@ const props = withDefaults(
     emptyTitle?: string
     emptyDescription?: string
     rowKey?: (row: TData, index: number) => string | number
+    /** Extra classes for a row, such as a selected one. */
+    rowClass?: (row: TData) => string | undefined
     class?: string
     /**
      * Bind with `v-model:sorting` when the rows are one page of a server-side result: the
@@ -41,6 +43,7 @@ const props = withDefaults(
     emptyTitle: 'Nothing here yet',
     emptyDescription: undefined,
     rowKey: undefined,
+    rowClass: undefined,
     class: undefined,
     sorting: undefined,
   },
@@ -164,7 +167,12 @@ function onKeydown(event: KeyboardEvent) {
             :key="rowKey ? rowKey(row.original, index) : row.id"
             :data-row-index="index"
             :tabindex="index === focusedIndex ? 0 : -1"
-            class="border-border/60 hover:bg-accent/60 focus-visible:bg-accent border-b last:border-b-0"
+            :class="
+              cn(
+                'border-border/60 hover:bg-accent/60 focus-visible:bg-accent border-b last:border-b-0',
+                rowClass?.(row.original),
+              )
+            "
             :style="{ height: 'var(--row-height)' }"
             @focus="focusedIndex = index"
             @click="emit('rowActivate', row.original)"

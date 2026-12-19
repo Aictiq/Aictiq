@@ -2,10 +2,11 @@
 import { computed, h, onBeforeUnmount, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus } from '@lucide/vue'
+import { CircleAlert, Plus } from '@lucide/vue'
 import type { SortingState } from '@tanstack/vue-table'
 import { listProjectItems, type WorkItem } from '@/api/items'
 import { createSavedView, listSavedViews } from '@/api/views'
+import BulkActionBar from '@/components/common/BulkActionBar.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import ClaimGlyph from '@/components/common/ClaimGlyph.vue'
 import KeyChip from '@/components/common/KeyChip.vue'
@@ -15,6 +16,7 @@ import ItemRowActions from '@/components/items/ItemRowActions.vue'
 import PrioritySelect from '@/components/items/PrioritySelect.vue'
 import StateSelect from '@/components/items/StateSelect.vue'
 import AppShell from '@/components/shell/AppShell.vue'
+import { useBulkEdit } from '@/composables/useBulkEdit'
 import { useCommands } from '@/composables/useCommands'
 import { useCreateTicket } from '@/composables/useCreateTicket'
 import { useInlineItemEdits } from '@/composables/useInlineItemEdits'
@@ -77,7 +79,6 @@ const itemPage = computed(() => items.data.value ?? null)
 const savedViews = computed(() => views.data.value ?? [])
 const createTicket = useCreateTicket()
 const create = () => createTicket.open(props.projectKey)
-const selected = ref(new Set<string>())
 const current = ref(0)
 useProjectRealtime(() => props.slug, () => props.projectKey)
 const edits = useInlineItemEdits({
@@ -85,7 +86,45 @@ const edits = useInlineItemEdits({
   projectKey: () => props.projectKey,
   listKey: () => [props.slug, props.projectKey, 'items'],
 })
+const itemModal = useItemModal()
+const bulk = useBulkEdit({
+  slug: () => props.slug,
+  projectKey: () => props.projectKey,
+  items: () => items.data.value?.items ?? [],
+  blocked: () => Boolean(itemModal.openKey.value) || createTicket.state.open,
+})
+// The checkbox swallows its own click: the row underneath opens the item on click.
+function selectBox(item: WorkItem) {
+  return h('span', { class: 'inline-flex', onClick: (event: Event) => event.stopPropagation() }, [
+    h('input', {
+      type: 'checkbox',
+      class: 'accent-primary size-4 cursor-pointer',
+      checked: bulk.selected.value.has(item.key),
+      'aria-label': `Select ${item.key}`,
+      'aria-describedby': bulk.failures.value.has(item.key) ? `bulk-failure-${item.key}` : undefined,
+      'data-testid': `select-${item.key}`,
+      // Shift held while clicking would otherwise also select the page's text.
+      onMousedown: (event: MouseEvent) => event.shiftKey && event.preventDefault(),
+      onClick: (event: MouseEvent) => bulk.toggle(item.key, event.shiftKey),
+    }),
+  ])
+}
 const columns = [
+  {
+    id: 'select',
+    enableSorting: false,
+    header: () =>
+      h('input', {
+        type: 'checkbox',
+        class: 'accent-primary size-4 cursor-pointer align-middle',
+        checked: bulk.allSelected.value,
+        indeterminate: bulk.selected.value.size > 0 && !bulk.allSelected.value,
+        disabled: !itemPage.value?.items.length,
+        'aria-label': 'Select every item on this page',
+        onClick: () => bulk.toggleAll(),
+      }),
+    cell: ({ row }: { row: { original: WorkItem } }) => selectBox(row.original),
+  },
   // The claim glyph rides with the key rather than taking a column of its own: most items
   // are not claimed, and an almost-always-empty column costs every row its width.
   {
@@ -100,7 +139,27 @@ const columns = [
         }),
       ]),
   },
-  { accessorKey: 'title', header: 'Title' },
+  {
+    accessorKey: 'title',
+    header: 'Title',
+    // A row the last bulk edit could not change says why, right under its title.
+    cell: ({ row }: { row: { original: WorkItem } }) => {
+      const failure = bulk.failures.value.get(row.original.key)
+      if (!failure) return row.original.title
+      return h('span', { class: 'flex flex-col' }, [
+        h('span', row.original.title),
+        h(
+          'span',
+          {
+            id: `bulk-failure-${row.original.key}`,
+            class: 'text-destructive inline-flex items-center gap-1 text-xs',
+            'data-testid': `bulk-failure-${row.original.key}`,
+          },
+          [h(CircleAlert, { class: 'size-3.5 flex-none', 'aria-hidden': 'true' }), failure],
+        ),
+      ])
+    },
+  },
   {
     accessorKey: 'stateCategory',
     header: 'State',
@@ -172,7 +231,6 @@ function replaceQuery(next: Record<string, string | number | undefined>) {
     ),
   })
 }
-const itemModal = useItemModal()
 function open(item: WorkItem) {
   itemModal.open(item.key)
 }
@@ -207,12 +265,12 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     const action = event.key === 'j' ? 'down' : event.key === 'k' ? 'up' : 'toggle'
     const next = reduceListKeyboard(
-      { index: current.value, selected: selected.value },
+      { index: current.value, selected: bulk.selected.value },
       action,
       keys,
     )
     current.value = next.index
-    selected.value = next.selected
+    if (action === 'toggle') bulk.select(next.selected, keys[next.index] ?? null)
   } else if (event.key === 'Enter' && listed[current.value]) open(listed[current.value]!)
   else if (event.key === ' ') {
     event.preventDefault()
@@ -281,8 +339,18 @@ useCommands(() => [
       </ItemFilterBar>
 
       <p class="text-muted-foreground mt-2 hidden text-xs sm:block">
-        j/k move · x select · Enter or Space open · c create
+        j/k move · x or shift-click select · Esc clear selection · Enter or Space open · c create
       </p>
+      <BulkActionBar
+        v-if="bulk.selectedItems.value.length"
+        class="mt-3"
+        :slug="slug"
+        :project-key="projectKey"
+        :items="bulk.selectedItems.value"
+        :apply="bulk.apply"
+        :disabled="!edits.canEdit.value"
+        @clear="bulk.clear"
+      />
       <p v-if="items.isError.value && !queryError" class="text-destructive py-10">
         Items could not be loaded.
       </p>
@@ -291,6 +359,7 @@ useCommands(() => [
         :data="itemPage?.items ?? []"
         :columns="columns"
         :sorting="sorting"
+        :row-class="(item: WorkItem) => (bulk.selected.value.has(item.key) ? 'bg-accent/70' : undefined)"
         class="mt-4 [&_tbody_tr]:cursor-pointer"
         empty-title="No items match this view"
         @update:sorting="setSorting"

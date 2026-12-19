@@ -117,6 +117,36 @@ public sealed class AssignmentEventsTests(PostgresFixture postgres, GarageFixtur
     }
 
     [Fact]
+    public async Task bulk_remove_assignee_clears_the_assignee_and_refuses_a_set_that_also_names_one()
+    {
+        var recipient = await AddColleagueAsync();
+        var assigned = await CreateAsync(WorkItemType.Bug, "Bulk unassign");
+        var response = await Client.PostAsJsonAsync($"{ItemsPath()}bulk",
+            new BulkUpdateItemsRequest([assigned.Key], new BulkItemSet(null, recipient, null, null, null, null, null),
+                new Dictionary<string, uint> { [assigned.Key] = assigned.Version }), ApiTestContext.Json, CancellationToken);
+        response.EnsureSuccessStatusCode();
+        assigned = (await response.Content.ReadFromJsonAsync<BulkUpdateItemsResponse>(ApiTestContext.Json, CancellationToken))!.Results.Single().Item!;
+        var untouched = await CreateAsync(WorkItemType.Bug, "Already unassigned");
+        if (untouched.AssigneeId is not null) untouched = await UpdateAsync(untouched, null);
+        var events = (await EventsAsync()).Count;
+
+        var both = await Client.PostAsJsonAsync($"{ItemsPath()}bulk",
+            new BulkUpdateItemsRequest([assigned.Key], new BulkItemSet(null, recipient, null, null, null, null, null, RemoveAssignee: true),
+                new Dictionary<string, uint> { [assigned.Key] = assigned.Version }), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
+
+        var cleared = await Client.PostAsJsonAsync($"{ItemsPath()}bulk",
+            new BulkUpdateItemsRequest([assigned.Key, untouched.Key], new BulkItemSet(null, null, null, null, null, null, null, RemoveAssignee: true),
+                new Dictionary<string, uint> { [assigned.Key] = assigned.Version, [untouched.Key] = untouched.Version }), ApiTestContext.Json, CancellationToken);
+        cleared.EnsureSuccessStatusCode();
+        var results = (await cleared.Content.ReadFromJsonAsync<BulkUpdateItemsResponse>(ApiTestContext.Json, CancellationToken))!.Results;
+        Assert.All(results, x => { Assert.Equal((int)HttpStatusCode.OK, x.Status); Assert.Null(x.Item!.AssigneeId); });
+        Assert.NotEqual(assigned.Version, results.Single(x => x.Key == assigned.Key).Item!.Version);
+        Assert.Equal(untouched.Version, results.Single(x => x.Key == untouched.Key).Item!.Version);
+        Assert.Equal(events, (await EventsAsync()).Count);
+    }
+
+    [Fact]
     public async Task mcp_bulk_assignment_deduplicates_keys_and_ignores_unchanged_and_unassignment()
     {
         var recipient = await AddColleagueAsync();

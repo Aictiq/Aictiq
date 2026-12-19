@@ -100,8 +100,9 @@ public sealed record BacklogNode(WorkItemView Item, IReadOnlyList<BacklogNode> C
 /// <c>*Count</c> is the whole section, so "is there more" is <c>list.Count &lt; count</c>.
 /// </summary>
 public sealed record TeamBacklogView(IReadOnlyList<WorkItemView> CurrentSprint, IReadOnlyList<WorkItemView> NextSprint, IReadOnlyList<WorkItemView> Backlog, int CurrentSprintCount, int NextSprintCount, int BacklogCount);
+/// <param name="AssigneeId">Leaves the assignee alone when null; <paramref name="RemoveAssignee"/> clears it.</param>
 public sealed record BulkItemSet(Guid? StateId, string? AssigneeId, WorkItemPriority? Priority, Guid? TeamId,
-    Guid? SprintId, IReadOnlyList<Guid>? AddLabels, IReadOnlyList<Guid>? RemoveLabels, bool RemoveSprint = false);
+    Guid? SprintId, IReadOnlyList<Guid>? AddLabels, IReadOnlyList<Guid>? RemoveLabels, bool RemoveSprint = false, bool RemoveAssignee = false);
 public sealed record BulkUpdateItemsRequest(IReadOnlyList<string>? Keys, BulkItemSet? Set, IReadOnlyDictionary<string, uint>? Versions);
 public sealed record BulkItemResult(string Key, int Status, string? Detail, WorkItemView? Item);
 public sealed record BulkUpdateItemsResponse(IReadOnlyList<BulkItemResult> Results);
@@ -346,6 +347,8 @@ public static class WorkItemEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["versions"] = ["Supply the version for every selected item."] });
 
         var set = request.Set;
+        if (set.RemoveAssignee && set.AssigneeId is not null)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["set.assigneeId"] = ["Choose an assignee or remove it, not both."] });
         if (!await AssignableAsync(access, project.Id, set.AssigneeId, ct))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["set.assigneeId"] = ["The assignee must be able to see this project."] });
         if (!await TeamInProjectAsync(tenancy, set.TeamId, project.Id, ct))
@@ -444,7 +447,7 @@ public static class WorkItemEndpoints
     }
 
     private static bool HasChanges(BulkItemSet set) => set.StateId is not null || set.AssigneeId is not null ||
-        set.Priority is not null || set.TeamId is not null || set.SprintId is not null || set.RemoveSprint || set.AddLabels is not null || set.RemoveLabels is not null;
+        set.Priority is not null || set.TeamId is not null || set.SprintId is not null || set.RemoveSprint || set.RemoveAssignee || set.AddLabels is not null || set.RemoveLabels is not null;
 
     private static async Task<string?> ValidateBulkLabelsAsync(WorkItemsDbContext db, Guid projectId, BulkItemSet set, CancellationToken ct)
     {
@@ -500,6 +503,7 @@ public static class WorkItemEndpoints
             await ItemWatcherRules.AddAsync(db, item, item.AssigneeId, ItemWatchReason.Assignee, now, ct);
             changed = true;
         }
+        else if (set.RemoveAssignee && item.AssigneeId is not null) { item.Assign(null, actorId, now); changed = true; }
         if (changed && targetState is null) item.UpdatedAt = now;
         return changed;
     }

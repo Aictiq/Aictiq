@@ -26,6 +26,7 @@ export interface SaveItemTemplateBody {
   version?: number
 }
 
+/** A field left out stays as it is on every item; `remove*` clears it instead. */
 export interface BulkItemSet {
   stateId?: string
   assigneeId?: string
@@ -34,6 +35,9 @@ export interface BulkItemSet {
   sprintId?: string
   addLabels?: string[]
   removeLabels?: string[]
+  /** Back to the backlog: the items leave their sprint. */
+  removeSprint?: boolean
+  removeAssignee?: boolean
 }
 
 export interface BulkItemResult<TItem = unknown> {
