@@ -1,12 +1,12 @@
 import { Command, Option } from 'commander'
 import type {
-  AttachmentView,
   CommentView,
   ItemLinkView,
   PagedResult,
   WorkItemView,
 } from '../api/views.js'
 import type { WorkItemPriority, WorkItemType } from '../api/views.js'
+import { commitAttachments, reportAttachmentWarnings } from '../attachments.js'
 import { createContext } from '../context.js'
 import type { Context, GlobalOptions } from '../context.js'
 import { CliError, ExitCode } from '../errors.js'
@@ -26,6 +26,10 @@ import {
 
 const types: WorkItemType[] = ['epic', 'feature', 'story', 'task', 'bug']
 const priorities: WorkItemPriority[] = ['none', 'low', 'medium', 'high', 'urgent']
+
+// Shared by `comment` and `comment-edit`, which commit uploads by the same rules.
+const attachmentHelp =
+  'Upload ids from `aictiq attachment upload` to attach to this comment; a failed attach is an error. Uploads the body links to are attached too, best-effort'
 
 export function itemCommand(globals: () => GlobalOptions): Command {
   const item = new Command('item').description('Work items')
@@ -207,6 +211,11 @@ export function itemCommand(globals: () => GlobalOptions): Command {
           },
         })
 
+        await commitAttachments(ctx, await ctx.org(), { itemId: created.id }, {
+          body: description,
+          saved: `${created.key} was created`,
+        })
+        reportAttachmentWarnings(created)
         if (ctx.json) return printJson(created)
         print(`${created.key}  ${created.title}`)
       },
@@ -297,6 +306,11 @@ export function itemCommand(globals: () => GlobalOptions): Command {
           },
         })
 
+        await commitAttachments(ctx, await ctx.org(), { itemId: updated.id }, {
+          body: description,
+          saved: `${updated.key} was updated`,
+        })
+        reportAttachmentWarnings(updated)
         if (ctx.json) return printJson(updated)
         print(`${updated.key} updated (version ${updated.version}).`)
       },
@@ -480,10 +494,7 @@ export function itemCommand(globals: () => GlobalOptions): Command {
     .argument('<key>', 'Item key, e.g. ACME-123')
     .option('-m, --body <markdown>', 'Comment body in Markdown')
     .option('--body-file <path>', 'Read the body from a file, or - for stdin')
-    .option(
-      '--attachment <id...>',
-      'Pending upload ids from `aictiq attachment upload` to attach to this comment',
-    )
+    .option('--attachment <id...>', attachmentHelp)
     .action(
       async (key: string, options: { body?: string; bodyFile?: string; attachment?: string[] }) => {
         const ctx = createContext(globals())
@@ -491,30 +502,50 @@ export function itemCommand(globals: () => GlobalOptions): Command {
         if (!body || body.trim().length === 0) {
           throw new CliError('Pass -m "text" or --body-file <path>.', ExitCode.Validation)
         }
+        const itemKey = normalizeItemKey(key)
+        const comment = await postComment(ctx, await ctx.org(), itemKey, body, options.attachment)
+        if (ctx.json) return printJson(comment)
+        print(`Comment ${comment.id} added to ${itemKey}.`)
+      },
+    )
+
+  item
+    .command('comment-edit')
+    .description('Replace the body of a comment you wrote')
+    .argument('<key>', 'Item key, e.g. ACME-123')
+    .argument('<commentId>', 'Comment id, from `aictiq item view <key> --comments --json`')
+    .option('-m, --body <markdown>', 'New comment body in Markdown')
+    .option('--body-file <path>', 'Read the body from a file, or - for stdin')
+    .option('--attachment <id...>', attachmentHelp)
+    .action(
+      async (
+        key: string,
+        commentId: string,
+        options: { body?: string; bodyFile?: string; attachment?: string[] },
+      ) => {
+        const ctx = createContext(globals())
+        const body = await readBody(options.body, options.bodyFile)
+        if (!body || body.trim().length === 0) {
+          throw new CliError('Pass -m "text" or --body-file <path>.', ExitCode.Validation)
+        }
         const orgSlug = await ctx.org()
+        const itemKey = normalizeItemKey(key)
         const comment = await ctx.client.request<
           CommentView,
-          '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments',
-          'post'
-        >('post', '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments', {
-          path: { orgSlug, itemKey: normalizeItemKey(key) },
+          '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments/{commentId}',
+          'patch'
+        >('patch', '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments/{commentId}', {
+          path: { orgSlug, itemKey, commentId },
           body: { bodyMarkdown: body },
         })
-        // A comment has no id until it is posted, so its files are committed right after -
-        // the same order the web app uses.
-        for (const attachmentId of new Set(options.attachment ?? [])) {
-          await ctx.client.request<
-            AttachmentView,
-            '/api/v1/orgs/{orgSlug}/attachments/{attachmentId}/commit',
-            'post'
-          >('post', '/api/v1/orgs/{orgSlug}/attachments/{attachmentId}/commit', {
-            path: { orgSlug, attachmentId },
-            body: { commentId: comment.id },
-          })
-        }
-
+        await commitAttachments(ctx, orgSlug, { commentId: comment.id }, {
+          explicit: options.attachment,
+          body,
+          saved: `Comment ${comment.id} on ${itemKey} was updated`,
+        })
+        reportAttachmentWarnings(comment)
         if (ctx.json) return printJson(comment)
-        print(`Comment added to ${normalizeItemKey(key)}.`)
+        print(`Comment ${comment.id} on ${itemKey} updated.`)
       },
     )
 
@@ -559,6 +590,11 @@ export function itemCommand(globals: () => GlobalOptions): Command {
           },
         })
 
+        await commitAttachments(ctx, await ctx.org(), { itemId: created.id }, {
+          body: description,
+          saved: `${created.key} was created`,
+        })
+        reportAttachmentWarnings(created)
         if (ctx.json) return printJson(created)
         print(`${created.key}  ${created.title}`)
       },
@@ -643,6 +679,35 @@ async function moveToColumn(
     }
     throw error
   }
+}
+
+/**
+ * A comment has no id until it is posted, so its files are committed right after - the same
+ * order the web app uses. Shared with `attachment upload --comment`.
+ */
+export async function postComment(
+  ctx: Context,
+  orgSlug: string,
+  itemKey: string,
+  body: string,
+  attachmentIds: readonly string[] | undefined,
+): Promise<CommentView> {
+  const comment = await ctx.client.request<
+    CommentView,
+    '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments',
+    'post'
+  >('post', '/api/v1/orgs/{orgSlug}/items/{itemKey}/comments', {
+    path: { orgSlug, itemKey },
+    body: { bodyMarkdown: body },
+  })
+  await commitAttachments(ctx, orgSlug, { commentId: comment.id }, {
+    explicit: attachmentIds,
+    body,
+    saved: `Comment ${comment.id} was added to ${itemKey}`,
+    repair: `aictiq item comment-edit ${itemKey} ${comment.id} -m '<body without the broken link>'`,
+  })
+  reportAttachmentWarnings(comment)
+  return comment
 }
 
 async function listComments(ctx: Context, orgSlug: string, itemKey: string) {

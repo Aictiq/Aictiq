@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.SharedKernel.Contracts;
@@ -12,13 +11,13 @@ namespace Aictiq.Modules.WorkItems.Access;
 /// committed like <see cref="ChatAttachmentCopies"/>: pending rows and objects first, then all
 /// committed at once under the organization's lock, sum and allowance.
 /// </summary>
-public sealed partial class WorkItemsWikiPageAttachments(
+public sealed class WorkItemsWikiPageAttachments(
     WorkItemsDbContext db, IBlobStorage storage, IPlanLimits planLimits, TimeProvider clock) : IWikiPageAttachments
 {
     public async Task<WikiAttachmentCopies> CopyAsync(Guid projectId, Guid sourcePageId, Guid targetPageId, string actorId,
         string markdown, CancellationToken cancellationToken = default)
     {
-        var linked = DownloadLink().Matches(markdown).Select(match => Guid.Parse(match.Groups["id"].Value)).Distinct().ToArray();
+        var linked = AttachmentLinks.Ids(markdown);
         if (linked.Length == 0) return new WikiAttachmentCopies(markdown);
         var sources = await db.Attachments.AsNoTracking()
             .Where(x => linked.Contains(x.Id) && x.ProjectId == projectId && x.WikiPageId == sourcePageId
@@ -82,7 +81,7 @@ public sealed partial class WorkItemsWikiPageAttachments(
             await RemoveAsync(copies.Values);
             throw;
         }
-        return new WikiAttachmentCopies(DownloadLink().Replace(markdown, match =>
+        return new WikiAttachmentCopies(AttachmentLinks.DownloadLink().Replace(markdown, match =>
             copies.TryGetValue(Guid.Parse(match.Groups["id"].Value), out var copy)
                 ? $"{match.Groups["before"].Value}{copy.Id}/download" : match.Value));
     }
@@ -101,7 +100,4 @@ public sealed partial class WorkItemsWikiPageAttachments(
         db.Attachments.RemoveRange(await db.Attachments.Where(x => ids.Contains(x.Id)).ToListAsync(CancellationToken.None));
         await db.SaveChangesAsync(CancellationToken.None);
     }
-
-    [GeneratedRegex(@"(?<before>/api/v1/orgs/[A-Za-z0-9-]+/attachments/)(?<id>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/download")]
-    private static partial Regex DownloadLink();
 }

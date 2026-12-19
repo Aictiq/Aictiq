@@ -1,5 +1,6 @@
 import { Command } from 'commander'
 import type { WikiPageView, WikiTreePageView } from '../api/views.js'
+import { commitAttachments, reportAttachmentWarnings } from '../attachments.js'
 import { createContext } from '../context.js'
 import type { Context, GlobalOptions } from '../context.js'
 import { CliError, ExitCode } from '../errors.js'
@@ -99,6 +100,11 @@ export function wikiCommand(globals: () => GlobalOptions): Command {
               ...(options.summary ? { summary: options.summary } : {}),
             },
           })
+          await commitAttachments(ctx, orgSlug, { pageId: updated.id }, {
+            body: content,
+            saved: `${path} was updated`,
+          })
+          reportAttachmentWarnings(updated)
           if (ctx.json) return printJson(updated)
           return print(`Updated ${path} (revision ${updated.revisionNumber}).`)
         }
@@ -124,6 +130,11 @@ export function wikiCommand(globals: () => GlobalOptions): Command {
             ...(parent ? { parentId: parent.id } : {}),
           },
         })
+        await commitAttachments(ctx, orgSlug, { pageId: created.id }, {
+          body: content,
+          saved: `${created.slug} was created`,
+        })
+        reportAttachmentWarnings(created)
         if (ctx.json) return printJson(created)
         // The API derives the slug from the title, so the page may not sit at the path
         // that was asked for. Saying where it landed beats a silent surprise next `get`.

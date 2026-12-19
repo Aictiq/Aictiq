@@ -130,7 +130,7 @@ public static class AttachmentEndpoints
         IPlanLimits planLimits, TimeProvider clock, CancellationToken ct)
     {
         if ((request.ItemId is not null ? 1 : 0) + (request.CommentId is not null ? 1 : 0) + (request.PageId is not null ? 1 : 0) != 1) return OwnerProblem();
-        return await CommitAsync(attachmentId, request, db, user, access, pages, storage, options.Value, planLimits, clock, ct) switch
+        return await CommitAsync(attachmentId, request, db, user.UserId!, access, pages, storage, options.Value, planLimits, clock, ct) switch
         {
             CommitOutcome.Committed committed => Results.Ok(View(committed.Attachment)),
             CommitOutcome.Mismatch => Results.Problem("The uploaded object did not match the approved file.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict),
@@ -149,18 +149,33 @@ public static class AttachmentEndpoints
         public sealed record OverPlan(PlanLimitDecision Plan) : CommitOutcome;
     }
 
+    /// <summary>Why a commit did not happen, as the end of a sentence.</summary>
+    internal static string Reason(CommitOutcome outcome) => outcome switch
+    {
+        CommitOutcome.OverPlan { Plan: var plan } => plan.Reason ?? "the organization's storage allowance is used up",
+        CommitOutcome.Mismatch => "the stored object did not match the upload",
+        _ => "it is not a pending upload of yours in this project",
+    };
+
     /// <summary>
-    /// The commit itself, shared by the REST endpoint and MCP <c>add_comment</c> so an agent's
+    /// The commit itself, shared by the REST endpoint, MCP <c>add_comment</c> and the commit of
+    /// a saved body's linked uploads (<see cref="Access.WorkItemsLinkedUploads"/>), so an agent's
     /// screenshots pass the same owner, role, object and allowance checks as a person's upload.
-    /// <paramref name="request"/> names exactly one owner; the caller checks that.
+    /// <paramref name="request"/> names exactly one owner; the caller checks that. Committing an
+    /// upload again to the owner it already has succeeds: the save that linked it may have
+    /// committed it a moment before the editor or the CLI does the same.
     /// </summary>
     internal static async Task<CommitOutcome> CommitAsync(Guid attachmentId, CommitAttachmentRequest request, WorkItemsDbContext db,
-        ICurrentUser user, IProjectAccess access, IWikiPageAccess pages, IBlobStorage storage, AttachmentsOptions policy,
+        string userId, IProjectAccess access, IWikiPageAccess pages, IBlobStorage storage, AttachmentsOptions policy,
         IPlanLimits planLimits, TimeProvider clock, CancellationToken ct)
     {
         var attachment = await db.Attachments.FirstOrDefaultAsync(x => x.Id == attachmentId, ct);
-        if (attachment is null || attachment.Status != AttachmentStatus.Pending || attachment.UploadedBy != user.UserId) return new CommitOutcome.NotFound();
-        if (await access.GetProjectRoleAsync(user.UserId!, attachment.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return new CommitOutcome.NotFound();
+        if (attachment is null || attachment.UploadedBy != userId) return new CommitOutcome.NotFound();
+        if (attachment.Status != AttachmentStatus.Pending)
+            return attachment.ChatMessageId is null && attachment.ItemId == request.ItemId && attachment.CommentId == request.CommentId
+                && attachment.WikiPageId == request.PageId
+                ? new CommitOutcome.Committed(attachment) : new CommitOutcome.NotFound();
+        if (await access.GetProjectRoleAsync(userId, attachment.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return new CommitOutcome.NotFound();
         var blob = await storage.HeadAsync(attachment.ObjectKey, ct);
         if (blob is null || blob.ContentLength != attachment.SizeBytes || blob.ContentLength > policy.MaxBytes ||
             !string.Equals(blob.ContentType, attachment.ContentType, StringComparison.OrdinalIgnoreCase))
@@ -181,7 +196,7 @@ public static class AttachmentEndpoints
             if (!await db.Comments.AnyAsync(x => x.Id == request.CommentId && db.Items.Any(i => i.Id == x.ItemId && i.ProjectId == attachment.ProjectId), ct)) return new CommitOutcome.NotFound();
             attachment.CommentId = request.CommentId;
         }
-        else if (await pages.CanWriteAsync(request.PageId!.Value, attachment.ProjectId, user.UserId!, ct)) attachment.WikiPageId = request.PageId;
+        else if (await pages.CanWriteAsync(request.PageId!.Value, attachment.ProjectId, userId, ct)) attachment.WikiPageId = request.PageId;
         else return new CommitOutcome.NotFound();
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

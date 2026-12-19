@@ -35,7 +35,7 @@ public sealed record ItemAncestorRef(string Key, string Title);
 /// <param name="AssigneeName">Filled only on board cards, also for someone who has since left the project.</param>
 /// <param name="Epic">The epic above this item at any depth. Filled only on board cards.</param>
 /// <param name="Feature">The feature above this item. Filled only on board cards.</param>
-public sealed record WorkItemView(Guid Id, string Key, WorkItemType Type, string Title, string DescriptionMarkdown, string DescriptionHtml, Guid StateId, Guid? BoardColumnId, WorkflowStateCategory StateCategory, WorkItemPriority Priority, string? AssigneeId, Guid? TeamId, Guid? SprintId, Guid? ParentId, decimal? Points, decimal? EstimateHours, decimal? RemainingHours, decimal? CompletedHours, DateOnly? DueDate, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Version, ItemRollup Rollup, IReadOnlyList<ItemLabelView> Labels, bool Blocked, bool IsWatching, int WatcherCount, string? ClaimedBy, DateTimeOffset? ClaimedAt, DateTimeOffset? ClaimHeartbeatAt, DateTimeOffset? ScheduledRunAt = null, string? AssigneeName = null, ItemAncestorRef? Epic = null, ItemAncestorRef? Feature = null);
+public sealed record WorkItemView(Guid Id, string Key, WorkItemType Type, string Title, string DescriptionMarkdown, string DescriptionHtml, Guid StateId, Guid? BoardColumnId, WorkflowStateCategory StateCategory, WorkItemPriority Priority, string? AssigneeId, Guid? TeamId, Guid? SprintId, Guid? ParentId, decimal? Points, decimal? EstimateHours, decimal? RemainingHours, decimal? CompletedHours, DateOnly? DueDate, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Version, ItemRollup Rollup, IReadOnlyList<ItemLabelView> Labels, bool Blocked, bool IsWatching, int WatcherCount, string? ClaimedBy, DateTimeOffset? ClaimedAt, DateTimeOffset? ClaimHeartbeatAt, DateTimeOffset? ScheduledRunAt = null, string? AssigneeName = null, ItemAncestorRef? Epic = null, ItemAncestorRef? Feature = null, IReadOnlyList<string>? AttachmentWarnings = null);
 public sealed record CreateWorkItemRequest(WorkItemType Type, string? Title, string? DescriptionMarkdown, Guid? StateId, WorkItemPriority? Priority, string? AssigneeId, Guid? TeamId, Guid? ParentId, decimal? Points, decimal? EstimateHours, decimal? RemainingHours, decimal? CompletedHours, DateOnly? DueDate, IReadOnlyList<Guid>? LabelIds);
 public sealed record UpdateWorkItemRequest(WorkItemType? Type, string? Title, string? DescriptionMarkdown, Guid? StateId, WorkItemPriority? Priority, string? AssigneeId, Guid? TeamId, Guid? ParentId, decimal? Points, decimal? EstimateHours, decimal? RemainingHours, decimal? CompletedHours, DateOnly? DueDate, IReadOnlyList<Guid>? LabelIds, uint Version);
 public sealed record TransitionRequest(Guid ToStateId, uint Version);
@@ -207,11 +207,13 @@ public static class WorkItemEndpoints
         return result;
     }
 
-    private static async Task<IResult> Create(CreateWorkItemRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, Aictiq.SharedKernel.Tenancy.ICurrentTenant tenant, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> Create(CreateWorkItemRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, Aictiq.SharedKernel.Tenancy.ICurrentTenant tenant, TimeProvider clock, ILinkedUploads linkedUploads, CancellationToken ct)
     {
         var project = http.ResolvedProject()!; var errors = await ValidateAsync(db, tenancy, access, request.Type, request.Title, request.StateId, request.AssigneeId, request.TeamId, request.ParentId, request.Points, request.EstimateHours, request.RemainingHours, request.CompletedHours, project.Id, ct);
         if (request.LabelIds is { Count: > 0 } && await ValidateLabelIdsAsync(db, project.Id, request.LabelIds, ct) is { } labelIdsError) errors["labelIds"] = [labelIdsError];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
+        var uploads = await linkedUploads.CheckAsync(project.Id, user.UserId!, request.DescriptionMarkdown?.Trim() ?? "", null, ct);
+        if (uploads.Refusal("descriptionMarkdown") is { } refused) return refused;
         await WorkflowEndpoints.EnsureDefaultAsync(db, tenant.OrganizationId!.Value, project.Id, ct);
         var defaultWorkflowId = await db.Workflows.Where(x => x.ProjectId == project.Id && x.IsDefault).Select(x => x.Id).SingleOrDefaultAsync(ct);
         if (defaultWorkflowId == Guid.Empty) return Results.Problem("The project workflow is still being initialized.", statusCode: StatusCodes.Status409Conflict);
@@ -230,7 +232,9 @@ public static class WorkItemEndpoints
         await ItemWatcherRules.AddAsync(db, item, item.AssigneeId, ItemWatchReason.Assignee, now, ct);
         item.Changed(user.UserId!, "created");
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/items/{item.Key}", (await ViewsAsync(db, user.UserId!, [item], await StatesAsync(db, [item], ct), ct))[0]);
+        var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(ItemId: item.Id), ct);
+        return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/items/{item.Key}", (await ViewsAsync(db, user.UserId!, [item], await StatesAsync(db, [item], ct), ct))[0]
+            with { AttachmentWarnings = warnings.Count > 0 ? warnings : null });
     }
 
     /// <summary>
@@ -454,13 +458,16 @@ public static class WorkItemEndpoints
         return Results.Ok(await HistoryPageAsync(rows, directory, page, pageSize, ct));
     }
 
-    private static async Task<IResult> Update(string itemKey, UpdateWorkItemRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> Update(string itemKey, UpdateWorkItemRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, ILinkedUploads linkedUploads, CancellationToken ct)
     {
         var item = await FindWritable(db, access, user, itemKey, ct); if (item is null) return Results.NotFound(); if (item.Version != request.Version) return Conflict();
         var type = request.Type ?? item.Type; var errors = await ValidateAsync(db, tenancy, access, type, request.Title ?? item.Title, request.StateId ?? item.StateId, request.AssigneeId ?? item.AssigneeId, request.TeamId ?? item.TeamId, request.ParentId ?? item.ParentId, request.Points ?? item.Points, request.EstimateHours ?? item.EstimateHours, request.RemainingHours ?? item.RemainingHours, request.CompletedHours ?? item.CompletedHours, item.ProjectId, ct, item.Id);
         if (request.LabelIds is { Count: > 0 } && await ValidateLabelIdsAsync(db, item.ProjectId, request.LabelIds, ct) is { } labelIdsError) errors["labelIds"] = [labelIdsError];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         if (request.Type is not null && request.Type != item.Type && !await ChildrenCompatibleAsync(db, item.Id, request.Type.Value, ct)) return InvalidParent("Changing this type would invalidate one or more children.");
+        var uploads = request.DescriptionMarkdown is null ? LinkedUploads.None
+            : await linkedUploads.CheckAsync(item.ProjectId, user.UserId!, request.DescriptionMarkdown, item.DescriptionMarkdown, ct);
+        if (uploads.Refusal("descriptionMarkdown") is { } refused) return refused;
         var updatedAt = clock.GetUtcNow();
         item.Type = type; item.Title = request.Title?.Trim() ?? item.Title; if (request.DescriptionMarkdown is not null) { item.DescriptionMarkdown = request.DescriptionMarkdown; item.DescriptionHtml = Render(request.DescriptionMarkdown); }
         // A state change here must still go through Transition() - this endpoint sets the
@@ -486,7 +493,9 @@ public static class WorkItemEndpoints
                 db.ItemLabels.Add(new ItemLabel { OrganizationId = item.OrganizationId, ItemId = item.Id, LabelId = added, AddedAt = clock.GetUtcNow(), AddedBy = user.UserId! });
         }
         item.Changed(user.UserId!, "updated");
-        await db.SaveChangesAsync(ct); return Results.Ok((await ViewsAsync(db, user.UserId!, [item], await StatesAsync(db, [item], ct), ct))[0]);
+        await db.SaveChangesAsync(ct);
+        var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(ItemId: item.Id), ct);
+        return Results.Ok((await ViewsAsync(db, user.UserId!, [item], await StatesAsync(db, [item], ct), ct))[0] with { AttachmentWarnings = warnings.Count > 0 ? warnings : null });
     }
 
     private static async Task<IResult> Transition(string itemKey, TransitionRequest request, HttpContext http, WorkItemsDbContext db, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
