@@ -256,6 +256,30 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
     }
 
     [Fact]
+    public async Task a_story_and_its_task_planned_together_in_bulk_both_take_the_whole_set()
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, "Together", new DateOnly(2030, 9, 16), new DateOnly(2030, 9, 30));
+        var story = await CreateAsync(WorkItemType.Story, "Planned with its task");
+        var task = await CreateAsync(WorkItemType.Task, "Planned with its story", story.Id);
+        story = await GetItemAsync(story.Key);
+
+        // The parent first, as a list shows it: its move takes the task along, which must not
+        // turn the task's own entry into a conflict that skips the assignee.
+        var response = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/bulk",
+            new BulkUpdateItemsRequest([story.Key, task.Key], new BulkItemSet(null, UserId, null, team.Id, sprint.Id, null, null),
+                new Dictionary<string, uint> { [story.Key] = story.Version, [task.Key] = task.Version }), ApiTestContext.Json, CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var results = (await response.Content.ReadFromJsonAsync<BulkUpdateItemsResponse>(ApiTestContext.Json, CancellationToken))!.Results;
+
+        Assert.Equal([story.Key, task.Key], results.Select(x => x.Key));
+        Assert.All(results, x => Assert.Equal(200, x.Status));
+        var moved = await GetItemAsync(task.Key);
+        Assert.Equal((sprint.Id, UserId), (moved.SprintId, moved.AssigneeId));
+        Assert.Equal(sprint.Id, (await GetItemAsync(story.Key)).SprintId);
+    }
+
+    [Fact]
     public async Task tasks_follow_their_story_into_and_out_of_sprints()
     {
         var team = await TeamAsync();

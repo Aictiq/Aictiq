@@ -65,7 +65,9 @@ export function useBulkEdit(options: {
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         (target instanceof HTMLInputElement && target.type !== 'checkbox'))
-    if (typing || options.blocked?.()) return
+    // An open dialog, menu, popover or sheet closes on this Escape itself; reka-ui marks every
+    // such layer, including ones this view does not know about (the shell's menus and sheets).
+    if (typing || options.blocked?.() || document.querySelector('[data-dismissable-layer]')) return
     clear()
   }
   window.addEventListener('keydown', onKeydown)

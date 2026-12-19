@@ -365,8 +365,21 @@ public static class WorkItemEndpoints
         var changedKeys = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var suppliedKey in request.Keys)
+        // Tasks go first: moving a story or bug to a sprint takes its open tasks along and bumps
+        // their versions, so a task selected with its parent would otherwise read as a conflict
+        // and miss the rest of the set. Results keep the order the keys were sent in.
+        var numbers = request.Keys.Select(x => ParseKey(x.Trim()).Number).OfType<int>().Distinct().ToArray();
+        var taskKeys = (await db.Items.AsNoTracking()
+                .Where(x => x.ProjectId == project.Id && numbers.Contains(x.Number) && x.Type == WorkItemType.Task)
+                .Select(x => new { x.ProjectKey, x.Number }).ToListAsync(ct))
+            .Select(x => $"{x.ProjectKey}-{x.Number}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ordered = request.Keys.Select((key, index) => (Key: key, Index: index))
+            .OrderBy(x => taskKeys.Contains(x.Key.Trim()) ? 0 : 1).ThenBy(x => x.Index).ToList();
+        var positions = new List<int>(request.Keys.Count);
+
+        foreach (var (suppliedKey, position) in ordered)
         {
+            positions.Add(position);
             var key = suppliedKey.Trim().ToUpperInvariant();
             if (string.IsNullOrWhiteSpace(key) || !seen.Add(key))
             {
@@ -444,7 +457,7 @@ public static class WorkItemEndpoints
                 tenant.OrganizationId!.Value, project.Id, changedKeys, user.UserId!)));
             await db.SaveChangesAsync(ct);
         }
-        return Results.Ok(new BulkUpdateItemsResponse(results));
+        return Results.Ok(new BulkUpdateItemsResponse(results.Zip(positions).OrderBy(x => x.Second).Select(x => x.First).ToList()));
     }
 
     private static bool HasChanges(BulkItemSet set) => set.StateId is not null || set.AssigneeId is not null ||
