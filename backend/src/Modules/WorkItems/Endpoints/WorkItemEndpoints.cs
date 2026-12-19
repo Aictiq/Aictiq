@@ -91,7 +91,8 @@ public sealed record ReparentRequest(string? ParentKey, uint Version);
 public sealed record MoveItemRequest(string? AfterKey, string? BeforeKey, Guid? SprintId, Guid? TeamId, string? ParentKey, uint Version, bool RemoveSprint = false);
 /// <summary>
 /// Moves a card on its team board. Name the destination either by state (toStateId, with an
-/// optional toColumnId when several columns show that state) or by column name, as agents do.
+/// optional toColumnId when several columns show that state), by column id alone (the server
+/// picks a state of that column the workflow allows), or by column name, as agents do.
 /// </summary>
 public sealed record BoardMoveRequest(Guid? ToStateId, string? AfterKey, uint Version, bool Force = false, Guid? ToColumnId = null, string? Column = null);
 public sealed record BacklogNode(WorkItemView Item, IReadOnlyList<BacklogNode> Children);
@@ -594,8 +595,6 @@ public static class WorkItemEndpoints
         var to = await db.WorkflowStates.FirstOrDefaultAsync(x => x.Id == request.ToStateId, ct); if (to is null || !await db.Workflows.AnyAsync(w => w.Id == to.WorkflowId && w.ProjectId == item.ProjectId, ct)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["toStateId"] = ["Unknown project workflow state."] });
         var from = await db.WorkflowStates.FindAsync([item.StateId], ct); var transitions = db.WorkflowTransitions.Where(x => x.WorkflowId == to.WorkflowId); if (await transitions.AnyAsync(ct) && !await transitions.AnyAsync(x => x.ToStateId == to.Id && (x.FromStateId == null || x.FromStateId == item.StateId), ct)) return Results.Problem("That transition is not allowed.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
         item.Transition(to.Id, to.Category, user.UserId!, clock.GetUtcNow());
-        if (to.Category == WorkflowStateCategory.Completed && item.Type is WorkItemType.Task or WorkItemType.Bug)
-            item.RemainingHours = 0;
         await db.SaveChangesAsync(ct); return Results.Ok((await ViewsAsync(db, user.UserId!, [item], new Dictionary<Guid, WorkflowState> { [to.Id] = to }, ct))[0]);
     }
 

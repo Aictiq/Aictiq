@@ -302,6 +302,8 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         ChangeTracker.DetectChanges();
+        // Before history and scope staging, so both see the zeroed hours.
+        await StageCompletedHoursAsync(cancellationToken);
         var actorId = currentUser?.UserId;
         if (!string.IsNullOrWhiteSpace(actorId)) await StageHistoryAsync(actorId, cancellationToken);
         await StageCancellationScopeAsync(cancellationToken);
@@ -346,6 +348,22 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
         var saved = await SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprintId && x.ItemId == itemId)
             .SumAsync(x => x.Change == SprintScopeChange.Added ? 1 : -1, cancellationToken);
         return saved + staged > 0;
+    }
+
+    /// <summary>
+    /// A completed item has no work left: a move into a Completed-category state sets its
+    /// remaining hours to 0. Staged here so every path that changes a state (board, bulk,
+    /// PATCH, transition, MCP, automations) does it, and a PATCH that echoes the old hours
+    /// next to the new state cannot put them back.
+    /// </summary>
+    private async Task StageCompletedHoursAsync(CancellationToken cancellationToken)
+    {
+        var changed = ChangeTracker.Entries<WorkItem>()
+            .Where(x => x.State == EntityState.Modified && x.Entity.RemainingHours is not (null or 0m) && x.Property(p => p.StateId).IsModified).ToList();
+        foreach (var entry in changed)
+            if (await StateCategoryAsync(entry.Entity.StateId, cancellationToken) == WorkflowStateCategory.Completed)
+                entry.Entity.RemainingHours = 0;
+        if (changed.Count > 0) ChangeTracker.DetectChanges();
     }
 
     /// <summary>

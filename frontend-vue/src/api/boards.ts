@@ -40,7 +40,7 @@ export const getBoard = (slug: string, teamId: string, options: BoardQuery = {})
 export const updateBoard = (slug: string, teamId: string, body: UpdateBoard) =>
   apiFetch<Board>(base(slug, teamId), { method: 'PUT', body })
 
-export const boardMove = (slug: string, key: string, body: { toStateId: string; toColumnId?: string; afterKey?: string | null; version: number; force?: boolean }) =>
+export const boardMove = (slug: string, key: string, body: { toStateId?: string; toColumnId?: string; afterKey?: string | null; version: number; force?: boolean }) =>
   apiFetch<WorkItem>(`/orgs/${slug}/items/${key}/board-move`, { method: 'POST', body })
 
 /**

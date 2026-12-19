@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { moveTaskboardTask, taskboardColumns } from '@/lib/taskboard'
+import {
+  moveTaskboardTask,
+  readTaskboardColumns,
+  taskboardColumns,
+  writeTaskboardColumns,
+} from '@/lib/taskboard'
 import type { SprintTaskboard } from '@/api/sprints'
 import type { WorkItem } from '@/api/items'
 
@@ -67,5 +72,25 @@ describe('taskboard transforms', () => {
     expect(source.rows[0]!.cells[0]!.tasks).toHaveLength(1)
     expect(next.rows[0]!.cells[0]!.tasks).toHaveLength(0)
     expect(next.rows[0]!.cells[1]!.tasks[0]!.stateId).toBe('state-doing')
+  })
+})
+
+describe('taskboard columns preference', () => {
+  it('defaults to categories and remembers board columns per user', () => {
+    localStorage.clear()
+    expect(readTaskboardColumns('ana')).toBe('categories')
+    writeTaskboardColumns('ana', 'board')
+    expect(readTaskboardColumns('ana')).toBe('board')
+    expect(readTaskboardColumns('marko')).toBe('categories')
+    writeTaskboardColumns('ana', 'categories')
+    expect(readTaskboardColumns('ana')).toBe('categories')
+  })
+  it('keeps the task state on a drop by board column, which the server resolves', () => {
+    const source = board()
+    const next = moveTaskboardTask(source, source.rows[0]!.cells[0]!.tasks[0]!, {
+      cellKey: 'doing',
+    })
+    expect(next.rows[0]!.cells[1]!.tasks[0]!.stateId).toBe('todo')
+    expect(next.rows[0]!.cells[1]!.remainingHours).toBe(3)
   })
 })

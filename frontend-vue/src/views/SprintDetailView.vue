@@ -16,7 +16,12 @@ import {
   updateSprintCapacity,
   type SprintCapacityMember,
   type Sprint,
+  type TaskboardCell,
+  type TaskboardColumns,
 } from '@/api/sprints'
+import { listProjectMembers } from '@/api/projects'
+import AssigneeSelect from '@/components/items/AssigneeSelect.vue'
+import { useSessionStore } from '@/stores/session'
 import AppShell from '@/components/shell/AppShell.vue'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
 import { getTeam } from '@/api/teams'
@@ -24,7 +29,12 @@ import { lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 import { useItemModal } from '@/composables/useItemModal'
 import { useToast } from '@/composables/useToast'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
-import { moveTaskboardTask, taskboardColumns } from '@/lib/taskboard'
+import {
+  moveTaskboardTask,
+  readTaskboardColumns,
+  taskboardColumns,
+  writeTaskboardColumns,
+} from '@/lib/taskboard'
 import ChartCard from '@/components/analytics/ChartCard.vue'
 import { getBurndown, getSprintHealth } from '@/api/analytics'
 import { burndownOption } from '@/lib/analytics'
@@ -33,11 +43,18 @@ const props = defineProps<{ slug: string; projectKey: string; teamId: string; sp
 const client = useQueryClient()
 const toast = useToast()
 const itemModal = useItemModal()
+const session = useSessionStore()
 const tab = ref<'taskboard' | 'capacity' | 'insights' | 'report'>('taskboard')
 const burndownUnit = ref<'points' | 'hours'>('points')
 const dragged = ref<WorkItem | null>(null)
 const creatingFor = ref<string | null>(null)
 const newTaskTitle = ref('')
+const newTaskEstimate = ref<number | ''>('')
+// Columns by state category, or the team board's own columns (every workflow state a board
+// column maps, In Review included). Each person's choice, remembered in this browser.
+const columnMode = ref<TaskboardColumns>(readTaskboardColumns(session.user?.id))
+watch(columnMode, (mode) => writeTaskboardColumns(session.user?.id, mode))
+const assigningIds = ref(new Set<string>())
 const creating = ref(false)
 const completing = ref(false)
 // Where unfinished work goes on completion: 'next' (the next planned sprint, created when
@@ -64,11 +81,22 @@ const boardQuery = useQuery({
   queryFn: () => getBoard(props.slug, props.teamId, { take: 0 }),
 })
 // Every sprint query key carries 'sprint': realtime pushes invalidate on that part.
-const taskboardKey = computed(() => ['taskboard', props.slug, props.sprintId, 'sprint'])
+const taskboardKey = computed(() => [
+  'taskboard',
+  props.slug,
+  props.sprintId,
+  columnMode.value,
+  'sprint',
+])
 const taskboard = useQuery({
   queryKey: taskboardKey,
-  queryFn: () => getSprintTaskboard(props.slug, props.sprintId),
+  queryFn: () => getSprintTaskboard(props.slug, props.sprintId, { columns: columnMode.value }),
 })
+const membersQuery = useQuery({
+  queryKey: computed(() => ['project-members', props.slug, props.projectKey]),
+  queryFn: () => listProjectMembers(props.slug, props.projectKey),
+})
+const members = computed(() => membersQuery.data.value ?? [])
 const capacityKey = computed(() => ['capacity', props.slug, props.sprintId, 'sprint'])
 const capacity = useQuery({
   queryKey: capacityKey,
@@ -155,7 +183,7 @@ const openSprints = computed(() =>
 
 async function invalidate() {
   await Promise.all([
-    client.invalidateQueries({ queryKey: taskboardKey.value }),
+    client.invalidateQueries({ queryKey: ['taskboard', props.slug, props.sprintId] }),
     client.invalidateQueries({ queryKey: capacityKey.value }),
     client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'sprint'] }),
     client.invalidateQueries({ queryKey: ['sprint-report', props.slug, props.sprintId] }),
@@ -164,21 +192,43 @@ async function invalidate() {
 function targetState(cell: { category: string | null }) {
   return workflow.data.value?.states.find((state) => state.category === cell.category)?.id ?? null
 }
-async function move(task: WorkItem, cell: { key: string; category: string | null }) {
-  const stateId = targetState(cell)
-  if (!stateId || task.stateId === stateId || !taskboard.data.value) return
+// A board column is named by id alone: the server picks the column's state the workflow
+// allows from the task's current one, and applies the board's WIP limit, as on the board.
+async function move(task: WorkItem, cell: TaskboardCell) {
+  if (!taskboard.data.value || cell.tasks.some((entry) => entry.id === task.id)) return
+  const columnId = cell.columnId ?? undefined
+  const stateId = columnId ? undefined : (targetState(cell) ?? undefined)
+  if (!columnId && (!stateId || task.stateId === stateId)) return
   const snapshot = taskboard.data.value
-  client.setQueryData(
-    taskboardKey.value,
-    moveTaskboardTask(snapshot, task, { cellKey: cell.key, stateId }),
-  )
+  const key = taskboardKey.value
+  client.setQueryData(key, moveTaskboardTask(snapshot, task, { cellKey: cell.key, stateId }))
   try {
     if (!boardQuery.data.value) await boardQuery.refetch()
-    await boardMove(props.slug, task.key, { toStateId: stateId, version: task.version })
+    await boardMove(
+      props.slug,
+      task.key,
+      columnId
+        ? { toColumnId: columnId, version: task.version }
+        : { toStateId: stateId!, version: task.version },
+    )
     await invalidate()
   } catch (error) {
-    client.setQueryData(taskboardKey.value, snapshot)
+    client.setQueryData(key, snapshot)
     toast.error(error, 'The task could not be moved.')
+  }
+}
+async function changeAssignee(task: WorkItem, assigneeId: string | null) {
+  if (task.assigneeId === assigneeId || assigningIds.value.has(task.id)) return
+  assigningIds.value = new Set([...assigningIds.value, task.id])
+  try {
+    await editItem(props.slug, task, { assigneeId })
+    await invalidate()
+  } catch (error) {
+    toast.error(error, 'The assignment could not be changed.')
+  } finally {
+    const next = new Set(assigningIds.value)
+    next.delete(task.id)
+    assigningIds.value = next
   }
 }
 async function saveHours(task: WorkItem, event: Event) {
@@ -193,20 +243,25 @@ async function saveHours(task: WorkItem, event: Event) {
 }
 async function createTask(parentKey: string) {
   if (!newTaskTitle.value.trim()) return
+  const estimate = newTaskEstimate.value === '' ? null : Number(newTaskEstimate.value)
+  if (estimate !== null && (!Number.isFinite(estimate) || estimate < 0)) return
   creating.value = true
   try {
     const parent = await getItem(props.slug, parentKey)
+    // The server starts a task's remaining hours at its estimate.
     const task = await createItem(props.slug, props.projectKey, {
       type: 'task',
       title: newTaskTitle.value.trim(),
       parentId: parent.id,
       teamId: props.teamId,
+      ...(estimate !== null ? { estimateHours: estimate } : {}),
     })
     await import('@/api/items').then(({ moveItem }) =>
       moveItem(props.slug, task.key, { sprintId: props.sprintId, version: task.version }),
     )
     creatingFor.value = null
     newTaskTitle.value = ''
+    newTaskEstimate.value = ''
     await invalidate()
   } catch (error) {
     toast.error(error, 'The task could not be created.')
@@ -360,13 +415,40 @@ async function complete() {
           </button>
         </nav>
         <section v-if="tab === 'taskboard'" class="mt-5 overflow-x-auto">
+          <div
+            class="mb-3 flex items-center justify-end gap-2 text-xs"
+            role="group"
+            aria-label="Taskboard columns"
+          >
+            <span class="text-muted-foreground">Columns</span>
+            <span class="border-border inline-flex overflow-hidden rounded border">
+              <button
+                v-for="entry in [
+                  ['categories', 'Categories'],
+                  ['board', 'Board columns'],
+                ] as const"
+                :key="entry[0]"
+                type="button"
+                class="px-2 py-1"
+                :class="
+                  columnMode === entry[0]
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-background text-muted-foreground hover:text-foreground'
+                "
+                :aria-pressed="columnMode === entry[0]"
+                @click="columnMode = entry[0]"
+              >
+                {{ entry[1] }}
+              </button>
+            </span>
+          </div>
           <p v-if="taskboard.isError.value" class="text-destructive">
             The taskboard could not be loaded.
           </p>
           <table v-else class="border-border w-full min-w-[52rem] border-collapse border text-sm">
             <thead>
               <tr class="bg-muted/50">
-                <th class="border-border w-64 border p-3 text-left font-medium">Story</th>
+                <th class="border-border w-64 min-w-48 border p-3 text-left font-medium">Story</th>
                 <th
                   v-for="column in columns"
                   :key="column.key"
@@ -415,9 +497,18 @@ async function complete() {
                   >
                     <input
                       v-model="newTaskTitle"
-                      class="border-input min-w-0 rounded border px-2 py-1 text-xs"
+                      class="border-input min-w-0 flex-1 rounded border px-2 py-1 text-xs"
                       placeholder="Task title"
+                      aria-label="Task title"
                       autofocus
+                    /><input
+                      v-model="newTaskEstimate"
+                      type="number"
+                      min="0"
+                      step="0.25"
+                      class="border-input w-16 rounded border px-1 py-1 text-xs"
+                      placeholder="Est. h"
+                      aria-label="Estimate (hours)"
                     /><button
                       class="bg-primary text-primary-foreground rounded px-2 text-xs"
                       :disabled="creating"
@@ -457,10 +548,21 @@ async function complete() {
                         min="0"
                         step="0.25"
                         class="border-input w-16 rounded border px-1 py-0.5"
+                        :aria-label="`Remaining hours for ${task.key}`"
                         @change="saveHours(task, $event)"
                       />
-                      h</label
+                      h<span v-if="task.estimateHours != null" class="ml-auto whitespace-nowrap"
+                        >of {{ task.estimateHours }}h</span
+                      ></label
                     >
+                    <AssigneeSelect
+                      class="mt-2 w-full"
+                      :model-value="task.assigneeId"
+                      :members="members"
+                      :label="`Assignee for ${task.key}`"
+                      :disabled="assigningIds.has(task.id) || membersQuery.isPending.value"
+                      @change="changeAssignee(task, $event)"
+                    />
                   </div>
                 </td>
               </tr>

@@ -100,6 +100,8 @@ export interface CreateItem {
   stateId?: string | null
   priority?: WorkItemPriority
   labelIds?: string[]
+  /** For a task or bug, the remaining hours start at the estimate. */
+  estimateHours?: number | null
 }
 
 export const listProjectItems = (

@@ -50,18 +50,26 @@ public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext ten
         if (item.Version != request.Version) return BoardMoveResult.Failed(BoardMoveError.VersionConflict, "conflict: version changed");
 
         var board = await BoardEndpoints.FindAsync(db, item.TeamId.Value, ct);
+        // A column named (by an agent) or given by id without a state (a taskboard drop): the
+        // state is picked from the column's states under the workflow's rules.
+        var byColumn = request.Column is not null || request is { ToStateId: null, ToColumnId: not null };
         if (board is null)
-            return request.Column is not null
+            return byColumn
                 ? BoardMoveResult.Failed(BoardMoveError.NoBoard, "The item's team has no board.")
                 : BoardMoveResult.Failed(BoardMoveError.Validation, "The target state is not on this team's board.", "toStateId");
 
         BoardColumnConfig column;
         WorkflowState target;
-        if (request.Column is not null)
+        if (byColumn)
         {
-            var (named, unnamed) = ColumnByName(board, request.Column);
-            if (unnamed is not null) return new(null, null, null, unnamed);
-            column = named!;
+            if (request.Column is not null)
+            {
+                var (named, unnamed) = ColumnByName(board, request.Column);
+                if (unnamed is not null) return new(null, null, null, unnamed);
+                column = named!;
+            }
+            else if (BoardEndpoints.ColumnFor(board, request.ToColumnId) is { } found) column = found;
+            else return BoardMoveResult.Failed(BoardMoveError.Validation, "The target column is not on this team's board.", "toColumnId");
             var states = await db.WorkflowStates.Where(x => column.StateIds.Contains(x.Id)
                 && db.Workflows.Any(w => w.Id == x.WorkflowId && w.ProjectId == item.ProjectId)).ToDictionaryAsync(x => x.Id, ct);
             var workflowIds = states.Values.Select(x => x.WorkflowId).Distinct().ToArray();
@@ -114,7 +122,6 @@ public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext ten
         item.BoardColumnId = column.Id;
         item.Rank = rank;
         item.Moved(user.UserId!);
-        if (target.Category == WorkflowStateCategory.Completed && item.Type is WorkItemType.Task or WorkItemType.Bug) item.RemainingHours = 0;
         try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
         catch (DbUpdateConcurrencyException) { return BoardMoveResult.Failed(BoardMoveError.VersionConflict, "conflict: version changed"); }
         return new(item, target, column, null);

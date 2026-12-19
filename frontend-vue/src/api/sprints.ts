@@ -88,7 +88,12 @@ export interface TaskboardCell {
   category: string | null
   remainingHours: number
   tasks: WorkItem[]
+  /** The team board column the cell shows, when the taskboard is grouped by board columns. */
+  columnId?: string | null
 }
+
+/** Columns by state category (Proposed, Active, Completed), or the team board's own columns. */
+export type TaskboardColumns = 'categories' | 'board'
 
 export interface TaskboardRow {
   parentKey: string | null
@@ -188,9 +193,16 @@ export const updateSprintCapacity = (
     body: { members },
   })
 
-export const getSprintTaskboard = (slug: string, sprintId: string, stateIds?: string[]) =>
+export const getSprintTaskboard = (
+  slug: string,
+  sprintId: string,
+  options: { stateIds?: string[]; columns?: TaskboardColumns } = {},
+) =>
   apiFetch<SprintTaskboard>(`/orgs/${slug}/sprints/${sprintId}/taskboard`, {
-    query: stateIds?.length ? { stateIds: stateIds.join(',') } : undefined,
+    query: {
+      ...(options.stateIds?.length ? { stateIds: options.stateIds.join(',') } : {}),
+      ...(options.columns === 'board' ? { columns: 'board' } : {}),
+    },
   })
 
 export const getTeamVelocity = (slug: string, teamId: string, last = 6) =>
