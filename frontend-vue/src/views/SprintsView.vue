@@ -3,8 +3,9 @@ import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { CalendarPlus, Pencil, Play, Trash2 } from '@lucide/vue'
 
-import { deleteSprint, listSprints, startSprint, type Sprint } from '@/api/sprints'
+import { deleteSprint, listSprints, type Sprint } from '@/api/sprints'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
+import SprintStartDialog from '@/components/sprints/SprintStartDialog.vue'
 import SprintVelocityChart from '@/components/sprints/SprintVelocityChart.vue'
 import { getTeam, type Team } from '@/api/teams'
 import AppShell from '@/components/shell/AppShell.vue'
@@ -16,6 +17,8 @@ const client = useQueryClient()
 const toast = useToast()
 const dialogOpen = ref(false)
 const editing = ref<Sprint | null>(null)
+const starting = ref<Sprint | null>(null)
+const startOpen = ref(false)
 const team = useQuery<Team>({
   queryKey: computed(() => ['team', props.slug, props.projectKey, props.teamId]),
   queryFn: () => getTeam(props.slug, props.projectKey, props.teamId),
@@ -39,14 +42,9 @@ function edit(sprint: Sprint) {
   editing.value = sprint
   dialogOpen.value = true
 }
-async function start(sprint: Sprint) {
-  try {
-    await startSprint(props.slug, sprint.id)
-    await client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'sprint'] })
-    toast.success(`${sprint.name} started.`)
-  } catch (error) {
-    toast.error(error, 'The sprint could not be started.')
-  }
+function start(sprint: Sprint) {
+  starting.value = sprint
+  startOpen.value = true
 }
 async function remove(sprint: Sprint) {
   const planned = sprint.progress.totalItems
@@ -170,6 +168,15 @@ async function remove(sprint: Sprint) {
       :sprints="sprintList"
       :sprint-length-days="team.data.value?.sprintLengthDays ?? 14"
       @saved="client.invalidateQueries({ queryKey: [slug, teamId, 'sprint'] })"
+    />
+    <SprintStartDialog
+      v-if="canManage && starting"
+      v-model:open="startOpen"
+      :slug="slug"
+      :sprint="starting"
+      :sprints="sprintList"
+      :estimation-unit="team.data.value?.estimationUnit ?? 'points'"
+      @started="client.invalidateQueries({ queryKey: [slug, teamId, 'sprint'] })"
     />
   </AppShell>
 </template>

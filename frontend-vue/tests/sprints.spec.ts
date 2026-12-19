@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest'
 import type { Sprint } from '@/api/sprints'
 import {
   addDays,
+  alignedToToday,
+  daysBetween,
   endsOnFromLastDay,
   lastDayOf,
   localToday,
   newSprintDefaults,
   nextSprintName,
+  overlappingSprint,
   sprintPercent,
 } from '@/lib/sprints'
 
@@ -81,5 +84,35 @@ describe('sprint progress', () => {
       },
     })
     expect(sprintPercent(completed)).toBe(33)
+  })
+})
+
+describe('starting on another day', () => {
+  it('moves both dates by the same number of days', () => {
+    expect(daysBetween('2030-03-04', '2030-03-18')).toBe(14)
+    expect(alignedToToday(sprint({}), '2030-02-27')).toEqual({
+      startsOn: '2030-02-27',
+      endsOn: '2030-03-13',
+    })
+    expect(alignedToToday(sprint({}), '2030-03-06')).toEqual({
+      startsOn: '2030-03-06',
+      endsOn: '2030-03-20',
+    })
+  })
+
+  it('finds the other sprint new dates would run into, back to back is fine', () => {
+    const next = sprint({
+      id: 'next',
+      name: 'Sprint 2',
+      startsOn: '2030-03-18',
+      endsOn: '2030-04-01',
+    })
+    const sprints = [sprint({}), next]
+    expect(overlappingSprint(sprints, 's', { startsOn: '2030-03-06', endsOn: '2030-03-20' })).toBe(
+      next,
+    )
+    expect(
+      overlappingSprint(sprints, 's', { startsOn: '2030-03-02', endsOn: '2030-03-18' }),
+    ).toBeUndefined()
   })
 })

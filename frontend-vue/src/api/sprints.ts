@@ -167,8 +167,16 @@ export const createSprint = (slug: string, teamId: string, body: CreateSprint) =
 export const updateSprint = (slug: string, sprintId: string, body: UpdateSprint) =>
   apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}`, { method: 'PATCH', body })
 
-export const startSprint = (slug: string, sprintId: string) =>
-  apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}/start`, { method: 'POST' })
+/** Without dates the sprint keeps its planned ones; endsOn is exclusive, as everywhere. */
+export const startSprint = (
+  slug: string,
+  sprintId: string,
+  dates?: { startsOn: string; endsOn: string },
+) =>
+  apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}/start`, {
+    method: 'POST',
+    ...(dates ? { body: dates } : {}),
+  })
 
 export const completeSprint = (slug: string, sprintId: string, body: CompleteSprint) =>
   apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}/complete`, { method: 'POST', body })

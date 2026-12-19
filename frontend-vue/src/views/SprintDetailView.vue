@@ -12,7 +12,6 @@ import {
   getSprintReport,
   getSprintTaskboard,
   listSprints,
-  startSprint,
   updateSprintCapacity,
   type SprintCapacityMember,
   type Sprint,
@@ -24,6 +23,7 @@ import AssigneeSelect from '@/components/items/AssigneeSelect.vue'
 import { useSessionStore } from '@/stores/session'
 import AppShell from '@/components/shell/AppShell.vue'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
+import SprintStartDialog from '@/components/sprints/SprintStartDialog.vue'
 import { getTeam } from '@/api/teams'
 import { lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 import { useItemModal } from '@/composables/useItemModal'
@@ -61,6 +61,7 @@ const completing = ref(false)
 // there is none), 'backlog', or a specific open sprint's id.
 const carryTo = ref('next')
 const editingSprint = ref(false)
+const startOpen = ref(false)
 
 const sprintQuery = useQuery({
   queryKey: computed(() => [props.slug, props.teamId, 'sprint', 'sprints']),
@@ -302,15 +303,6 @@ async function changeParentState(parent: WorkItem, event: Event) {
     await invalidate()
   }
 }
-async function start() {
-  try {
-    await startSprint(props.slug, props.sprintId)
-    await invalidate()
-    toast.success('Sprint started.')
-  } catch (error) {
-    toast.error(error, 'The sprint could not be started.')
-  }
-}
 function openComplete() {
   carryTo.value = 'next'
   completing.value = true
@@ -372,7 +364,7 @@ async function complete() {
               <button
                 v-if="sprint.state === 'planned' && !activeSprintExists"
                 class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
-                @click="start"
+                @click="startOpen = true"
               >
                 <Play class="size-4" /> Start sprint
               </button>
@@ -850,6 +842,15 @@ async function complete() {
       :sprints="sprintQuery.data.value ?? []"
       :sprint-length-days="team.data.value?.sprintLengthDays ?? 14"
       @saved="invalidate"
+    />
+    <SprintStartDialog
+      v-if="sprint && canManage && sprint.state === 'planned'"
+      v-model:open="startOpen"
+      :slug="slug"
+      :sprint="sprint"
+      :sprints="sprintQuery.data.value ?? []"
+      :estimation-unit="team.data.value?.estimationUnit ?? 'points'"
+      @started="invalidate"
     />
   </AppShell>
 </template>

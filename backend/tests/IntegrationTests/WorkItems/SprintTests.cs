@@ -274,6 +274,45 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
     }
 
     [Fact]
+    public async Task a_sprint_started_early_can_move_to_its_start_day_and_keep_its_length()
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, "Early", new DateOnly(2032, 3, 8), new DateOnly(2032, 3, 22));
+        await AssignAsync(await CreateAsync(WorkItemType.Bug, "Committed work"), team.Id, sprint.Id, UserId);
+
+        var backwards = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/start",
+            new StartSprintRequest(new DateOnly(2032, 3, 10), new DateOnly(2032, 3, 10)), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, backwards.StatusCode);
+
+        var started = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/start",
+            new StartSprintRequest(new DateOnly(2032, 3, 3), new DateOnly(2032, 3, 17)), ApiTestContext.Json, CancellationToken);
+        started.EnsureSuccessStatusCode();
+        var view = (await started.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal((SprintState.Active, new DateOnly(2032, 3, 3), new DateOnly(2032, 3, 17), 14), (view.State, view.StartsOn, view.EndsOn, view.DaysLeft));
+        Assert.Equal(1, view.Outcome?.CommittedItems);
+    }
+
+    [Fact]
+    public async Task new_start_dates_that_overlap_another_sprint_refuse_the_start_and_no_body_keeps_the_plan()
+    {
+        var team = await TeamAsync();
+        var late = await CreateSprintAsync(team.Id, "Late", new DateOnly(2032, 4, 5), new DateOnly(2032, 4, 19));
+        var next = await CreateSprintAsync(team.Id, "Next", new DateOnly(2032, 4, 19), new DateOnly(2032, 5, 3));
+
+        var overlapping = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{late.Id}/start",
+            new StartSprintRequest(new DateOnly(2032, 4, 9), new DateOnly(2032, 4, 23)), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, overlapping.StatusCode);
+        var unchanged = await Client.GetFromJsonAsync<SprintView>($"/api/v1/orgs/work-items/sprints/{late.Id}", ApiTestContext.Json, CancellationToken);
+        Assert.Equal((SprintState.Planned, late.StartsOn, late.EndsOn), (unchanged!.State, unchanged.StartsOn, unchanged.EndsOn));
+
+        var started = await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{late.Id}/start", null, CancellationToken);
+        started.EnsureSuccessStatusCode();
+        var view = (await started.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal((SprintState.Active, late.StartsOn, late.EndsOn), (view.State, view.StartsOn, view.EndsOn));
+        Assert.Equal(SprintState.Planned, (await Client.GetFromJsonAsync<SprintView>($"/api/v1/orgs/work-items/sprints/{next.Id}", ApiTestContext.Json, CancellationToken))!.State);
+    }
+
+    [Fact]
     public async Task a_story_and_its_task_planned_together_in_bulk_both_take_the_whole_set()
     {
         var team = await TeamAsync();

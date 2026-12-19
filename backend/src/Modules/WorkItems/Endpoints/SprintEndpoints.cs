@@ -20,6 +20,11 @@ public sealed record SprintView(Guid Id, Guid TeamId, string Name, string Goal, 
     SprintState State, bool AutoCreateNext, int DaysLeft, SprintProgress Progress, uint Version, SprintOutcome? Outcome = null);
 public sealed record CreateSprintRequest(string? Name, string? Goal, DateOnly StartsOn, DateOnly EndsOn, bool AutoCreateNext = false);
 public sealed record UpdateSprintRequest(string? Name, string? Goal, DateOnly? StartsOn, DateOnly? EndsOn, bool? AutoCreateNext, uint Version);
+/// <summary>
+/// Optional dates a sprint takes as it starts, typically "today, same length" when a team starts
+/// early or late. Either may be left out to keep the planned one; the body itself is optional.
+/// </summary>
+public sealed record StartSprintRequest(DateOnly? StartsOn, DateOnly? EndsOn);
 /// <param name="MoveUnfinishedToNextSprint">Carry unfinished work into the team's next planned sprint, creating one when there is none.</param>
 public sealed record CompleteSprintRequest(Guid? MoveUnfinishedTo, bool MoveUnfinishedToBacklog = false, bool MoveUnfinishedToNextSprint = false);
 public enum SprintItemOutcome { Completed, CarriedOver, Cancelled, RemovedMidSprint, Open }
@@ -185,11 +190,13 @@ public static class SprintEndpoints
         return Results.NoContent();
     }
 
-    internal static async Task<IResult> Start(Guid sprintId, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    internal static async Task<IResult> Start(Guid sprintId, HttpContext http, StartSprintRequest? request, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         var sprint = await db.Sprints.FirstOrDefaultAsync(x => x.Id == sprintId, ct); if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
+        var starts = request?.StartsOn ?? sprint.StartsOn; var ends = request?.EndsOn ?? sprint.EndsOn;
+        if (Invalid(sprint.Name, starts, ends) is { } invalid) return invalid;
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         int changed;
@@ -203,11 +210,15 @@ public static class SprintEndpoints
         catch (Npgsql.PostgresException ex) when (ex.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation) { changed = 0; }
         if (changed == 0) return Results.Problem("A sprint is already active or this sprint changed.", statusCode: 409);
         db.ChangeTracker.Clear(); var started = await db.Sprints.SingleAsync(x => x.Id == sprintId, ct);
+        // New dates land with the start: an overlap with another sprint of the team rolls it all back.
+        if (ends != started.EndsOn) started.EndingReminderSentAt = null;
+        started.StartsOn = starts; started.EndsOn = ends;
         var items = await OpenScopeAsync(db, sprintId, ct);
         await RebaselineAsync(db, sprintId, items, now, ct);
         started.CommittedItems = items.Count; started.CommittedPoints = items.Sum(x => x.Points ?? 0);
         started.Started(team.ProjectId, user.UserId); started.Changed(team.ProjectId, user.UserId!);
-        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+        try { await db.SaveChangesAsync(ct); } catch (DbUpdateException ex) when (IsOverlap(ex)) { return Overlap(); }
+        await transaction.CommitAsync(ct);
         return Results.Ok((await ViewsAsync(db, [started], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
     }
 

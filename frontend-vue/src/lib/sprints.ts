@@ -20,6 +20,32 @@ export function localToday(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
+/** Calendar days between two ISO dates (b minus a). */
+export function daysBetween(a: string, b: string): number {
+  const utc = (iso: string) => {
+    const [year, month, day] = iso.split('-').map(Number)
+    return Date.UTC(year!, month! - 1, day!)
+  }
+  return Math.round((utc(b) - utc(a)) / 86_400_000)
+}
+
+/** A sprint moved to start today with the same length (endsOn stays exclusive). */
+export function alignedToToday(sprint: Pick<Sprint, 'startsOn' | 'endsOn'>, today = localToday()) {
+  return { startsOn: today, endsOn: addDays(sprint.endsOn, daysBetween(sprint.startsOn, today)) }
+}
+
+/** The team's other sprint the dates would overlap, if any: the API refuses them with a 409. */
+export function overlappingSprint(
+  sprints: Sprint[],
+  sprintId: string,
+  dates: { startsOn: string; endsOn: string },
+): Sprint | undefined {
+  return sprints.find(
+    (other) =>
+      other.id !== sprintId && other.startsOn < dates.endsOn && dates.startsOn < other.endsOn,
+  )
+}
+
 /** "Sprint 7" is followed by "Sprint 8", keeping zero padding ("Sprint 09" -> "Sprint 10"). */
 export function nextSprintName(previous: string | undefined): string {
   const match = previous?.match(/^(.*?)(\d+)\s*$/)

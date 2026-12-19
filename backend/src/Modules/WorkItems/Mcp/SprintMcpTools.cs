@@ -42,9 +42,10 @@ public sealed class SprintMcpTools(WorkItemsDbContext db, TenancyDbContext tenan
             db, tenancy, access, user, tenant, clock, cancellationToken), $"team '{team}' not found or no access");
 
     [McpServerTool(Name = "start_sprint")]
-    [Description("Starts a planned sprint, fixing what it committed to. A team has one active sprint at a time.")]
-    public async Task<SprintView> StartSprint(Guid id, CancellationToken cancellationToken = default) =>
-        await McpHttpResults.RunAsync<SprintView>(() => SprintEndpoints.Start(id, Http, db, tenancy, access, user, clock, cancellationToken), NotFound(id));
+    [Description("Starts a planned sprint, fixing what it committed to. A team has one active sprint at a time. startsOn and endsOn (yyyy-MM-dd, endsOn exclusive) optionally move its dates as it starts, for example to today with the same length when it starts early or late; left out, the planned dates stay.")]
+    public async Task<SprintView> StartSprint(Guid id, DateOnly? startsOn = null, DateOnly? endsOn = null, CancellationToken cancellationToken = default) =>
+        await McpHttpResults.RunAsync<SprintView>(() => SprintEndpoints.Start(id, Http, startsOn is null && endsOn is null ? null : new StartSprintRequest(startsOn, endsOn),
+            db, tenancy, access, user, clock, cancellationToken), NotFound(id));
 
     [McpServerTool(Name = "complete_sprint")]
     [Description("Completes the active sprint. Finished and cancelled work stays in it. moveUnfinishedTo decides where unfinished work goes: next (the team's next planned sprint, created when there is none), backlog, or the id of another open sprint of the team. Omitted, it goes to the next sprint when the sprint has autoCreateNext, otherwise to the backlog.")]
