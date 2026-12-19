@@ -50,9 +50,12 @@ public sealed class DashboardTests(PostgresFixture postgres, GarageFixture garag
         Assert.Equal(sprint.Id, health.GetProperty("sprint").GetProperty("id").GetGuid());
         Assert.Equal(33.3m, health.GetProperty("health").GetProperty("percentDone").GetDecimal());
 
-        // No daily sample exists yet: today is read live, and the days still ahead stay empty.
+        // No daily sample exists yet: today is read live, and the days before and still ahead
+        // stay empty rather than dropping to zero. The end date closes the sprint.
         var days = Data("burndown").GetProperty("days").EnumerateArray().ToList();
-        Assert.Equal(7, days.Count);
+        Assert.Equal(8, days.Count);
+        Assert.All(days.Where(day => DateOnly.Parse(day.GetProperty("day").GetString()!) < today),
+            day => Assert.Equal(JsonValueKind.Null, day.GetProperty("remaining").ValueKind));
         Assert.Equal(10m, days[0].GetProperty("idealRemaining").GetDecimal());
         Assert.Equal(5m, days.Single(day => day.GetProperty("day").GetString() == today.ToString("yyyy-MM-dd")).GetProperty("remaining").GetDecimal());
         Assert.All(days.Where(day => DateOnly.Parse(day.GetProperty("day").GetString()!) > today),

@@ -304,7 +304,80 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
         ChangeTracker.DetectChanges();
         var actorId = currentUser?.UserId;
         if (!string.IsNullOrWhiteSpace(actorId)) await StageHistoryAsync(actorId, cancellationToken);
+        await StageCancellationScopeAsync(cancellationToken);
         return await base.SaveChangesAsync(cancellationToken);
+    }
+
+    private Dictionary<Guid, WorkflowStateCategory>? _stateCategories;
+
+    /// <summary>A workflow state's category, remembered for the life of this context.</summary>
+    internal async Task<WorkflowStateCategory?> StateCategoryAsync(Guid stateId, CancellationToken cancellationToken)
+    {
+        _stateCategories ??= [];
+        if (_stateCategories.TryGetValue(stateId, out var known)) return known;
+        var category = await WorkflowStates.AsNoTracking().Where(x => x.Id == stateId)
+            .Select(x => (WorkflowStateCategory?)x.Category).FirstOrDefaultAsync(cancellationToken);
+        if (category is { } found) _stateCategories[stateId] = found;
+        return category;
+    }
+
+    /// <summary>Whether the item was cancelled (in a Removed-category state) before the changes now being made to it.</summary>
+    internal async Task<bool> WasCancelledAsync(WorkItem item, CancellationToken cancellationToken)
+    {
+        var entry = Entry(item);
+        var stateId = entry.State is EntityState.Added or EntityState.Detached ? item.StateId : entry.Property(x => x.StateId).OriginalValue;
+        return await StateCategoryAsync(stateId, cancellationToken) == WorkflowStateCategory.Removed;
+    }
+
+    /// <summary>
+    /// Whether an item's estimate counts in a sprint's scope right now: the effect of its
+    /// latest scope entry, counting entries staged in this unit of work.
+    /// </summary>
+    internal async Task<bool> CountsInScopeAsync(Guid sprintId, Guid itemId, CancellationToken cancellationToken)
+    {
+        // Staged entries are newer than any saved one. A re-estimate stages a removal and an
+        // add together and leaves the item counted, so any staged add means it counts.
+        var staged = ChangeTracker.Entries<SprintScopeLog>()
+            .Where(x => x.State == EntityState.Added && x.Entity.SprintId == sprintId && x.Entity.ItemId == itemId)
+            .Select(x => x.Entity.Change).ToList();
+        if (staged.Count > 0) return staged.Contains(SprintScopeChange.Added);
+        var last = await SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprintId && x.ItemId == itemId)
+            .OrderByDescending(x => x.At).ThenBy(x => x.Change).Select(x => (SprintScopeChange?)x.Change).FirstOrDefaultAsync(cancellationToken);
+        return last == SprintScopeChange.Added;
+    }
+
+    /// <summary>
+    /// Cancelling an item (a move to a Removed-category state) takes its estimate out of an
+    /// open sprint's scope while the item itself stays in the sprint; reopening it puts the
+    /// estimate back. Staged here, like history, so every path that changes a state (board,
+    /// bulk, PATCH, transition, MCP, automations) logs it. Without the entry a cancelled item
+    /// stayed in the burndown's scope but left its remaining work, and read as completed.
+    /// </summary>
+    private async Task StageCancellationScopeAsync(CancellationToken cancellationToken)
+    {
+        var changed = ChangeTracker.Entries<WorkItem>()
+            .Where(x => x.State == EntityState.Modified && x.Entity.SprintId is not null && x.Property(p => p.StateId).IsModified).ToList();
+        foreach (var entry in changed)
+        {
+            var item = entry.Entity;
+            var wasCancelled = await StateCategoryAsync(entry.Property(x => x.StateId).OriginalValue, cancellationToken) == WorkflowStateCategory.Removed;
+            var cancelled = await StateCategoryAsync(item.StateId, cancellationToken) == WorkflowStateCategory.Removed;
+            if (wasCancelled == cancelled) continue;
+            var sprintId = item.SprintId!.Value;
+            // A completed sprint's scope is history and does not move.
+            if (!await Sprints.AnyAsync(x => x.Id == sprintId && x.State != SprintState.Completed, cancellationToken)) continue;
+            // Only a change of what counts is logged: an item cancelled before this was
+            // recorded, or one that never had an entry, is not taken out twice.
+            var counted = await CountsInScopeAsync(sprintId, item.Id, cancellationToken);
+            if (counted != cancelled) continue;
+            SprintScopeLog.Add(new SprintScopeLog
+            {
+                OrganizationId = item.OrganizationId, SprintId = sprintId, ItemId = item.Id,
+                Change = cancelled ? SprintScopeChange.Removed : SprintScopeChange.Added,
+                Points = item.Points, RemainingHours = item.RemainingHours, At = item.UpdatedAt
+            });
+            item.SprintScopeChanged(sprintId, !cancelled, item.UpdatedAt);
+        }
     }
 
     private async Task StageHistoryAsync(string actorId, CancellationToken cancellationToken)

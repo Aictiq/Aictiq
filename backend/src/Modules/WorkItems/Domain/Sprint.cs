@@ -40,7 +40,9 @@ public sealed class Sprint : TenantEntity
         Raise(new SprintScopeChanged(OrganizationId, Id, itemId, added, points, remainingHours, at));
 }
 
-/// <summary>Append-only sprint membership history with the scope metrics at that instant.</summary>
+/// <summary>Append-only history of what counts in a sprint's scope, with the scope metrics at
+/// that instant: an item joining or leaving the sprint, a re-estimate, or a cancel or reopen
+/// of an item that stays in it.</summary>
 public sealed class SprintScopeLog : TenantEntity
 {
     public Guid SprintId { get; init; }

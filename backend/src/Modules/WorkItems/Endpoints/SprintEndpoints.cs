@@ -256,7 +256,10 @@ public static class SprintEndpoints
             var last = history.LastOrDefault();
             // Membership as it stood when the sprint closed (or now, while it is open). An item
             // moved on after completion - a done item reopened later - was still this sprint's.
-            var member = last is null ? item.SprintId == sprintId : last.Change == SprintScopeChange.Added;
+            // A cancel takes the item's estimate out of the scope but leaves the item in the
+            // sprint, so cancelled work still here is this sprint's, whatever the log says.
+            var member = (item.SprintId == sprintId && category == WorkflowStateCategory.Removed)
+                || (last is null ? item.SprintId == sprintId : last.Change == SprintScopeChange.Added);
             SprintItemOutcome outcome;
             if (member)
                 outcome = item.SprintId != sprintId ? SprintItemOutcome.Completed
@@ -321,6 +324,8 @@ public static class SprintEndpoints
     {
         if (item.SprintId is not { } sprintId || oldPoints == item.Points) return;
         if (!await db.Sprints.AnyAsync(x => x.Id == sprintId && x.State != SprintState.Completed, ct)) return;
+        // A cancelled item's estimate is out of the scope already; a reopen logs the new one.
+        if (await db.WasCancelledAsync(item, ct)) return;
         RescopeEntry(db, item, sprintId, false, oldPoints, null, now);
         RescopeEntry(db, item, sprintId, true, item.Points, null, now);
     }
@@ -434,8 +439,26 @@ public static class SprintEndpoints
         Enumerable.Range(0, sprint.EndsOn.DayNumber - sprint.StartsOn.DayNumber)
             .Count(offset => team.WorkingDays.Contains((int)sprint.StartsOn.AddDays(offset).DayOfWeek));
 
-    internal static Task LogScopeAsync(WorkItemsDbContext db, WorkItem item, Guid? oldSprintId, Guid? newSprintId, DateTimeOffset now, CancellationToken ct)
-    { if (oldSprintId == newSprintId) return Task.CompletedTask; if (oldSprintId is { } oldId) { db.SprintScopeLog.Add(new SprintScopeLog { OrganizationId = item.OrganizationId, SprintId = oldId, ItemId = item.Id, Change = SprintScopeChange.Removed, Points = item.Points, RemainingHours = item.RemainingHours, At = now }); item.SprintScopeChanged(oldId, false, now); } if (newSprintId is { } newId) { db.SprintScopeLog.Add(new SprintScopeLog { OrganizationId = item.OrganizationId, SprintId = newId, ItemId = item.Id, Change = SprintScopeChange.Added, Points = item.Points, RemainingHours = item.RemainingHours, At = now }); item.SprintScopeChanged(newId, true, now); } return Task.CompletedTask; }
+    /// <summary>
+    /// Logs an item leaving one sprint and joining another. A cancelled item's estimate left
+    /// its sprint's scope when it was cancelled (see <see cref="WorkItemsDbContext"/>), so
+    /// moving it neither takes it out a second time nor adds it to the sprint it moves to.
+    /// </summary>
+    internal static async Task LogScopeAsync(WorkItemsDbContext db, WorkItem item, Guid? oldSprintId, Guid? newSprintId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (oldSprintId == newSprintId) return;
+        var cancelled = await db.WasCancelledAsync(item, ct);
+        if (oldSprintId is { } oldId && (!cancelled || await db.CountsInScopeAsync(oldId, item.Id, ct)))
+        {
+            db.SprintScopeLog.Add(new SprintScopeLog { OrganizationId = item.OrganizationId, SprintId = oldId, ItemId = item.Id, Change = SprintScopeChange.Removed, Points = item.Points, RemainingHours = item.RemainingHours, At = now });
+            item.SprintScopeChanged(oldId, false, now);
+        }
+        if (newSprintId is { } newId && !cancelled)
+        {
+            db.SprintScopeLog.Add(new SprintScopeLog { OrganizationId = item.OrganizationId, SprintId = newId, ItemId = item.Id, Change = SprintScopeChange.Added, Points = item.Points, RemainingHours = item.RemainingHours, At = now });
+            item.SprintScopeChanged(newId, true, now);
+        }
+    }
     private static IResult? Invalid(string? name, DateOnly starts, DateOnly ends) => string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100 ? Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["A sprint name of 1-100 characters is required."] }) : ends <= starts ? Results.ValidationProblem(new Dictionary<string, string[]> { ["endsOn"] = ["The end date must be after the start date."] }) : null;
     private static IResult Conflict() => Results.Problem("The sprint was modified by someone else.", statusCode: 409);
     private static bool IsOverlap(DbUpdateException ex) => ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ExclusionViolation };

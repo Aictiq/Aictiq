@@ -19,8 +19,11 @@ namespace Aictiq.Modules.Analytics.Endpoints;
 public enum BurndownUnit { Points, Hours }
 
 public sealed record ScopeChangeAnnotation(Guid ItemId, bool Added, decimal Value, DateTimeOffset At);
-/// <param name="Remaining">Null for a day that has not happened yet, so a chart draws no line there
-/// rather than a drop to zero.</param>
+/// <param name="Day">The days run from the sprint's first day to its (exclusive) end date. A past
+/// day's point is its daily sample, where the day before it ended, so the end date's point closes
+/// the sprint's last day. Today's point is read live.</param>
+/// <param name="Remaining">Null for a day that has not happened yet or has no daily sample, so a
+/// chart draws no line there rather than a drop to zero.</param>
 public sealed record BurndownDay(DateOnly Day, decimal Scope, decimal? Remaining, decimal? Completed,
     decimal IdealRemaining, IReadOnlyList<ScopeChangeAnnotation> ScopeChanges);
 public sealed record SprintBurndownView(Guid SprintId, BurndownUnit Unit, IReadOnlyList<BurndownDay> Days);
@@ -137,40 +140,66 @@ public static class SprintMetricsEndpoints
     internal static async Task<SprintBurndownView> BuildBurndownAsync(AnalyticsDbContext analytics, WorkItemsDbContext work,
         Sprint sprint, Team team, BurndownUnit unit, TimeProvider clock, CancellationToken ct)
     {
-        var scope = await analytics.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprint.Id).OrderBy(x => x.At).ToListAsync(ct);
+        var zone = ResolveTimeZone(team.TimeZone);
+        // A re-estimate logs a removal and an add at the same instant: the removal sorts first.
+        var log = await analytics.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprint.Id)
+            .OrderBy(x => x.At).ThenBy(x => x.Added).ToListAsync(ct);
+        // Completing the sprint takes its unfinished work out of it. That is where the sprint
+        // ended, not a change of what it set out to do, so the scope stops at completion.
+        var scope = sprint.CompletedAt is { } completedAt ? log.Where(entry => entry.At < completedAt).ToList() : log;
+        // The sample for day D is taken just after D's midnight and shows where D-1 ended, so
+        // the one on EndsOn (exclusive) is the close of the sprint's last day: the final point.
         var snapshots = await analytics.ItemStateDaily.AsNoTracking().Where(x => x.SprintId == sprint.Id
-            && x.Day >= sprint.StartsOn && x.Day < sprint.EndsOn).ToListAsync(ct);
-        var completedStates = await work.WorkflowStates.AsNoTracking().Where(x => x.Category == WorkflowStateCategory.Completed)
-            .Select(x => x.Id).ToListAsync(ct);
+            && x.Day >= sprint.StartsOn && x.Day <= sprint.EndsOn).ToListAsync(ct);
+        var closedStates = await work.WorkflowStates.AsNoTracking()
+            .Where(x => x.Category == WorkflowStateCategory.Completed || x.Category == WorkflowStateCategory.Removed)
+            .Select(x => new { x.Id, x.Category }).ToListAsync(ct);
+        var completedStates = closedStates.Where(x => x.Category == WorkflowStateCategory.Completed).Select(x => x.Id).ToHashSet();
+        // Cancelled work is out of the scope (its cancel is logged as a removal), so it is out
+        // of what remains too; otherwise it would read as done.
+        var cancelledStates = closedStates.Where(x => x.Category == WorkflowStateCategory.Removed).Select(x => x.Id).ToHashSet();
         var workingDays = Enumerable.Range(0, sprint.EndsOn.DayNumber - sprint.StartsOn.DayNumber)
             .Count(offset => team.WorkingDays.Contains((int)sprint.StartsOn.AddDays(offset).DayOfWeek));
-        var zone = ResolveTimeZone(team.TimeZone);
         // The daily sample is taken just after midnight, so on its own it cannot show work
         // finished today and says nothing about days still ahead. Today is therefore read
         // from the items as they stand, and a future day without a sample has no value.
         var today = LocalDay(clock.GetUtcNow(), zone);
-        var live = await work.Items.AsNoTracking().Where(x => x.SprintId == sprint.Id && x.RemovedAt == null)
-            .Select(x => new { x.StateId, x.Points, x.RemainingHours }).ToListAsync(ct);
+        var live = (await work.Items.AsNoTracking().Where(x => x.SprintId == sprint.Id)
+            .Select(x => new { x.StateId, x.Points, x.RemainingHours }).ToListAsync(ct))
+            .Where(x => !cancelledStates.Contains(x.StateId))
+            .Select(x => (x.StateId, x.Points, x.RemainingHours)).ToList();
+        // Once the sprint is completed its unfinished work has moved on, and samples or live
+        // reads taken after that no longer see it. It was still left when the sprint closed:
+        // its completion entries hold what it was then.
+        var closedOn = sprint.CompletedAt is { } closed ? LocalDay(closed, zone) : (DateOnly?)null;
+        var carriedOver = sprint.CompletedAt is { } closedAt
+            ? (await work.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprint.Id && x.At == closedAt && x.Change == SprintScopeChange.Removed)
+                .Select(x => new { x.Points, x.RemainingHours }).ToListAsync(ct))
+                .Sum(x => unit == BurndownUnit.Points ? x.Points ?? 0 : x.RemainingHours ?? 0)
+            : 0;
+        decimal Left(IEnumerable<(Guid StateId, decimal? Points, decimal? RemainingHours)> items) => unit == BurndownUnit.Hours
+            ? items.Sum(item => item.RemainingHours ?? 0)
+            : items.Where(item => !completedStates.Contains(item.StateId)).Sum(item => item.Points ?? 0);
         // What the sprint committed to, as velocity counts it: the scope once it was started.
         // A sprint started after its first day was usually planned that day, not before it.
         var baseline = sprint.StartedAt is { } started && LocalDay(started, zone) > sprint.StartsOn ? LocalDay(started, zone) : sprint.StartsOn;
         var initialScope = scope.Where(entry => LocalDay(entry.At, zone) <= baseline)
             .Sum(entry => entry.Added ? Value(entry, unit) : -Value(entry, unit));
         var days = new List<BurndownDay>();
-        for (var day = sprint.StartsOn; day < sprint.EndsOn; day = day.AddDays(1))
+        for (var day = sprint.StartsOn; day <= sprint.EndsOn; day = day.AddDays(1))
         {
             var dayScope = scope.Where(entry => LocalDay(entry.At, zone) <= day).ToList();
             var changes = scope.Where(entry => LocalDay(entry.At, zone) == day)
                 .Select(entry => new ScopeChangeAnnotation(entry.ItemId, entry.Added, Value(entry, unit), entry.At)).ToList();
             var totalScope = dayScope.Sum(entry => entry.Added ? Value(entry, unit) : -Value(entry, unit));
-            var state = snapshots.Where(snapshot => snapshot.Day == day).ToList();
-            decimal? remaining = day == today ? unit == BurndownUnit.Hours
-                    ? live.Sum(item => item.RemainingHours ?? 0)
-                    : live.Where(item => !completedStates.Contains(item.StateId)).Sum(item => item.Points ?? 0)
-                : day > today && state.Count == 0 ? null
-                : unit == BurndownUnit.Hours
-                    ? state.Sum(snapshot => snapshot.RemainingHours ?? 0)
-                    : state.Where(snapshot => !completedStates.Contains(snapshot.StateId)).Sum(snapshot => snapshot.Points ?? 0);
+            var state = snapshots.Where(snapshot => snapshot.Day == day && !cancelledStates.Contains(snapshot.StateId))
+                .Select(snapshot => (snapshot.StateId, snapshot.Points, snapshot.RemainingHours)).ToList();
+            // A day with no sample at all (the sweep did not run, or the work was only moved
+            // in when a late sprint started) has no value rather than a drop to zero.
+            decimal? remaining = day == today ? Left(live) + (closedOn is null ? 0 : carriedOver)
+                : closedOn is { } closeDay && day > closeDay ? (day > today ? null : Left(state) + carriedOver)
+                : state.Count == 0 ? null
+                : Left(state);
             var elapsedWorkingDays = Enumerable.Range(0, day.DayNumber - sprint.StartsOn.DayNumber)
                 .Count(offset => team.WorkingDays.Contains((int)sprint.StartsOn.AddDays(offset).DayOfWeek));
             var ideal = workingDays == 0 ? initialScope : Math.Max(0, initialScope * (workingDays - elapsedWorkingDays) / workingDays);

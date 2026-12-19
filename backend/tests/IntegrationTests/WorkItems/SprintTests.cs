@@ -196,6 +196,9 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
         Assert.Equal(SprintItemOutcome.Cancelled, report.Items.Single(x => x.Key == cancelled.Key).Outcome);
         Assert.Equal(1, report.CancelledItems);
         Assert.Equal(0, report.AddedAfterStartItems);
+        // The cancel took its estimate out of the scope, but it is cancelled work, not work removed mid-sprint.
+        Assert.Equal(0, report.RemovedAfterStartItems);
+        Assert.Equal([SprintScopeChange.Added, SprintScopeChange.Removed], (await ScopeLogAsync(cancelled.Id)).Select(x => x.Change));
 
         // A partial edit of finished sprint history is not a team change, so it is allowed.
         var finished = await GetItemAsync(done.Key);

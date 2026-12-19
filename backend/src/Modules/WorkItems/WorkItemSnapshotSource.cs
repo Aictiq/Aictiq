@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Tenancy;
 
@@ -12,7 +13,10 @@ internal sealed class WorkItemSnapshotSource(WorkItemsDbContext db, ICurrentTena
         if (organizationId == Guid.Empty) return [];
         using var scope = tenant is AmbientCurrentTenant ambient ? ambient.Use(organizationId) : null;
         return await db.Items.AsNoTracking()
-            .Where(item => item.RemovedAt == null && (afterId == null || item.Id.CompareTo(afterId.Value) > 0))
+            // Cancelled work is not sampled. The state decides, not RemovedAt: a reopened item
+            // keeps the time it was cancelled at, and its remaining work is real again.
+            .Where(item => !db.WorkflowStates.Any(state => state.Id == item.StateId && state.Category == WorkflowStateCategory.Removed)
+                && (afterId == null || item.Id.CompareTo(afterId.Value) > 0))
             .OrderBy(item => item.Id).Take(Math.Clamp(take, 1, 1000))
             .Select(item => new WorkItemSnapshot(item.Id, item.OrganizationId, item.ProjectId, item.StateId,
                 item.SprintId, item.Points, item.EstimateHours, item.RemainingHours, item.CompletedHours, item.UpdatedAt))
