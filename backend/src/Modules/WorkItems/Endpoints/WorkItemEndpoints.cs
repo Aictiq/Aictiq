@@ -63,7 +63,7 @@ public sealed record UpdateWorkItemRequest
     public Guid? StateId { get; init; }
     public WorkItemPriority? Priority { get; init; }
     public IReadOnlyList<Guid>? LabelIds { get; init; }
-    public uint Version { get; init; }
+    [JsonRequired] public uint Version { get; init; }
 
     // The serializer calls a setter only for a property the body contains, null or not.
     public string? AssigneeId { get; init { field = value; HasAssigneeId = true; } }
@@ -532,7 +532,9 @@ public static class WorkItemEndpoints
         var estimateHours = request.HasEstimateHours ? request.EstimateHours : item.EstimateHours;
         var remainingHours = request.HasRemainingHours ? request.RemainingHours : item.RemainingHours;
         var completedHours = request.HasCompletedHours ? request.CompletedHours : item.CompletedHours;
-        var errors = await ValidateAsync(db, tenancy, access, type, request.Title ?? item.Title, request.StateId ?? item.StateId, assigneeId, teamId, parentId, points, estimateHours, remainingHours, completedHours, item.ProjectId, ct, item.Id);
+        // An assignee the body does not change is not re-checked: one who has since lost access
+        // to the project must not block an unrelated edit such as a re-estimate.
+        var errors = await ValidateAsync(db, tenancy, access, type, request.Title ?? item.Title, request.StateId ?? item.StateId, assigneeId == item.AssigneeId ? null : assigneeId, teamId, parentId, points, estimateHours, remainingHours, completedHours, item.ProjectId, ct, item.Id);
         if (request.LabelIds is { Count: > 0 } && await ValidateLabelIdsAsync(db, item.ProjectId, request.LabelIds, ct) is { } labelIdsError) errors["labelIds"] = [labelIdsError];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         if (request.Type is not null && request.Type != item.Type && !await ChildrenCompatibleAsync(db, item.Id, request.Type.Value, ct)) return InvalidParent("Changing this type would invalidate one or more children.");

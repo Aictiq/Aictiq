@@ -56,6 +56,9 @@ explicit `null` clears `assigneeId`, `teamId`, `parentId`, `points`, `estimateHo
 `stateId` and `priority` a `null` also means unchanged. `labelIds` replaces the labels when
 given, and `[]` removes them all. A new `teamId` takes the item out of its sprint; to change
 the sprint use `POST .../items/{key}/move`.
+A new `type` is validated against the fields the item keeps, so turning a Bug with hours into
+a Story needs `"remainingHours": null` (and the other hour fields) in the same body. `version`
+is required; a body without it is a 400.
 
 ## Rate limits
 

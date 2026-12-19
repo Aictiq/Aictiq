@@ -196,6 +196,11 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
         Assert.Equal(SprintItemOutcome.Cancelled, report.Items.Single(x => x.Key == cancelled.Key).Outcome);
         Assert.Equal(1, report.CancelledItems);
         Assert.Equal(0, report.AddedAfterStartItems);
+
+        // A partial edit of finished sprint history is not a team change, so it is allowed.
+        var finished = await GetItemAsync(done.Key);
+        var reestimated = await PatchJsonAsync(done.Key, $$"""{"points":8,"version":{{finished.Version}}}""");
+        Assert.Equal((sprint.Id, (decimal?)8), (reestimated.SprintId, reestimated.Points));
     }
 
     [Fact]
@@ -359,8 +364,17 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
         Assert.Equal(("Renamed", UserId, team.Id, epic.Id, (decimal?)5, (decimal?)2), (replaced.Title, replaced.AssigneeId, replaced.TeamId, replaced.ParentId, replaced.Points, replaced.RemainingHours));
         var nulls = await Client.PatchAsJsonAsync(ItemPath(bug.Key), new UpdateWorkItemRequest(replaced.Type, replaced.Title, null, null, replaced.Priority,
             null, null, null, null, null, null, null, null, null, replaced.Version), ApiTestContext.Json, CancellationToken);
+        Assert.True(nulls.IsSuccessStatusCode, await nulls.Content.ReadAsStringAsync(CancellationToken));
         var emptied = (await nulls.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!;
         Assert.Equal((null, null, null, null, null), (emptied.AssigneeId, emptied.TeamId, emptied.ParentId, emptied.Points, emptied.RemainingHours));
+
+        var dated = await PatchJsonAsync(bug.Key, $$"""{"dueDate":"2030-05-01","version":{{emptied.Version}}}""");
+        Assert.Equal(new DateOnly(2030, 5, 1), dated.DueDate);
+        Assert.Null((await PatchJsonAsync(bug.Key, $$"""{"dueDate":null,"version":{{dated.Version}}}""")).DueDate);
+
+        // A body without a version is malformed, not a stale write.
+        var unversioned = await Client.PatchAsync(ItemPath(bug.Key), Json("""{"points":1}"""), CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, unversioned.StatusCode);
     }
 
     private static StringContent Json(string body) => new(body, System.Text.Encoding.UTF8, "application/json");
