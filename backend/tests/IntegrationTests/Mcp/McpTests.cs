@@ -1166,10 +1166,18 @@ public sealed partial class McpTests(PostgresFixture postgres, GarageFixture gar
 
     private async Task AssignToColleagueAsync(WorkItemView item)
     {
+        // PATCH is partial: name only the assignee, or the nulls would clear the item's team and the rest.
         var response = await _owner.PatchAsJsonAsync($"/api/v1/orgs/mcp-org/items/{item.Key}",
-            new UpdateWorkItemRequest(null, null, null, null, null, _colleagueId, null, null, null, null, null, null, null, null, item.Version),
-            ApiTestContext.Json, TestContext.Current.CancellationToken);
+            new { assigneeId = _colleagueId, version = item.Version }, ApiTestContext.Json, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
+    }
+
+    private async Task<WorkItemView> ClearTeamAsync(WorkItemView item)
+    {
+        var response = await _owner.PatchAsJsonAsync($"/api/v1/orgs/mcp-org/items/{item.Key}",
+            new { teamId = (Guid?)null, version = item.Version }, ApiTestContext.Json, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, TestContext.Current.CancellationToken))!;
     }
 
     private Task<string> CreateTokenAsync(IReadOnlyList<string> scopes) => CreateTokenAsync(_owner, scopes);

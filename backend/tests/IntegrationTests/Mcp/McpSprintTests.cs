@@ -104,7 +104,8 @@ public sealed partial class McpTests
         // moved on since, to the backlog, so it stays there.
         var reopened = Json(await CallAsync(client, "reopen_sprint", new() { ["id"] = first, ["pullBackCarriedOver"] = true }));
         Assert.Equal("Active", reopened.GetProperty("state").GetString(), ignoreCase: true);
-        Assert.Equal(JsonValueKind.Null, reopened.GetProperty("outcome").GetProperty("completedItems").ValueKind);
+        // The recorded outcome is cleared (MCP leaves null fields out).
+        Assert.False(reopened.GetProperty("outcome").TryGetProperty("completedItems", out var completedItems) && completedItems.ValueKind != JsonValueKind.Null);
         foreach (var back in new[] { story, task }) Assert.Equal(first, (await GetItemAsync(back.Key)).SprintId);
         Assert.Null((await GetItemAsync(bug.Key)).SprintId);
         Assert.Contains("conflict", Text(await CallAsync(client, "reopen_sprint", new() { ["id"] = first })), StringComparison.Ordinal);
@@ -283,7 +284,7 @@ public sealed partial class McpTests
     {
         var project = await CreateProjectAsync("MPC");
         var item = await CreateItemAsync(project, "Checked first");
-        var epic = await CreateItemAsync(project, "No team", WorkItemType.Epic);
+        var epic = await ClearTeamAsync(await CreateItemAsync(project, "No team", WorkItemType.Epic));
         await ConfigureBoardAsync(item, new BoardColumnConfig("Ready", [item.StateId], null, Guid.NewGuid()));
         await using var client = await ConnectAsync();
         var sprint = SprintId(await CallAsync(client, "create_sprint", new()

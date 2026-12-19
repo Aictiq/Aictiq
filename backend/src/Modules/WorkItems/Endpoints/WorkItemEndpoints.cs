@@ -805,7 +805,9 @@ public static class WorkItemEndpoints
         while (await db.Items.AnyAsync(x => x.ProjectId == item.ProjectId && x.Id != item.Id && x.Rank == rank, ct)) rank = ItemRanking.Between(rank, before?.Rank);
         db.Entry(item).Property(x => x.Version).OriginalValue = request.Version; item.Rank = rank; item.UpdatedAt = clock.GetUtcNow();
         if (request.TeamId is not null && item.TeamId != request.TeamId) { var oldSprint = item.SprintId; item.TeamId = request.TeamId; item.SprintId = request.SprintId; await SprintEndpoints.LogScopeAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct); }
-        else if ((request.SprintId is not null || request.RemoveSprint) && item.SprintId != request.SprintId) { var oldSprint = item.SprintId; item.SprintId = request.SprintId; await SprintEndpoints.LogScopeAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct); await SprintEndpoints.MoveChildrenAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct); }
+        else if ((request.SprintId is not null || request.RemoveSprint) && item.SprintId != request.SprintId) { var oldSprint = item.SprintId; item.SprintId = request.SprintId; await SprintEndpoints.LogScopeAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct); var followed = await SprintEndpoints.MoveChildrenAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct);
+            // Sent to the end, the item takes the tasks that followed it along, still after it.
+            if (after is null && before is null) foreach (var child in followed.OrderBy(x => x.Rank, StringComparer.Ordinal).ThenBy(x => x.Number)) child.Rank = rank = ItemRanking.Between(rank, null); }
         if (request.ParentKey is not null) { var parent = await FindVisible(db, access, user, request.ParentKey, ct); if (parent is null) return Results.NotFound(); var error = await ValidateParentAsync(db, item.Id, item.Type, parent.Id, item.ProjectId, ct); if (error is not null) return InvalidParent(error); item.ParentId = parent.Id; }
         item.Moved(user.UserId!);
         try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); } catch (DbUpdateConcurrencyException) { return Conflict(); }

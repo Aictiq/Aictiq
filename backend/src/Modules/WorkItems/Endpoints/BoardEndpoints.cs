@@ -181,6 +181,9 @@ public static class BoardEndpoints
     internal static async Task<Board> GetOrCreateAsync(WorkItemsDbContext db, Guid orgId, Team team, CancellationToken ct)
     {
         var board = await FindAsync(db, team.Id, ct); if (board is not null) return board;
+        // The default workflow is seeded from the project's creation event, through Workers; a
+        // board opened before that lands must not be saved with no columns for good.
+        await WorkflowEndpoints.EnsureDefaultAsync(db, orgId, team.ProjectId, ct);
         var states = await db.WorkflowStates.Where(x => db.Workflows.Any(w => w.Id == x.WorkflowId && w.ProjectId == team.ProjectId)).OrderBy(x => x.Position).ToListAsync(ct);
         board = new Board { OrganizationId = orgId, TeamId = team.Id, Kind = BoardKind.Kanban, Config = new BoardConfig(states.Select(s => new BoardColumnConfig(s.Name, [s.Id], null, Guid.NewGuid(), GeneralState: GeneralStateFor(s.Category))).ToList()) };
         db.Boards.Add(board); await db.SaveChangesAsync(ct); return board;

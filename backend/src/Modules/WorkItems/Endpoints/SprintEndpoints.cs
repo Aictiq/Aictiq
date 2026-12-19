@@ -474,9 +474,9 @@ public static class SprintEndpoints
     /// A task belongs on the taskboard of the sprint its story is in. When a story or bug
     /// changes sprint, its unfinished tasks that were with it (or unplanned) follow.
     /// </summary>
-    internal static async Task MoveChildrenAsync(WorkItemsDbContext db, WorkItem parent, Guid? oldSprintId, Guid? newSprintId, DateTimeOffset now, CancellationToken ct)
+    internal static async Task<List<WorkItem>> MoveChildrenAsync(WorkItemsDbContext db, WorkItem parent, Guid? oldSprintId, Guid? newSprintId, DateTimeOffset now, CancellationToken ct)
     {
-        if (oldSprintId == newSprintId || parent.Type is not (WorkItemType.Story or WorkItemType.Bug)) return;
+        if (oldSprintId == newSprintId || parent.Type is not (WorkItemType.Story or WorkItemType.Bug)) return [];
         var closed = await db.WorkflowStates.Where(x => x.Category == WorkflowStateCategory.Completed || x.Category == WorkflowStateCategory.Removed).Select(x => x.Id).ToListAsync(ct);
         var children = await db.Items.Where(x => x.ParentId == parent.Id && x.Type == WorkItemType.Task && x.TeamId == parent.TeamId
             && (x.SprintId == oldSprintId || x.SprintId == null) && !closed.Contains(x.StateId)).ToListAsync(ct);
@@ -485,6 +485,7 @@ public static class SprintEndpoints
             var from = child.SprintId; child.SprintId = newSprintId; child.UpdatedAt = now;
             await LogScopeAsync(db, child, from, newSprintId, now, ct);
         }
+        return children;
     }
 
     private static async Task<IResult> Capacity(Guid sprintId, WorkItemsDbContext db, TenancyDbContext tenancy,

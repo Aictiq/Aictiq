@@ -46,7 +46,7 @@ public sealed class ArchiveTests(PostgresFixture postgres, GarageFixture garage)
 
     public async ValueTask InitializeAsync()
     {
-        _context = await ApiTestContext.CreateAsync(postgres, garage, "archives");
+        _context = await ApiTestContext.CreateAsync(postgres, garage, "archives", configureServices: services => Analytics.ScopeAnalyticsInApi.AddScopeAnalyticsHandler(services));
         var owner = await _context.RegisterAsync($"archive-owner-{Guid.NewGuid():N}@test.local", "Olga", "Owner");
         _owner = _context.ClientFor(owner);
         (await _owner.PostAsJsonAsync("/api/v1/orgs", new CreateOrganizationRequest("Archive Co", Slug, null, null), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();

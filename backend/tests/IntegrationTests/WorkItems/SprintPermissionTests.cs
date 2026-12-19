@@ -68,7 +68,19 @@ public sealed class SprintPermissionTests(PostgresFixture postgres, GarageFixtur
         using var projectGuest = await JoinAsync(OrgRole.Member, ProjectRole.Guest);
         var guestLeadJoin = await JoinWithIdAsync(OrgRole.Member, ProjectRole.Guest);
         using var guestLead = guestLeadJoin.Client;
-        await SetTeamMemberAsync(team.Id, guestLeadJoin.UserId, isLead: true);
+        // A guest cannot be made a lead any more; one flagged before that rule still cannot run sprints.
+        var refusedLead = await Client.PutAsJsonAsync($"{Org}/projects/{Project.Key}/teams/{team.Id}/members/{guestLeadJoin.UserId}",
+            new UpdateTeamMemberRequest(true, null), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refusedLead.StatusCode);
+        await SetTeamMemberAsync(team.Id, guestLeadJoin.UserId, isLead: false);
+        await using (var connection = new NpgsqlConnection(Context.ConnectionString))
+        {
+            await connection.OpenAsync(CancellationToken);
+            await using var command = new NpgsqlCommand("UPDATE tenancy.team_members SET is_lead = true WHERE team_id = @team AND user_id = @user", connection);
+            command.Parameters.AddWithValue("team", team.Id);
+            command.Parameters.AddWithValue("user", guestLeadJoin.UserId);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(CancellationToken));
+        }
         var otherLeadJoin = await JoinWithIdAsync(OrgRole.Member);
         using var otherLead = otherLeadJoin.Client;
         await SetTeamMemberAsync(other.Id, otherLeadJoin.UserId, isLead: true);

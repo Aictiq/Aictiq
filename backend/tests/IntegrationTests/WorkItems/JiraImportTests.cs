@@ -47,7 +47,11 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
     public async ValueTask InitializeAsync()
     {
         _context = await ApiTestContext.CreateAsync(postgres, garage, "jira_import",
-            configureServices: services => services.AddHttpClient(JiraClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _jira));
+            configureServices: services =>
+            {
+                services.AddHttpClient(JiraClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _jira);
+                Analytics.ScopeAnalyticsInApi.AddScopeAnalyticsHandler(services);
+            });
         var owner = await _context.RegisterAsync($"jira-owner-{Guid.NewGuid():N}@test.local", "Olga", "Owner");
         _client = _context.ClientFor(owner);
         var organization = await _client.PostAsJsonAsync("/api/v1/orgs", new CreateOrganizationRequest("Jira Co", Slug, null, null), ApiTestContext.Json, Ct);
