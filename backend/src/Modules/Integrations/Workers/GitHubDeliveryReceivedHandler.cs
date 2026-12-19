@@ -22,11 +22,14 @@ public sealed class GitHubDeliveryReceivedHandler(
 {
     public async Task HandleAsync(GitHubDeliveryReceived domainEvent, CancellationToken cancellationToken)
     {
-        var delivery = await db.GitHubDeliveries.IgnoreQueryFilters().AsNoTracking()
-            .SingleOrDefaultAsync(x => x.DeliveryId == domainEvent.DeliveryId, cancellationToken);
-        if (delivery?.OrganizationId is not { } organizationId) return;
-
+        // The worker starts with no tenant, and RLS hides every delivery from no tenant.
+        // The event names the organization; reading as it, RLS and the query below both
+        // still check that the delivery is that organization's.
+        if (domainEvent.OrganizationId is not { } organizationId || organizationId == Guid.Empty) return;
         using var tenant = currentTenant is AmbientCurrentTenant ambient ? ambient.Use(organizationId) : null;
+        var delivery = await db.GitHubDeliveries.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DeliveryId == domainEvent.DeliveryId && x.OrganizationId == organizationId, cancellationToken);
+        if (delivery is null) return;
         using var payload = JsonDocument.Parse(delivery.Payload);
         var root = payload.RootElement;
         if (string.Equals(delivery.EventType, "pull_request", StringComparison.OrdinalIgnoreCase))
