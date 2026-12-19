@@ -151,6 +151,8 @@ public static class SprintEndpoints
         var starts = request.StartsOn ?? sprint.StartsOn; var ends = request.EndsOn ?? sprint.EndsOn;
         if (Invalid(request.Name ?? sprint.Name, starts, ends) is { } invalid) return invalid;
         db.Entry(sprint).Property(x => x.Version).OriginalValue = request.Version;
+        // A moved end gets its own ending reminder: one already sent counted down to the old end.
+        if (ends != sprint.EndsOn) sprint.EndingReminderSentAt = null;
         sprint.Name = request.Name?.Trim() ?? sprint.Name; sprint.Goal = request.Goal?.Trim() ?? sprint.Goal; sprint.StartsOn = starts; sprint.EndsOn = ends; sprint.AutoCreateNext = request.AutoCreateNext ?? sprint.AutoCreateNext; sprint.Changed(team.ProjectId, user.UserId!);
         try { await db.SaveChangesAsync(ct); } catch (DbUpdateException ex) when (IsOverlap(ex)) { return Overlap(); }
         return Results.Ok((await ViewsAsync(db, [sprint], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);

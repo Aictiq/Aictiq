@@ -183,6 +183,85 @@ public sealed class SprintNotificationTests(PostgresFixture postgres, GarageFixt
             n => n.Kind == NotificationKind.SprintEnding);
     }
 
+    [Fact]
+    public async Task moving_an_active_sprints_end_earns_a_reminder_for_the_new_end()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = await CreateAsync(new RecordingRealtime());
+        var seed = await SeedAsync(context, ct);
+        var sprint = await CreateSprintAsync(context, seed.Team.Id, "Sprint 9", null, new DateOnly(2030, 1, 2), new DateOnly(2030, 1, 16), ct);
+        (await context.Admin.PostAsync($"{Org}/sprints/{sprint.Id}/start", null, ct)).EnsureSuccessStatusCode();
+        await SweepAsync(context, new DateTimeOffset(2030, 1, 14, 10, 0, 0, TimeSpan.Zero), ct);
+        Assert.Single(await EventsAsync<SprintEndingSoon>(context, sprint.Id, ct));
+
+        // A release slip: the sprint now runs a week longer.
+        var current = (await context.Admin.GetFromJsonAsync<SprintView>($"{Org}/sprints/{sprint.Id}", ApiTestContext.Json, ct))!;
+        var moved = await context.Admin.PatchAsJsonAsync($"{Org}/sprints/{sprint.Id}",
+            new UpdateSprintRequest(null, null, null, new DateOnly(2030, 1, 23), null, current.Version), ApiTestContext.Json, ct);
+        Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync(ct));
+
+        // Not due again until the day before the new last day.
+        await SweepAsync(context, new DateTimeOffset(2030, 1, 14, 12, 0, 0, TimeSpan.Zero), ct);
+        Assert.Single(await EventsAsync<SprintEndingSoon>(context, sprint.Id, ct));
+        await SweepAsync(context, new DateTimeOffset(2030, 1, 21, 10, 0, 0, TimeSpan.Zero), ct);
+        var reminders = await EventsAsync<SprintEndingSoon>(context, sprint.Id, ct);
+        Assert.Equal(2, reminders.Count);
+        Assert.Contains(reminders, r => r.LastDay == new DateOnly(2030, 1, 22) && r.DaysLeft == 1);
+    }
+
+    [Fact]
+    public async Task digests_leave_out_sprint_notices_about_a_project_the_reader_can_no_longer_see()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = await CreateAsync(new RecordingRealtime(), appRole: false);
+        var seed = await SeedAsync(context, ct);
+        (await context.Admin.PostAsJsonAsync($"{Org}/projects",
+            new CreateProjectRequest("Secret", "SEC", null, ProjectVisibility.Private, null, null), ApiTestContext.Json, ct)).EnsureSuccessStatusCode();
+        await using var connection = new NpgsqlConnection(context.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var lookup = new NpgsqlCommand("SELECT id FROM tenancy.projects WHERE key = 'SEC'", connection);
+        var hiddenProject = (Guid)(await lookup.ExecuteScalarAsync(ct))!;
+        var member = seed.Member.User.Id;
+        var now = new DateTimeOffset(2030, 3, 4, 8, 10, 0, TimeSpan.Zero);
+
+        await using (var scope = context.Factory.Services.CreateAsyncScope())
+        {
+            using var tenant = scope.ServiceProvider.GetRequiredService<AmbientCurrentTenant>().Use(seed.Organization.Id);
+            var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+            db.Preferences.Add(new NotificationPreference { UserId = member, Kind = NotificationKind.SprintCompleted, EmailMode = EmailNotificationMode.Digest });
+            foreach (var (project, message) in new[] { (seed.ProjectId, "Visible sprint completed."), (hiddenProject, "Hidden sprint completed.") })
+                db.Notifications.Add(new Notification
+                {
+                    OrganizationId = seed.Organization.Id, UserId = member, EventId = Guid.NewGuid(), Kind = NotificationKind.SprintCompleted,
+                    ProjectId = project, SprintId = Guid.NewGuid(), TeamId = seed.Team.Id, Message = message, Subject = "Sprint", CreatedAt = now.AddHours(-2)
+                });
+            var channel = new UserChatChannel { UserId = member, Type = ChatChannelType.Slack, Status = ChatChannelStatus.Active, CreatedAt = now.AddDays(-1) };
+            db.UserChannels.Add(channel);
+            foreach (var (project, line) in new (Guid?, string)[] { (seed.ProjectId, "Visible sprint line"), (hiddenProject, "Hidden sprint line"), (null, "Unchecked sprint line") })
+                db.ChatDigestEntries.Add(new ChatDigestEntry
+                {
+                    ChannelId = channel.Id, SourceOrganizationId = seed.Organization.Id, SourceProjectId = project,
+                    Kind = NotificationKind.SprintEnding, Line = line, CreatedAt = now.AddHours(-1)
+                });
+            await db.SaveChangesAsync(ct);
+        }
+
+        var digest = new DailyNotificationDigestService(context.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            new FixedClock(now), NullLogger<DailyNotificationDigestService>.Instance);
+        await digest.RunOnceAsync(ct);
+        await digest.RunChatOnceAsync(ct);
+
+        await using var inspection = context.Factory.Services.CreateAsyncScope();
+        var notifications = inspection.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        var mail = await notifications.EmailOutbox.SingleAsync(m => m.Template == "digest", ct);
+        Assert.Contains("Visible sprint completed.", mail.BodyText);
+        Assert.DoesNotContain("Hidden sprint completed.", mail.BodyText);
+        var chat = await notifications.ChatOutbox.SingleAsync(ct);
+        Assert.Contains("Visible sprint line", chat.Text);
+        Assert.DoesNotContain("Hidden sprint line", chat.Text);
+        Assert.DoesNotContain("Unchecked sprint line", chat.Text);
+    }
+
     [Theory]
     // EndsOn 2030-01-16 is exclusive: the last day is the 15th, the reminder day the 14th.
     [InlineData("2030-01-14T08:59:00Z", null)]
@@ -221,8 +300,9 @@ public sealed class SprintNotificationTests(PostgresFixture postgres, GarageFixt
 
     private sealed record Seed(OrganizationView Organization, Guid ProjectId, TeamView Team, AuthResponse Member, AuthResponse Outsider);
 
-    private Task<ApiTestContext> CreateAsync(RecordingRealtime realtime) =>
-        ApiTestContext.CreateAsync(postgres, garage, "sprint_notifications", appRole: true,
+    // The digest sweeps scan across tenants, as Workers' admin connection does: they need appRole false.
+    private Task<ApiTestContext> CreateAsync(RecordingRealtime realtime, bool appRole = true) =>
+        ApiTestContext.CreateAsync(postgres, garage, "sprint_notifications", appRole: appRole,
             configure: settings => settings["Email:BaseUrl"] = "https://aictiq.test/",
             configureServices: services =>
             {

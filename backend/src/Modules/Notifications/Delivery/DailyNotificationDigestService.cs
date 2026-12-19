@@ -76,7 +76,8 @@ public sealed class DailyNotificationDigestService(IServiceScopeFactory scopes, 
             var items = new List<Notification>();
             foreach (var notification in group)
             {
-                if (notification.Kind == NotificationKind.Assigned)
+                // An assignment, and a sprint notice, is only news to someone who still sees the project.
+                if (notification.Kind == NotificationKind.Assigned || notification.SprintId is not null)
                 {
                     using var organizationScope = tenant.Use(notification.OrganizationId);
                     if (notification.ProjectId is not { } projectId ||
@@ -152,7 +153,7 @@ public sealed class DailyNotificationDigestService(IServiceScopeFactory scopes, 
             var localNow = TimeZoneInfo.ConvertTime(now, Zone(person.TimeZone));
             var localDay = DateOnly.FromDateTime(localNow.DateTime);
             if (localNow.Hour != 8 || channel.LastDigestLocalDate == localDay) continue;
-            if (await PostDigestAsync(db, access, channel, null, "Your Aictiq daily digest", localDay, now, ct))
+            if (await PostDigestAsync(db, access, tenant, channel, null, "Your Aictiq daily digest", localDay, now, ct))
                 channel.LastDigestLocalDate = localDay;
             await db.SaveChangesAsync(ct);
         }
@@ -168,13 +169,14 @@ public sealed class DailyNotificationDigestService(IServiceScopeFactory scopes, 
                 continue;
             }
             if (now.UtcDateTime.Hour != 8 || channel.LastDigestDate == today) continue;
-            if (await PostDigestAsync(db, access, channel, channel.OrganizationId, $"Aictiq daily digest · {channel.Name}", today, now, ct))
+            if (await PostDigestAsync(db, access, tenant, channel, channel.OrganizationId, $"Aictiq daily digest · {channel.Name}", today, now, ct))
                 channel.LastDigestDate = today;
             await db.SaveChangesAsync(ct);
         }
     }
 
-    private static async Task<bool> PostDigestAsync(NotificationsDbContext db, IProjectAccess access, IChatChannel channel, Guid? organizationId,
+    private static async Task<bool> PostDigestAsync(NotificationsDbContext db, IProjectAccess access, AmbientCurrentTenant tenant,
+        IChatChannel channel, Guid? organizationId,
         string heading, DateOnly day, DateTimeOffset now, CancellationToken ct)
     {
         var entries = await db.ChatDigestEntries.Where(e => e.ChannelId == channel.Id && e.CreatedAt <= now)
@@ -197,6 +199,16 @@ public sealed class DailyNotificationDigestService(IServiceScopeFactory scopes, 
                         factoryAccess[sourceOrganizationId] = canOperate;
                     }
                     if (!canOperate) continue;
+                }
+                // A sprint notice is rechecked against its project; one whose project was not
+                // recorded cannot be, so it is left out rather than sent unchecked.
+                if (entry.Kind is { } sprintKind && ChatNotificationService.IsSprintKind(sprintKind)
+                    && (entry.SourceProjectId is null || entry.SourceOrganizationId is null))
+                    continue;
+                if (entry.SourceProjectId is { } projectId && entry.SourceOrganizationId is { } projectOrganizationId)
+                {
+                    using var organizationScope = tenant.Use(projectOrganizationId);
+                    if (await access.GetProjectRoleAsync(personal.UserId, projectId, ct) is null) continue;
                 }
                 allowed.Add(entry);
             }

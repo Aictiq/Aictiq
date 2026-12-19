@@ -16,7 +16,7 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219160623_SprintNotices";
+    public override string LastMigrationId => "20261219162736_ChatDigestSourceProject";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -123,6 +123,10 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("SourceOrganizationId")
                     .HasColumnType("uuid")
                     .HasColumnName("source_organization_id");
+
+                b.Property<Guid?>("SourceProjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("source_project_id");
 
                 b.HasKey("Id")
                     .HasName("pk_chat_digest_entries");

@@ -59,7 +59,7 @@ public sealed class ChatNotificationService(
                 }
                 message ??= await MessageAsync(notification, details, cancellationToken);
                 Add(outbox, digest, channel.Id, null, channel.Type, mode, DeriveId(notification.Id, channel.Id), message, now,
-                    notification.OrganizationId, notification.Kind);
+                    notification.OrganizationId, notification.Kind, notification.ProjectId);
             }
         }
         await SaveAsync(outbox, digest, cancellationToken);
@@ -124,13 +124,16 @@ public sealed class ChatNotificationService(
     /// <summary>A run's page under the organization, matching the web app's factory route.</summary>
     public static string RunPath(Guid runId) => $"factory/runs/{runId}";
 
+    public static bool IsSprintKind(NotificationKind kind) =>
+        kind is NotificationKind.SprintStarted or NotificationKind.SprintEnding or NotificationKind.SprintCompleted;
+
     public static bool IsRunKind(NotificationKind kind) =>
         kind is NotificationKind.RunSucceeded or NotificationKind.RunFailed or NotificationKind.RunNeedsInput
             or NotificationKind.RunRefined;
 
     private static void Add(List<ChatOutboxMessage> outbox, List<ChatDigestEntry> digest, Guid channelId, Guid? organizationId,
         ChatChannelType type, EmailNotificationMode mode, Guid id, ChatMessage message, DateTimeOffset now,
-        Guid? sourceOrganizationId = null, NotificationKind? kind = null)
+        Guid? sourceOrganizationId = null, NotificationKind? kind = null, Guid? sourceProjectId = null)
     {
         if (mode == EmailNotificationMode.Immediate)
             outbox.Add(new ChatOutboxMessage
@@ -143,6 +146,7 @@ public sealed class ChatNotificationService(
             digest.Add(new ChatDigestEntry
             {
                 Id = id, ChannelId = channelId, OrganizationId = organizationId, SourceOrganizationId = sourceOrganizationId,
+                SourceProjectId = sourceProjectId,
                 Kind = kind, Line = ChatFormatter.Line(type, message), CreatedAt = now
             });
     }

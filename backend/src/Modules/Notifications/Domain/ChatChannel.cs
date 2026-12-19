@@ -156,6 +156,9 @@ public sealed class ChatDigestEntry : EntityBase
     /// <summary>The cause of a personal digest line; separate from the shared channel's tenant.</summary>
     public Guid? SourceOrganizationId { get; init; }
     public NotificationKind? Kind { get; init; }
+    /// <summary>The project a personal line is about, so the digest can recheck that the person still sees it.
+    /// Null on shared-channel lines, on lines with no project, and on lines written before it was recorded.</summary>
+    public Guid? SourceProjectId { get; init; }
     public Guid? OrganizationId { get; init; }
     public required string Line { get; init; }
     public DateTimeOffset CreatedAt { get; init; }

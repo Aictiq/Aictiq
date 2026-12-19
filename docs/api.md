@@ -183,7 +183,7 @@ goal), that it is about to end (the items and points still open), and that it co
 chat channels as their preferences say. The person who started or completed the sprint is
 not told. The ending reminder goes out once per sprint, from 09:00 on the day before the
 sprint's last day in the team's time zone (the organization's when the team has none); a
-sprint started that day gets none. Start and completion also go to the organization's
+sprint started that day gets none. Moving an active sprint's end re-arms it for the new end. Start and completion also go to the organization's
 shared channels that listen for them. Teams that estimate in hours hear item counts only.
 
 Each notice can be turned off per team with `PATCH .../projects/{key}/teams/{teamId}`:
