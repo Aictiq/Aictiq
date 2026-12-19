@@ -87,6 +87,17 @@ export const projectDashboardPath = (slug: string, projectKey: string) =>
 export const projectItemsPath = (slug: string, projectKey: string) =>
   `/o/${slug}/p/${projectKey}/items`
 
+/**
+ * A team's backlog, board and sprints. They name the team in the URL, so a reload or a pasted
+ * link opens the same team the rail had selected.
+ */
+export const teamPath = (
+  slug: string,
+  projectKey: string,
+  teamId: string,
+  view: 'backlog' | 'board' | 'sprints',
+) => `/o/${slug}/p/${projectKey}/teams/${teamId}/${view}`
+
 export const wikiPath = (slug: string, projectKey: string, pageId?: string, pageSlug?: string) =>
   `/o/${slug}/p/${projectKey}/wiki${pageId ? `/${pageId}/${pageSlug ?? ''}` : ''}`
 

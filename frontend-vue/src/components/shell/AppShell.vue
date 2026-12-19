@@ -21,10 +21,11 @@ import { useItemModal } from '@/composables/useItemModal'
 import { useLogout } from '@/composables/useLogout'
 import { useOrganizationSwitch } from '@/composables/useOrganizationSwitch'
 import { useShortcut } from '@/composables/useShortcuts'
-import { orgSettingsPath, projectSettingsPath } from '@/router/paths'
+import { orgSettingsPath, projectSettingsPath, teamPath } from '@/router/paths'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { useOrganizationsStore } from '@/stores/organizations'
 import { useProjectsStore } from '@/stores/projects'
+import { useTeamsStore } from '@/stores/teams'
 import { useUiStore } from '@/stores/ui'
 
 /**
@@ -35,7 +36,16 @@ import { useUiStore } from '@/stores/ui'
 const ui = useUiStore()
 const organizations = useOrganizationsStore()
 const projects = useProjectsStore()
+const teams = useTeamsStore()
 const onboarding = useOnboardingStore()
+
+/** The selected team's board, the same link the rail offers; `/board` until a team is known. */
+function boardPath() {
+  const slug = organizations.currentSlug
+  const projectKey = projects.currentKey
+  const teamId = teams.currentId
+  return slug && projectKey && teamId ? teamPath(slug, projectKey, teamId, 'board') : '/board'
+}
 
 // The tour and its checklist are dead weight for everyone who has already been through
 // them, so neither chunk is fetched until the store says one is wanted - the welcome, a
@@ -149,7 +159,7 @@ useCommands(() => [
     label: 'Go to Board',
     icon: '↗',
     shortcut: 'g then b',
-    run: () => void router.push('/board'),
+    run: () => void router.push(boardPath()),
   },
   // Only for those who may operate it: a stakeholder is not offered the factory.
   ...(organizations.current?.canOperateFactory
@@ -264,7 +274,7 @@ useCommands(() => [
 
 useShortcut('g then m', () => router.push('/'))
 useShortcut('g then i', () => router.push('/items'))
-useShortcut('g then b', () => router.push('/board'))
+useShortcut('g then b', () => router.push(boardPath()))
 useShortcut('g then f', () => {
   if (organizations.current?.canOperateFactory) void router.push('/factory')
 })

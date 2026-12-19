@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -5,6 +6,7 @@ import { router } from '@/router'
 import { useOrganizationsStore } from '@/stores/organizations'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionStore } from '@/stores/session'
+import { useTeamsStore } from '@/stores/teams'
 
 const alice = {
   id: 'u1',
@@ -341,5 +343,67 @@ describe('organization scope from the URL', () => {
     // The page answers 404 by itself; what must not happen is the sidebar and the
     // switcher emptying because they now point at an organization with no membership.
     expect(organizations.currentSlug).toBe('acme')
+  })
+})
+
+/**
+ * A team's backlog, board and sprints name the team in their URL. Opening one moves the rail's
+ * team with it, so the page and the rail beside it agree on whose work is shown.
+ */
+describe('team scope from the URL', () => {
+  async function start() {
+    const api = stubApi([{ id: 'o1', slug: 'acme', name: 'Acme' }], 'WEB')
+    // The project has two teams, so a team the URL names is one the store keeps.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/teams')
+          ? new Response(
+              JSON.stringify([
+                { id: 't1', name: 'Web', isDefault: true },
+                { id: 't2', name: 'Mobile', isDefault: false },
+              ]),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            )
+          : api(input),
+      ),
+    )
+    useSessionStore().set(alice)
+    const organizations = useOrganizationsStore()
+    await organizations.load()
+    organizations.select('acme')
+    await router.replace('/')
+    return useTeamsStore()
+  }
+
+  it.each(['board', 'backlog', 'sprints'])(
+    'selects the team a pasted %s link names',
+    async (view) => {
+      const teams = await start()
+
+      await router.push(`/o/acme/p/WEB/teams/t2/${view}`)
+      await flushPromises()
+
+      expect(useProjectsStore().currentKey).toBe('WEB')
+      expect(teams.currentId).toBe('t2')
+    },
+  )
+
+  it('opens the board on its own team-scoped route', () => {
+    const resolved = router.resolve('/o/acme/p/WEB/teams/t2/board')
+
+    expect(resolved.name).toBe('team-board')
+    expect(resolved.params).toEqual({ slug: 'acme', projectKey: 'WEB', teamId: 't2' })
+  })
+
+  it("leaves the rail's team alone on a team's settings page", async () => {
+    const teams = await start()
+    await router.push('/o/acme/p/WEB/teams/t1/board')
+    await flushPromises()
+
+    await router.push('/o/acme/p/WEB/settings/teams/t2')
+    await flushPromises()
+
+    expect(teams.currentId).toBe('t1')
   })
 })

@@ -1,15 +1,18 @@
-import type { RouteLocationNormalizedLoaded, RouteLocationRaw } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 
 import type { ProjectRole } from '@/api/projects'
 import { projectItemsPath } from '@/router/paths'
 
-export function projectSwitchNeedsTeam(route: RouteLocationNormalizedLoaded) {
-  return ['team-backlog', 'backlog', 'team-sprints', 'sprint-detail'].includes(String(route.name))
+/** The screens that work in one team: its backlog, board and sprints. */
+export function projectSwitchNeedsTeam(route: Pick<RouteLocationNormalized, 'name'>) {
+  return ['team-backlog', 'backlog', 'team-board', 'team-sprints', 'sprint-detail'].includes(
+    String(route.name),
+  )
 }
 
 /** Carry the view across projects, without carrying resource ids from the old project. */
 export function projectSwitchLocation(
-  route: RouteLocationNormalizedLoaded,
+  route: RouteLocationNormalized,
   slug: string,
   projectKey: string,
   role: ProjectRole | undefined,
@@ -24,7 +27,12 @@ export function projectSwitchLocation(
   if (projectSwitchNeedsTeam(route)) {
     if (!teamId) return items
     return {
-      name: name === 'team-backlog' || name === 'backlog' ? 'team-backlog' : 'team-sprints',
+      name:
+        name === 'team-backlog' || name === 'backlog'
+          ? 'team-backlog'
+          : name === 'team-board'
+            ? 'team-board'
+            : 'team-sprints',
       params: { ...params, teamId },
     }
   }
