@@ -195,6 +195,162 @@ public sealed partial class McpTests
         Assert.Equal(SprintState.Planned, (await GetSprintAsync(sprint)).State);
     }
 
+    [Fact]
+    public async Task bulk_update_resolves_current_and_next_per_item_team_and_refuses_another_teams_sprint()
+    {
+        var project = await CreateProjectAsync("BTM");
+        var home = await CreateItemAsync(project, "Home team item");
+        await CreateTeamAsync(project, "Away team", "AWY");
+        await using var client = await ConnectAsync();
+        var away = Json(await CallAsync(client, "create_item", new() { ["project"] = project.Key, ["title"] = "Away team item", ["team"] = "AWY" }))
+            .GetProperty("key").GetString()!;
+        var awayTeam = (await GetItemAsync(away)).TeamId!.Value;
+        Assert.NotEqual(home.TeamId, awayTeam);
+
+        var homeActive = SprintId(await CallAsync(client, "create_sprint", new()
+        {
+            ["team"] = home.TeamId, ["name"] = "Home 1", ["startsOn"] = "2033-01-03", ["endsOn"] = "2033-01-17",
+        }));
+        SprintId(await CallAsync(client, "start_sprint", new() { ["id"] = homeActive }));
+        var homeNext = SprintId(await CallAsync(client, "create_sprint", new()
+        {
+            ["team"] = home.TeamId, ["name"] = "Home 2", ["startsOn"] = "2033-01-17", ["endsOn"] = "2033-01-31",
+        }));
+        var awayNext = SprintId(await CallAsync(client, "create_sprint", new()
+        {
+            ["team"] = awayTeam, ["name"] = "Away 1", ["startsOn"] = "2033-01-03", ["endsOn"] = "2033-01-17",
+        }));
+        string[] keys = [home.Key, away];
+
+        Assert.Equal("2", Text(await CallAsync(client, "bulk_update", new() { ["project"] = project.Key, ["keys"] = keys, ["sprint"] = "next" })));
+        Assert.Equal(homeNext, (await GetItemAsync(home.Key)).SprintId);
+        Assert.Equal(awayNext, (await GetItemAsync(away)).SprintId);
+
+        var current = Text(await CallAsync(client, "bulk_update", new() { ["project"] = project.Key, ["keys"] = keys, ["sprint"] = "current" }));
+        Assert.Contains("1 updated", current, StringComparison.Ordinal);
+        Assert.Contains($"{away}: The item's team has no active sprint.", current, StringComparison.Ordinal);
+        Assert.Equal(homeActive, (await GetItemAsync(home.Key)).SprintId);
+        Assert.Equal(awayNext, (await GetItemAsync(away)).SprintId);
+
+        var foreign = Text(await CallAsync(client, "bulk_update", new() { ["project"] = project.Key, ["keys"] = keys, ["sprint"] = homeNext.ToString() }));
+        Assert.Contains("1 updated", foreign, StringComparison.Ordinal);
+        Assert.Contains($"{away}: The sprint must be open and belong to the item's team.", foreign, StringComparison.Ordinal);
+        Assert.Equal(homeNext, (await GetItemAsync(home.Key)).SprintId);
+        Assert.Equal(awayNext, (await GetItemAsync(away)).SprintId);
+    }
+
+    [Fact]
+    public async Task bulk_update_assigns_and_plans_together_and_refuses_a_blank_sprint()
+    {
+        var project = await CreateProjectAsync("BAS");
+        var item = await CreateItemAsync(project, "Assigned and planned");
+        await AssignToColleagueAsync(item);
+        await using var client = await ConnectAsync();
+        var sprint = SprintId(await CallAsync(client, "create_sprint", new()
+        {
+            ["team"] = item.TeamId, ["name"] = "Planned", ["startsOn"] = "2033-02-07", ["endsOn"] = "2033-02-21",
+        }));
+
+        // A blank sprint must not fall through to "no sprint", where a missing assignee unassigns.
+        var blank = await CallAsync(client, "bulk_update", new() { ["project"] = project.Key, ["keys"] = new[] { item.Key }, ["sprint"] = "  " });
+        Assert.True(blank.IsError);
+        Assert.Contains("sprint must be", Text(blank), StringComparison.Ordinal);
+        Assert.Equal(_colleagueId, (await GetItemAsync(item.Key)).AssigneeId);
+
+        Assert.Equal("1", Text(await CallAsync(client, "bulk_update", new()
+        {
+            ["project"] = project.Key, ["keys"] = new[] { item.Key }, ["assigneeId"] = _ownerId, ["sprint"] = "next",
+        })));
+        var after = await GetItemAsync(item.Key);
+        Assert.Equal(_ownerId, after.AssigneeId);
+        Assert.Equal(sprint, after.SprintId);
+    }
+
+    [Fact]
+    public async Task move_item_checks_team_board_and_column_before_planning_and_skips_a_move_into_the_same_sprint()
+    {
+        var project = await CreateProjectAsync("MPC");
+        var item = await CreateItemAsync(project, "Checked first");
+        var epic = await CreateItemAsync(project, "No team", WorkItemType.Epic);
+        await ConfigureBoardAsync(item, new BoardColumnConfig("Ready", [item.StateId], null, Guid.NewGuid()));
+        await using var client = await ConnectAsync();
+        var sprint = SprintId(await CallAsync(client, "create_sprint", new()
+        {
+            ["team"] = item.TeamId, ["name"] = "Checked sprint", ["startsOn"] = "2033-03-07", ["endsOn"] = "2033-03-21",
+        }));
+
+        Assert.Contains("not found", Text(await CallAsync(client, "move_item", new()
+        {
+            ["key"] = item.Key, ["version"] = item.Version, ["sprint"] = "next", ["column"] = "Nowhere",
+        })), StringComparison.Ordinal);
+        Assert.Contains("no team", Text(await CallAsync(client, "move_item", new()
+        {
+            ["key"] = epic.Key, ["version"] = epic.Version, ["sprint"] = sprint.ToString(), ["column"] = "Ready",
+        })), StringComparison.Ordinal);
+        var untouched = await GetItemAsync(item.Key);
+        Assert.Null(untouched.SprintId);
+        Assert.Equal(item.Version, untouched.Version);
+        Assert.Null((await GetItemAsync(epic.Key)).SprintId);
+
+        // A blank sprint is no sprint: the column move alone.
+        Assert.Equal("Ready", Json(await CallAsync(client, "move_item", new()
+        {
+            ["key"] = item.Key, ["version"] = item.Version, ["sprint"] = " ", ["column"] = "Ready",
+        })).GetProperty("column").GetString());
+
+        var placed = await GetItemAsync(item.Key);
+        var planned = Json(await CallAsync(client, "move_item", new() { ["key"] = item.Key, ["version"] = placed.Version, ["sprint"] = "next" }));
+        var version = planned.GetProperty("version").GetUInt32();
+        var rank = await ScalarAsync($"SELECT rank FROM work.items WHERE id = '{item.Id}'");
+        var again = Json(await CallAsync(client, "move_item", new() { ["key"] = item.Key, ["version"] = version, ["sprint"] = sprint.ToString() }));
+        Assert.Equal(version, again.GetProperty("version").GetUInt32());
+        Assert.Equal(version, (await GetItemAsync(item.Key)).Version);
+        Assert.Equal(rank, await ScalarAsync($"SELECT rank FROM work.items WHERE id = '{item.Id}'"));
+        Assert.Contains("conflict", Text(await CallAsync(client, "move_item", new()
+        {
+            ["key"] = item.Key, ["version"] = version + 1, ["sprint"] = sprint.ToString(),
+        })), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A race the handler does not catch itself escapes as an exception; REST answers it 409
+    /// through the exception handler, and MCP must answer it as a conflict too, not as the
+    /// SDK's opaque error. A trigger stands in for the losing side of the race.
+    /// </summary>
+    [Fact]
+    public async Task a_database_conflict_the_handler_does_not_catch_reaches_the_agent_as_a_conflict()
+    {
+        var project = await CreateProjectAsync("RCE");
+        var item = await CreateItemAsync(project, "Raced on save");
+        await using var client = await ConnectAsync();
+        SprintId(await CallAsync(client, "create_sprint", new()
+        {
+            ["team"] = item.TeamId, ["name"] = "Target", ["startsOn"] = "2033-04-04", ["endsOn"] = "2033-04-18",
+        }));
+        await ScalarAsync("""
+            CREATE FUNCTION work.test_simulated_race() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE unique_violation USING MESSAGE = 'simulated race'; END $$;
+            CREATE TRIGGER test_simulated_race_sprint BEFORE INSERT ON work.sprints
+                FOR EACH ROW WHEN (NEW.name = 'Raced') EXECUTE FUNCTION work.test_simulated_race();
+            CREATE TRIGGER test_simulated_race_item BEFORE UPDATE ON work.items
+                FOR EACH ROW WHEN (NEW.title = 'Raced on save' AND NEW.sprint_id IS DISTINCT FROM OLD.sprint_id)
+                EXECUTE FUNCTION work.test_simulated_race();
+            """);
+
+        foreach (var (tool, arguments) in new (string, Dictionary<string, object?>)[]
+        {
+            ("create_sprint", new() { ["team"] = item.TeamId, ["name"] = "Raced", ["startsOn"] = "2033-05-02", ["endsOn"] = "2033-05-16" }),
+            ("move_item", new() { ["key"] = item.Key, ["version"] = item.Version, ["sprint"] = "next" }),
+            ("bulk_update", new() { ["project"] = project.Key, ["keys"] = new[] { item.Key }, ["sprint"] = "next" }),
+        })
+        {
+            var result = await CallAsync(client, tool, arguments);
+            Assert.NotEqual(true, result.IsError);
+            Assert.Contains("conflict: A record with the same unique value already exists.", Text(result), StringComparison.Ordinal);
+        }
+        Assert.Null((await GetItemAsync(item.Key)).SprintId);
+    }
+
     private static Guid SprintId(ModelContextProtocol.Protocol.CallToolResult result) => Json(result).GetProperty("id").GetGuid();
 
     private async Task<SprintView> GetSprintAsync(Guid id) =>

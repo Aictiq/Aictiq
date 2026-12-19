@@ -38,13 +38,13 @@ public sealed class SprintMcpTools(WorkItemsDbContext db, TenancyDbContext tenan
     public async Task<SprintView> CreateSprint(Guid team, string name, DateOnly startsOn, DateOnly endsOn, string? goal = null,
         [Description("When the sprint completes, carry unfinished work into the team's next sprint, creating one if needed.")] bool autoCreateNext = false,
         CancellationToken cancellationToken = default) =>
-        McpHttpResults.Value<SprintView>(await SprintEndpoints.Create(team, Http, new CreateSprintRequest(name, goal, startsOn, endsOn, autoCreateNext),
+        await McpHttpResults.RunAsync<SprintView>(() => SprintEndpoints.Create(team, Http, new CreateSprintRequest(name, goal, startsOn, endsOn, autoCreateNext),
             db, tenancy, access, user, tenant, clock, cancellationToken), $"team '{team}' not found or no access");
 
     [McpServerTool(Name = "start_sprint")]
     [Description("Starts a planned sprint, fixing what it committed to. A team has one active sprint at a time.")]
     public async Task<SprintView> StartSprint(Guid id, CancellationToken cancellationToken = default) =>
-        McpHttpResults.Value<SprintView>(await SprintEndpoints.Start(id, Http, db, tenancy, access, user, clock, cancellationToken), NotFound(id));
+        await McpHttpResults.RunAsync<SprintView>(() => SprintEndpoints.Start(id, Http, db, tenancy, access, user, clock, cancellationToken), NotFound(id));
 
     [McpServerTool(Name = "complete_sprint")]
     [Description("Completes the active sprint. Finished and cancelled work stays in it. moveUnfinishedTo decides where unfinished work goes: next (the team's next planned sprint, created when there is none), backlog, or the id of another open sprint of the team. Omitted, it goes to the next sprint when the sprint has autoCreateNext, otherwise to the backlog.")]
@@ -56,13 +56,13 @@ public sealed class SprintMcpTools(WorkItemsDbContext db, TenancyDbContext tenan
             : value.Equals("backlog", StringComparison.OrdinalIgnoreCase) ? new CompleteSprintRequest(null, MoveUnfinishedToBacklog: true)
             : Guid.TryParse(value, out var target) ? new CompleteSprintRequest(target)
             : throw new McpException("moveUnfinishedTo must be next, backlog or a sprint id.");
-        return McpHttpResults.Value<SprintView>(await SprintEndpoints.Complete(id, Http, request, db, tenancy, access, user, clock, cancellationToken), NotFound(id));
+        return await McpHttpResults.RunAsync<SprintView>(() => SprintEndpoints.Complete(id, Http, request, db, tenancy, access, user, clock, cancellationToken), NotFound(id));
     }
 
     [McpServerTool(Name = "get_sprint_report", ReadOnly = true)]
     [Description("The sprint report: what was committed, completed and carried over, scope added or removed after the start, and each item's outcome.")]
     public async Task<SprintReportView> GetSprintReport(Guid id, CancellationToken cancellationToken = default) =>
-        McpHttpResults.Value<SprintReportView>(await SprintEndpoints.Report(id, db, tenancy, access, user, cancellationToken), NotFound(id));
+        await McpHttpResults.RunAsync<SprintReportView>(() => SprintEndpoints.Report(id, db, tenancy, access, user, cancellationToken), NotFound(id));
 
     private static string NotFound(Guid id) => $"sprint '{id}' not found or no access";
 

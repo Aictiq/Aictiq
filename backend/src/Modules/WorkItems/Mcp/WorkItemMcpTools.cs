@@ -48,7 +48,7 @@ public sealed record McpCreatedItem(string Key, uint Version, string Type,
 public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenant, ICurrentUser user,
     IProjectAccess access, TenancyDbContext tenancy, IWikiPageAccess pages, IUserDirectory directory, IBlobStorage storage, TimeProvider clock, IConfiguration configuration,
     IPlanLimits planLimits, IOptions<AttachmentsOptions> attachmentOptions, IProjectChatGrants chatGrants, BoardMoveService moves,
-    ILinkedUploads linkedUploads)
+    ILinkedUploads linkedUploads, IOrganizationBillingState billing)
 {
     private const int MaxMcpTextAttachmentBytes = 64 * 1024;
     private const int MaxCommentAttachments = 20;
@@ -311,27 +311,44 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         [Description("current, next, backlog or a sprint id (list_sprints).")] string? sprint = null,
         CancellationToken cancellationToken = default)
     {
+        sprint = string.IsNullOrWhiteSpace(sprint) ? null : sprint.Trim();
         var item = await WritableAsync(key, cancellationToken);
-        if (column is null && string.IsNullOrWhiteSpace(sprint) || column is not null && string.IsNullOrWhiteSpace(column))
+        if (column is null && sprint is null || column is not null && string.IsNullOrWhiteSpace(column))
             throw new McpAnswerException("column must name a column on the item's team board, or pass sprint");
-        Guid? sprintId = null;
-        if (!string.IsNullOrWhiteSpace(sprint))
+        if (sprint is null) return await MoveToColumnAsync(key, version, column!, cancellationToken);
+
+        var (target, error) = await SprintEndpoints.ResolveSprintAsync(db, item.TeamId, sprint, cancellationToken);
+        if (error is not null) throw new McpAnswerException(error);
+        // Both asked for: a column that cannot be found must not leave the item half moved.
+        if (column is not null)
         {
-            var (target, error) = await SprintEndpoints.ResolveSprintAsync(db, item.TeamId, sprint, cancellationToken);
-            if (error is not null) throw new McpAnswerException(error);
+            var board = item.TeamId is { } teamId ? await BoardEndpoints.FindAsync(db, teamId, cancellationToken) : null;
+            if (item.TeamId is null) throw new McpAnswerException("The item has no team.");
+            if (board is null) throw new McpAnswerException("The item's team has no board.");
+            if (BoardMoveService.ColumnByName(board, column).Failure is { } unnamed) throw new McpAnswerException(unnamed.Message);
+        }
+        // Already there: no move, so no new rank and no new version.
+        if (target != item.SprintId)
+        {
             // The REST move itself, so the sprint checks, scope log and following tasks are its own.
-            var planned = McpHttpResults.Value<WorkItemView>(await WorkItemEndpoints.Move(key,
+            var planned = await McpHttpResults.RunAsync<WorkItemView>(() => WorkItemEndpoints.Move(key,
                 new MoveItemRequest(null, null, target, null, null, version, RemoveSprint: target is null), db, tenancy, access, user, clock, cancellationToken),
                 $"item '{key}' not found or no access");
-            if (column is null) return new { planned.Key, planned.Version, sprint = (object?)planned.SprintId ?? "backlog" };
-            version = planned.Version; sprintId = planned.SprintId;
+            version = planned.Version;
         }
+        else if (item.Version != version) throw new McpAnswerException("conflict: version changed");
+        if (column is null) return new { item.Key, Version = version, sprint = (object?)target ?? "backlog" };
         var result = await moves.MoveAsync(key, new BoardMoveCommand(version, Column: column), cancellationToken);
         if (result.Failure is { } failure)
-            throw new McpAnswerException(sprint is null ? failure.Message : $"{item.Key} moved to the sprint (version {version}), but not to the column: {failure.Message}");
-        return sprint is null
-            ? new { result.Item!.Key, result.Item.Version, column = result.Column!.Name }
-            : new { result.Item!.Key, result.Item.Version, column = result.Column!.Name, sprint = (object?)sprintId ?? "backlog" };
+            throw new McpAnswerException($"{item.Key} is in the sprint (version {version}), but not in the column: {failure.Message}");
+        return new { result.Item!.Key, result.Item.Version, column = result.Column!.Name, sprint = (object?)target ?? "backlog" };
+    }
+
+    private async Task<object> MoveToColumnAsync(string key, uint version, string column, CancellationToken ct)
+    {
+        var result = await moves.MoveAsync(key, new BoardMoveCommand(version, Column: column), ct);
+        if (result.Failure is { } failure) throw new McpAnswerException(failure.Message);
+        return new { result.Item!.Key, result.Item.Version, column = result.Column!.Name };
     }
 
     [McpServerTool(Name = "transition_item")]
@@ -412,7 +429,11 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
     {
         var writable = await ProjectAsync(project, write: true, cancellationToken)
             ?? throw new McpAnswerException($"project '{project}' not found or no access");
-        var plan = !string.IsNullOrWhiteSpace(sprint);
+        // A blank sprint is a mistake, not "no sprint": without one, a missing assignee unassigns.
+        if (sprint is not null && string.IsNullOrWhiteSpace(sprint))
+            throw new McpException("sprint must be current, next, backlog or a sprint id; leave it out to only assign.");
+        sprint = sprint?.Trim();
+        var plan = sprint is not null;
         var assign = assigneeId is not null || !plan;
         if (assign && !await WorkItemEndpoints.AssignableAsync(access, writable.Id, assigneeId, cancellationToken))
             throw new McpAnswerException("assigneeId must be someone who can see this project");
@@ -451,7 +472,7 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         // The same durable summary of a bulk action the REST bulk edit leaves.
         if (plan && updated.Count > 0)
             db.Set<OutboxMessage>().Add(OutboxMessage.From(new ItemsBulkUpdated(tenant.OrganizationId!.Value, writable.Id, updated, user.UserId!)));
-        await db.SaveChangesAsync(cancellationToken);
+        await McpHttpResults.GuardAsync(() => db.SaveChangesAsync(cancellationToken));
         if (refused.Count > 0)
             throw new McpAnswerException($"{updated.Count} updated; left unchanged: {string.Join("; ", refused)}");
         return updated.Count;
@@ -561,14 +582,19 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         if (!write) return found;
         if (!role.Satisfies(ProjectRole.Member)) return null;
         if (found.IsArchived) throw new McpAnswerException($"project '{found.Key}' is archived and read-only");
+        await RefuseReadOnlyOrganizationAsync(organizationId, ct);
         return found;
     }
 
-    /// <summary>Visible, writable (project Member) and not in an archived project; answers in words otherwise.</summary>
+    /// <summary>
+    /// Visible, writable (project Member), not in an archived project and not in a read-only
+    /// organization; answers in words otherwise.
+    /// </summary>
     private async Task<WorkItem> WritableAsync(string key, CancellationToken ct)
     {
         var item = await WorkItemEndpoints.FindWritable(db, access, user, key, ct) ?? throw new McpAnswerException($"item '{key}' not found or no access");
         await RefuseArchivedAsync(item, ct);
+        await RefuseReadOnlyOrganizationAsync(item.OrganizationId, ct);
         return item;
     }
 
@@ -578,7 +604,18 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         var item = await WorkItemEndpoints.FindWritable(db, access, user, key, ct);
         if (item is null) return null;
         var project = await access.FindProjectAsync(item.OrganizationId, item.ProjectKey, ct);
-        return project is { IsArchived: true } ? null : item;
+        return project is { IsArchived: true } || await billing.IsReadOnlyAsync(item.OrganizationId, ct) ? null : item;
+    }
+
+    /// <summary>
+    /// An organization whose evaluation or payment lapsed keeps its reads; its writes are
+    /// refused, as REST's RequireProjectWritable refuses them. Comments follow REST, which
+    /// checks only that the project is not archived.
+    /// </summary>
+    private async Task RefuseReadOnlyOrganizationAsync(Guid organizationId, CancellationToken ct)
+    {
+        if (await billing.IsReadOnlyAsync(organizationId, ct))
+            throw new McpAnswerException("organization is read-only: reads still work, and an owner can choose a plan or update the payment method to make changes again");
     }
 
     private async Task RefuseArchivedAsync(WorkItem item, CancellationToken ct)

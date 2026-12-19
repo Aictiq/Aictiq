@@ -92,6 +92,50 @@ public sealed class BillingReadOnlyFactoryTests(PostgresFixture postgres, Garage
         Assert.Equal(0, await ScalarAsync($"SELECT count(*) FROM automation.runs WHERE organization_id = '{OrganizationId}'"));
     }
 
+    /// <summary>
+    /// MCP item and sprint writes are refused in a read-only organization, as REST refuses
+    /// them; reading keeps working. Before this, only the factory tools checked.
+    /// </summary>
+    [Fact]
+    public async Task an_expired_evaluation_makes_the_mcp_item_and_sprint_writes_read_only()
+    {
+        var item = await CreateItemAsync("Frozen by billing");
+        var token = await CreateTokenAsync([Scopes.Mcp, Scopes.Read, Scopes.Write]);
+        string sprintId;
+        await using (var mcp = await ConnectAsync(token))
+        {
+            var created = await mcp.CallToolAsync("create_sprint", new Dictionary<string, object?>
+            {
+                ["team"] = item.TeamId, ["name"] = "Before expiry", ["startsOn"] = "2033-06-06", ["endsOn"] = "2033-06-20",
+            }, cancellationToken: Ct);
+            sprintId = JsonDocument.Parse(Assert.Single(created.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("id").GetString()!;
+        }
+
+        await SeedEvaluationAsync(-1);
+
+        await using var client = await ConnectAsync(token);
+        async Task<string> CallAsync(string tool, Dictionary<string, object?> arguments) =>
+            Assert.Single((await client.CallToolAsync(tool, arguments, cancellationToken: Ct)).Content.OfType<TextContentBlock>()).Text;
+
+        foreach (var (tool, arguments) in new (string, Dictionary<string, object?>)[]
+        {
+            ("transition_item", new() { ["key"] = item.Key, ["version"] = item.Version, ["toState"] = "Active" }),
+            ("move_item", new() { ["key"] = item.Key, ["version"] = item.Version, ["sprint"] = "next" }),
+            ("bulk_update", new() { ["project"] = Project.Key, ["keys"] = new[] { item.Key }, ["sprint"] = "next" }),
+            ("create_item", new() { ["project"] = Project.Key, ["title"] = "Not while read-only" }),
+            ("create_sprint", new() { ["team"] = item.TeamId, ["name"] = "After expiry", ["startsOn"] = "2033-07-04", ["endsOn"] = "2033-07-18" }),
+            ("start_sprint", new() { ["id"] = sprintId }),
+        })
+            Assert.Contains("read-only", await CallAsync(tool, arguments), StringComparison.Ordinal);
+        Assert.Equal("false", await CallAsync("update_item", new() { ["key"] = item.Key, ["version"] = item.Version, ["title"] = "Renamed" }));
+        Assert.Contains("Frozen by billing", await CallAsync("get_item", new() { ["key"] = item.Key }), StringComparison.Ordinal);
+
+        var unchanged = await ItemAsync(item.Key);
+        Assert.Equal(item.Version, unchanged.Version);
+        Assert.Null(unchanged.SprintId);
+        Assert.Equal(1, await ScalarAsync($"SELECT count(*) FROM work.sprints WHERE organization_id = '{OrganizationId}'"));
+    }
+
     [Fact]
     public async Task the_sweeper_cancels_queued_runs_only_and_lets_an_assigned_one_finish()
     {

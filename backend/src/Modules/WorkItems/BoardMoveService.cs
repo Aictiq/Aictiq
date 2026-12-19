@@ -23,6 +23,18 @@ public sealed record BoardMoveResult(WorkItem? Item, WorkflowState? State, Board
 public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext tenancy,
     IProjectAccess access, ICurrentUser user, TimeProvider clock)
 {
+    /// <summary>The one column a name picks on the board, case-insensitively, or why there is none.</summary>
+    internal static (BoardColumnConfig? Column, BoardMoveFailure? Failure) ColumnByName(Board board, string name)
+    {
+        var matches = board.Config.Columns.Where(x => x.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        return matches.Count switch
+        {
+            0 => (null, new BoardMoveFailure(BoardMoveError.Validation, $"column '{name}' not found on the item's team board", "column")),
+            > 1 => (null, new BoardMoveFailure(BoardMoveError.Validation, $"column '{name}' is ambiguous; column names must be unique to move by name", "column")),
+            _ => (matches[0], null),
+        };
+    }
+
     public async Task<BoardMoveResult> MoveAsync(string key, BoardMoveCommand request, CancellationToken ct)
     {
         var item = await WorkItemEndpoints.FindWritable(db, access, user, key, ct);
@@ -47,10 +59,9 @@ public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext ten
         WorkflowState target;
         if (request.Column is not null)
         {
-            var matches = board.Config.Columns.Where(x => x.Name.Equals(request.Column.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-            if (matches.Count == 0) return BoardMoveResult.Failed(BoardMoveError.Validation, $"column '{request.Column}' not found on the item's team board", "column");
-            if (matches.Count > 1) return BoardMoveResult.Failed(BoardMoveError.Validation, $"column '{request.Column}' is ambiguous; column names must be unique to move by name", "column");
-            column = matches[0];
+            var (named, unnamed) = ColumnByName(board, request.Column);
+            if (unnamed is not null) return new(null, null, null, unnamed);
+            column = named!;
             var states = await db.WorkflowStates.Where(x => column.StateIds.Contains(x.Id)
                 && db.Workflows.Any(w => w.Id == x.WorkflowId && w.ProjectId == item.ProjectId)).ToDictionaryAsync(x => x.Id, ct);
             var workflowIds = states.Values.Select(x => x.WorkflowId).Distinct().ToArray();
