@@ -167,7 +167,7 @@ public static class SprintEndpoints
         var items = await OpenScopeAsync(db, sprintId, ct);
         await RebaselineAsync(db, sprintId, items, now, ct);
         started.CommittedItems = items.Count; started.CommittedPoints = items.Sum(x => x.Points ?? 0);
-        started.Started(team.ProjectId); started.Changed(team.ProjectId, user.UserId!);
+        started.Started(team.ProjectId, user.UserId); started.Changed(team.ProjectId, user.UserId!);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         return Results.Ok((await ViewsAsync(db, [started], ct))[0]);
     }
@@ -196,7 +196,7 @@ public static class SprintEndpoints
         foreach (var item in unfinished) { item.SprintId = target?.Id; item.UpdatedAt = now; await LogScopeAsync(db, item, sprint.Id, target?.Id, now, ct); }
         sprint.CompletedItems = done.Count; sprint.CompletedPoints = done.Sum(x => x.Points ?? 0);
         sprint.CarriedOverItems = unfinished.Count; sprint.CarriedOverPoints = unfinished.Sum(x => x.Points ?? 0);
-        sprint.State = SprintState.Completed; sprint.CompletedAt = now; sprint.Complete(team.ProjectId); sprint.Changed(team.ProjectId, user.UserId!);
+        sprint.State = SprintState.Completed; sprint.CompletedAt = now; sprint.Complete(team.ProjectId, user.UserId); sprint.Changed(team.ProjectId, user.UserId!);
         if (target is not null) target.Changed(team.ProjectId, user.UserId!);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         return Results.Ok((await ViewsAsync(db, [sprint], ct))[0]);

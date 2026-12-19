@@ -14,7 +14,13 @@ namespace Aictiq.Modules.Tenancy.Endpoints;
 public sealed record TeamView(
     Guid Id, string Name, string Key, int SprintLengthDays, IReadOnlyList<int> WorkingDays,
     EstimationUnit EstimationUnit, string? TimeZone, bool IsDefault, int MemberCount,
-    bool IsLead, uint Version);
+    bool IsLead, uint Version)
+{
+    /// <summary>Whether members hear that a sprint started, is about to end, and how it went.</summary>
+    public bool SprintStartNotice { get; init; } = true;
+    public bool SprintEndingReminder { get; init; } = true;
+    public bool SprintCompletionSummary { get; init; } = true;
+}
 
 public sealed record TeamMemberView(
     string UserId, string DisplayName, string? Email, string? AvatarKey, bool IsAgent,
@@ -31,9 +37,11 @@ public sealed record CreateTeamRequest(string? Name, string? Key);
 /// Only <c>true</c> is meaningful: it promotes this team and demotes the current default
 /// in one transaction. There is no way to say "no default" - every project has one.
 /// </param>
+/// <param name="SprintStartNotice">The sprint notices; absent (null) leaves each alone.</param>
 public sealed record UpdateTeamRequest(
     string? Name, int? SprintLengthDays, int[]? WorkingDays, EstimationUnit? EstimationUnit,
-    string? TimeZone, bool? IsDefault, uint Version);
+    string? TimeZone, bool? IsDefault, uint Version,
+    bool? SprintStartNotice = null, bool? SprintEndingReminder = null, bool? SprintCompletionSummary = null);
 
 public sealed record UpdateTeamMemberRequest(bool? IsLead, decimal? CapacityHoursPerDay);
 
@@ -247,6 +255,9 @@ public static class TeamEndpoints
                 request.EstimationUnit ?? team.EstimationUnit,
                 request.TimeZone is null ? team.TimeZone : Blank(request.TimeZone),
                 now);
+            team.SprintStartNotice = request.SprintStartNotice ?? team.SprintStartNotice;
+            team.SprintEndingReminder = request.SprintEndingReminder ?? team.SprintEndingReminder;
+            team.SprintCompletionSummary = request.SprintCompletionSummary ?? team.SprintCompletionSummary;
 
             if (request.IsDefault == true && !team.IsDefault)
             {
@@ -598,7 +609,12 @@ public static class TeamEndpoints
         new(team.Id, team.Name, team.Key, team.SprintLengthDays, team.WorkingDays,
             team.EstimationUnit, team.TimeZone, team.IsDefault,
             counts.TryGetValue(team.Id, out var count) ? count : 0,
-            leading.Contains(team.Id), team.Version);
+            leading.Contains(team.Id), team.Version)
+        {
+            SprintStartNotice = team.SprintStartNotice,
+            SprintEndingReminder = team.SprintEndingReminder,
+            SprintCompletionSummary = team.SprintCompletionSummary,
+        };
 
     private static IResult Conflict(string detail) =>
         Results.Problem(

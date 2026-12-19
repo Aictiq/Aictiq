@@ -30,6 +30,11 @@ public sealed record NotificationView(Guid Id, NotificationKind Kind, Guid? Proj
     public string? FromState { get; init; }
     public string? ToState { get; init; }
     public string? Emoji { get; init; }
+    /// <summary>A sprint notice's sprint, team and project key: enough to link to the sprint.
+    /// The key is null when the caller can no longer see the project.</summary>
+    public Guid? SprintId { get; init; }
+    public Guid? TeamId { get; init; }
+    public string? ProjectKey { get; init; }
 }
 public sealed record NotificationActorView(string Id, string DisplayName, string? AvatarKey, bool IsAgent);
 public sealed record MarkNotificationsReadRequest(IReadOnlyList<Guid>? Ids, bool All = false);
@@ -83,6 +88,7 @@ public static class NotificationEndpoints
         // Each organization is read under its own tenant, and an item only from a project the
         // caller can still see: the inbox spans organizations, the item data does not.
         var summaries = new Dictionary<Guid, WorkItemSummary>();
+        var sprintProjectKeys = new Dictionary<Guid, string>();
         var operatesFactory = new HashSet<Guid>();
         foreach (var organization in rows.GroupBy(x => x.OrganizationId))
         {
@@ -95,6 +101,10 @@ public static class NotificationEndpoints
                 .Select(x => x.ItemId!.Value).Distinct().ToArray();
             foreach (var summary in await items.GetSummariesAsync(itemIds, ct))
                 if (visibleProjects.Contains(summary.ProjectId)) summaries[summary.Id] = summary;
+            foreach (var projectId in organization.Where(x => x.SprintId is not null).Select(x => x.ProjectId).OfType<Guid>().Distinct())
+                if (await access.GetProjectRoleAsync(userId, projectId, ct) is not null
+                    && await access.GetProjectAsync(projectId, ct) is { } project)
+                    sprintProjectKeys[projectId] = project.Key;
         }
         var actors = await directory.GetAsync(rows.Select(x => x.ActorId).OfType<string>().Distinct().ToArray(), ct);
 
@@ -112,7 +122,10 @@ public static class NotificationEndpoints
                 ItemState = item?.State,
                 FromState = x.FromState,
                 ToState = x.ToState,
-                Emoji = x.Emoji
+                Emoji = x.Emoji,
+                SprintId = x.SprintId,
+                TeamId = x.TeamId,
+                ProjectKey = x.SprintId is not null && x.ProjectId is { } sprintProject ? sprintProjectKeys.GetValueOrDefault(sprintProject) : null
             };
         }).ToList());
     }

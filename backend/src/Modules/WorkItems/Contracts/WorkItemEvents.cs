@@ -99,19 +99,42 @@ public sealed record ItemsBulkUpdated(
 public sealed record SprintScopeChanged(Guid OrganizationId, Guid SprintId, Guid ItemId, bool Added, decimal? Points = null, decimal? RemainingHours = null,
     DateTimeOffset? At = null) : DomainEvent, IIntegrationEvent;
 /// <summary><see cref="Name"/> and <see cref="ProjectId"/> let shared notification channels name and link the
-/// sprint; events written before they existed carry nulls.</summary>
+/// sprint, and the rest is what the team's notice says; events written before they existed carry nulls.</summary>
 public sealed record SprintStarted(Guid OrganizationId, Guid SprintId, Guid TeamId) : DomainEvent, IIntegrationEvent
 {
     public string? Name { get; init; }
     public Guid? ProjectId { get; init; }
+    /// <summary>Who started it: they are not told what they just did.</summary>
+    public string? ActorId { get; init; }
+    public string? Goal { get; init; }
+    /// <summary>The sprint's last day (its exclusive end minus one).</summary>
+    public DateOnly? LastDay { get; init; }
+    public int? CommittedItems { get; init; }
+    public decimal? CommittedPoints { get; init; }
 }
 
-/// <inheritdoc cref="SprintStarted"/>
+/// <summary>The outcome snapshot the sprint took as it completed. <inheritdoc cref="SprintStarted"/></summary>
 public sealed record SprintCompleted(Guid OrganizationId, Guid SprintId, Guid TeamId) : DomainEvent, IIntegrationEvent
 {
     public string? Name { get; init; }
     public Guid? ProjectId { get; init; }
+    public string? ActorId { get; init; }
+    public string? Goal { get; init; }
+    public int? CommittedItems { get; init; }
+    public decimal? CommittedPoints { get; init; }
+    public int? CompletedItems { get; init; }
+    public decimal? CompletedPoints { get; init; }
+    public int? CarriedOverItems { get; init; }
+    public decimal? CarriedOverPoints { get; init; }
 }
+
+/// <summary>
+/// An active sprint is about to end, raised once per sprint by the reminder sweep with the
+/// work still open at that moment. <see cref="DaysLeft"/> is 1 when the last day is
+/// tomorrow and 0 when it is today (a sweep that missed the day before).
+/// </summary>
+public sealed record SprintEndingSoon(Guid OrganizationId, Guid SprintId, Guid TeamId, Guid ProjectId, string Name,
+    DateOnly LastDay, int DaysLeft, int OpenItems, decimal OpenPoints) : DomainEvent, IIntegrationEvent;
 public sealed record ClaimReleased(Guid OrganizationId, Guid ProjectId, Guid ItemId, string Key) : DomainEvent, IIntegrationEvent;
 
 /// <summary>The first addition of this user's emoji to this comment, never a re-addition.</summary>

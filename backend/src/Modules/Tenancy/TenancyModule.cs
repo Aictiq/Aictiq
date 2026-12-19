@@ -27,6 +27,7 @@ public static class TenancyModule
         services.RemoveAll<IProjectAccess>();
         services.AddScoped<IProjectAccess, TenancyProjectAccess>();
         services.AddScoped<IOrganizationTimeZoneSource, OrganizationTimeZoneSource>();
+        services.AddScoped<ITeamDirectory, TeamDirectory>();
         services.AddScoped<IOrganizationPlanUsageSource, TenancyPlanUsageSource>();
         services.AddScoped<IOrganizationPeopleSource, TenancyPeopleSource>();
 

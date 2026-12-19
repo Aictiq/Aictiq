@@ -228,6 +228,11 @@ public sealed class TenancyDbContext(
             b.Property(t => t.EstimationUnit).HasConversion<short>();
             b.Property(t => t.TimeZone).HasMaxLength(64);
             b.Property(t => t.SprintLengthDays).HasDefaultValue(14);
+            // A true sentinel: EF then sends an explicit false instead of letting the column
+            // default turn it back into true.
+            b.Property(t => t.SprintStartNotice).HasDefaultValue(true).HasSentinel(true);
+            b.Property(t => t.SprintEndingReminder).HasDefaultValue(true).HasSentinel(true);
+            b.Property(t => t.SprintCompletionSummary).HasDefaultValue(true).HasSentinel(true);
             b.PrimitiveCollection(t => t.WorkingDays).HasColumnType("integer[]");
 
             b.HasIndex(t => new { t.OrganizationId, t.ProjectId });

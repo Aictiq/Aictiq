@@ -17,7 +17,11 @@ const props = defineProps<{ entry: Notification }>()
 const action = computed(() => notificationAction(props.entry))
 const unread = computed(() => !props.entry.readAt)
 const subjectIcon = computed(() => {
-  if (props.entry.kind === 'sprintStarted' || props.entry.kind === 'sprintCompleted')
+  if (
+    props.entry.kind === 'sprintStarted' ||
+    props.entry.kind === 'sprintEnding' ||
+    props.entry.kind === 'sprintCompleted'
+  )
     return CalendarRange
   if (props.entry.kind === 'wikiMentioned') return FileText
   if (props.entry.kind === 'inviteAccepted') return UserPlus

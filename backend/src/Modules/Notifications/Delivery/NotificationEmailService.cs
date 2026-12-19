@@ -18,7 +18,7 @@ public sealed class NotificationEmailService(
     IOptions<NotificationEmailOptions> options, IOptions<EmailOptions> emailOptions, TimeProvider clock)
 {
     public async Task QueueImmediateAsync(IReadOnlyList<Notification> notifications, CancellationToken ct,
-        WorkItemTransitioned? transition = null, WorkItemAssigned? assignment = null)
+        WorkItemTransitioned? transition = null, WorkItemAssigned? assignment = null, SprintEmail? sprint = null)
     {
         if (!options.Value.EmailEnabled || notifications.Count == 0) return;
         var ids = notifications.Select(n => n.UserId).Distinct().ToArray();
@@ -89,6 +89,15 @@ public sealed class NotificationEmailService(
                         && await access.CanOperateFactoryAsync(notification.UserId, notification.OrganizationId, ct))
                         variables["runUrl"] = $"{emailOptions.Value.BaseUrl.TrimEnd('/')}/o/{Uri.EscapeDataString(organization.Slug)}/{ChatNotificationService.RunPath(run.Id)}";
                 }
+            }
+            if (sprint is not null)
+            {
+                template = "sprint";
+                variables["organizationName"] = organization?.Name ?? "";
+                variables["teamName"] = sprint.TeamName ?? "";
+                variables["headline"] = sprint.Headline;
+                variables["details"] = sprint.Details;
+                if (sprint.Url is not null) variables["notificationUrl"] = sprint.Url;
             }
             var rendered = renderer.Render(template, variables);
             db.EmailOutbox.Add(new EmailOutboxMessage
@@ -196,6 +205,9 @@ public sealed class NotificationEmailService(
             $"/board?item={Uri.EscapeDataString(itemKey)}";
     }
 }
+
+/// <summary>What a sprint notice's email says: a heading, its detail lines, and the sprint's own page.</summary>
+public sealed record SprintEmail(string Headline, string Details, string? Url, string? TeamName);
 
 /// <summary>What a comment email says, gathered from the comment's event.</summary>
 public sealed record CommentEmail(

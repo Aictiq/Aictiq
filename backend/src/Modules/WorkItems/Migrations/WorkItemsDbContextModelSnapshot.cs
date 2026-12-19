@@ -17,7 +17,7 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219145133_SprintOutcome";
+    public override string LastMigrationId => "20261219160618_SprintEndingReminder";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1282,6 +1282,10 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
+
+                b.Property<DateTimeOffset?>("EndingReminderSentAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ending_reminder_sent_at");
 
                 b.Property<DateOnly>("EndsOn")
                     .HasColumnType("date")

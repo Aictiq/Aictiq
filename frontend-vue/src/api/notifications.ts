@@ -17,6 +17,7 @@ export type NotificationKind =
   | 'runFailed'
   | 'runNeedsInput'
   | 'runRefined'
+  | 'sprintEnding'
 export interface Notification {
   id: string
   organizationId: string
@@ -39,6 +40,10 @@ export interface Notification {
   fromState?: string | null
   toState?: string | null
   emoji?: string | null
+  /** A sprint notice's sprint and team, and its project's key while the reader can see it. */
+  sprintId?: string | null
+  teamId?: string | null
+  projectKey?: string | null
 }
 export interface NotificationActor {
   id: string

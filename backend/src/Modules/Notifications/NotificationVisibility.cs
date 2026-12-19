@@ -23,7 +23,8 @@ public sealed class NotificationVisibility(NotificationsDbContext db, IProjectAc
             if (await access.CanOperateFactoryAsync(userId, organizationId, cancellationToken))
                 permittedOrganizations.Add(organizationId);
 
-        var assignmentProjects = await query.Where(x => x.Kind == NotificationKind.Assigned && x.ProjectId != null)
+        // An assignment, and a sprint notice, is only news to someone who can still see the project.
+        var assignmentProjects = await query.Where(x => (x.Kind == NotificationKind.Assigned || x.SprintId != null) && x.ProjectId != null)
             .Select(x => new { x.OrganizationId, ProjectId = x.ProjectId!.Value }).Distinct().ToListAsync(cancellationToken);
         var permittedProjects = new List<Guid>();
         foreach (var project in assignmentProjects)
@@ -35,6 +36,7 @@ public sealed class NotificationVisibility(NotificationsDbContext db, IProjectAc
 
         query = query.Where(x => x.Kind != NotificationKind.Assigned ||
             (x.ProjectId != null && permittedProjects.Contains(x.ProjectId.Value)));
+        query = query.Where(x => x.SprintId == null || x.ProjectId == null || permittedProjects.Contains(x.ProjectId.Value));
 
         return query.Where(x => (x.Kind != NotificationKind.RunSucceeded && x.Kind != NotificationKind.RunFailed
                 && x.Kind != NotificationKind.RunNeedsInput && x.Kind != NotificationKind.RunRefined)

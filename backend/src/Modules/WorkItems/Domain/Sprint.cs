@@ -32,8 +32,29 @@ public sealed class Sprint : TenantEntity
     public int? CarriedOverItems { get; set; }
     public decimal? CarriedOverPoints { get; set; }
 
-    public void Complete(Guid? projectId = null) => Raise(new SprintCompleted(OrganizationId, Id, TeamId) { Name = Name, ProjectId = projectId });
-    public void Started(Guid? projectId = null) => Raise(new SprintStarted(OrganizationId, Id, TeamId) { Name = Name, ProjectId = projectId });
+    /// <summary>When the team was reminded that this sprint is about to end; set once, so it is sent once.</summary>
+    public DateTimeOffset? EndingReminderSentAt { get; set; }
+
+    /// <summary>Raise after the outcome snapshot is taken: the event carries it.</summary>
+    public void Complete(Guid? projectId = null, string? actorId = null) => Raise(new SprintCompleted(OrganizationId, Id, TeamId)
+    {
+        Name = Name, ProjectId = projectId, ActorId = actorId, Goal = Goal,
+        CommittedItems = CommittedItems, CommittedPoints = CommittedPoints, CompletedItems = CompletedItems,
+        CompletedPoints = CompletedPoints, CarriedOverItems = CarriedOverItems, CarriedOverPoints = CarriedOverPoints
+    });
+
+    /// <summary>Raise after the committed snapshot is taken: the event carries it.</summary>
+    public void Started(Guid? projectId = null, string? actorId = null) => Raise(new SprintStarted(OrganizationId, Id, TeamId)
+    {
+        Name = Name, ProjectId = projectId, ActorId = actorId, Goal = Goal, LastDay = EndsOn.AddDays(-1),
+        CommittedItems = CommittedItems, CommittedPoints = CommittedPoints
+    });
+
+    public void EndingSoon(Guid projectId, int daysLeft, int openItems, decimal openPoints, DateTimeOffset now)
+    {
+        EndingReminderSentAt = now;
+        Raise(new SprintEndingSoon(OrganizationId, Id, TeamId, projectId, Name, EndsOn.AddDays(-1), daysLeft, openItems, openPoints));
+    }
     public void Changed(Guid projectId, string actorId) => Raise(new SprintChanged(projectId, Id, TeamId, actorId));
     /// <summary>A scope change replayed from an import, at the time it happened at the source.</summary>
     public void ScopeChanged(Guid itemId, bool added, decimal? points, decimal? remainingHours, DateTimeOffset at) =>

@@ -3,7 +3,7 @@ using Aictiq.SharedKernel.Domain;
 namespace Aictiq.Modules.Notifications.Domain;
 
 /// <summary>Stored as its number: new kinds go on the end.</summary>
-public enum NotificationKind : short { Assigned, Mentioned, Commented, Transitioned, Claimed, SprintStarted, SprintCompleted, WikiMentioned, InviteAccepted, Replied, Reacted, RunSucceeded, RunFailed, RunNeedsInput, RunRefined }
+public enum NotificationKind : short { Assigned, Mentioned, Commented, Transitioned, Claimed, SprintStarted, SprintCompleted, WikiMentioned, InviteAccepted, Replied, Reacted, RunSucceeded, RunFailed, RunNeedsInput, RunRefined, SprintEnding }
 
 public sealed class Notification : TenantEntity
 {
@@ -14,6 +14,9 @@ public sealed class Notification : TenantEntity
     public Guid? ItemId { get; init; }
     public string? ItemKey { get; init; }
     public Guid? RunId { get; init; }
+    /// <summary>The sprint a sprint notice is about, and its team: what the inbox links to.</summary>
+    public Guid? SprintId { get; init; }
+    public Guid? TeamId { get; init; }
     public required string Message { get; init; }
 
     /// <summary>Who acted: a person, or the agent of a run. Null on rows written before it

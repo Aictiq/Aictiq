@@ -68,6 +68,13 @@ public sealed class Team : TenantEntity, IAudited
     /// </summary>
     public bool IsDefault { get; set; }
 
+    // Which sprint notices the team's members get in their inbox, by email and on their chat
+    // channels, and whether the organization's shared channels hear about this team's
+    // sprints. All on by default: a team opts out, it does not have to discover them.
+    public bool SprintStartNotice { get; set; } = true;
+    public bool SprintEndingReminder { get; set; } = true;
+    public bool SprintCompletionSummary { get; set; } = true;
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public DateTimeOffset UpdatedAt { get; set; }

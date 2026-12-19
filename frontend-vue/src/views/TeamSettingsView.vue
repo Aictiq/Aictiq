@@ -68,6 +68,30 @@ const sprintLengthDays = ref(14)
 const workingDays = ref<number[]>([1, 2, 3, 4, 5])
 const estimationUnit = ref<EstimationUnit>('points')
 const timeZone = ref('')
+const sprintStartNotice = ref(true)
+const sprintEndingReminder = ref(true)
+const sprintCompletionSummary = ref(true)
+
+const sprintNotices = [
+  {
+    id: 'team-sprint-start-notice',
+    model: sprintStartNotice,
+    label: 'Sprint started',
+    description: 'what was committed, the last day and the goal',
+  },
+  {
+    id: 'team-sprint-ending-reminder',
+    model: sprintEndingReminder,
+    label: 'Sprint ending',
+    description: 'the day before the last day, with the work still open',
+  },
+  {
+    id: 'team-sprint-completion-summary',
+    model: sprintCompletionSummary,
+    label: 'Sprint completed',
+    description: 'committed, completed and carried over, and the goal',
+  },
+]
 
 const projectRole = computed(() => projects.projects.find((p) => p.key === projectKey.value)?.role)
 /** A project admin runs every team; a lead runs theirs. Both, and nobody else. */
@@ -90,6 +114,9 @@ function fill(loaded: Team) {
   workingDays.value = [...loaded.workingDays]
   estimationUnit.value = loaded.estimationUnit
   timeZone.value = loaded.timeZone ?? ''
+  sprintStartNotice.value = loaded.sprintStartNotice
+  sprintEndingReminder.value = loaded.sprintEndingReminder
+  sprintCompletionSummary.value = loaded.sprintCompletionSummary
 }
 
 async function load() {
@@ -148,6 +175,9 @@ async function save() {
       estimationUnit: estimationUnit.value,
       // Empty means "clear the override" to the API, which is what an emptied field means.
       timeZone: timeZone.value,
+      sprintStartNotice: sprintStartNotice.value,
+      sprintEndingReminder: sprintEndingReminder.value,
+      sprintCompletionSummary: sprintCompletionSummary.value,
       version: team.value.version,
     })
     fill(updated)
@@ -396,6 +426,33 @@ async function removeMember(member: TeamMember) {
               {{ message }}
             </p>
           </div>
+
+          <fieldset class="space-y-1.5">
+            <legend class="text-sm font-medium">Sprint notifications</legend>
+            <label
+              v-for="notice in sprintNotices"
+              :key="notice.id"
+              :for="notice.id"
+              class="flex items-start gap-2 text-[12.5px]"
+            >
+              <input
+                :id="notice.id"
+                v-model="notice.model.value"
+                type="checkbox"
+                class="mt-0.5"
+                :disabled="!mayManage"
+              />
+              <span>
+                <span class="font-medium">{{ notice.label }}</span>
+                <span class="text-muted-foreground"> - {{ notice.description }}</span>
+              </span>
+            </label>
+            <p class="text-muted-foreground text-xs">
+              Sent to the team's members in their inbox, by email and on their chat channels, as
+              their own notification settings say. Start and completion also go to the
+              organization's shared channels.
+            </p>
+          </fieldset>
 
           <div v-if="mayManage" class="flex justify-end">
             <Button type="submit" :disabled="saving || !name.trim()">

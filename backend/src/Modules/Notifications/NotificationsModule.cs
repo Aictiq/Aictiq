@@ -84,8 +84,10 @@ public static class NotificationsModule
         services.AddScoped<IDomainEventHandler<WorkItemTransitioned>, TransitionNotificationHandler>();
         services.AddScoped<IDomainEventHandler<WorkItemAssigned>, AssignmentNotificationHandler>();
         services.AddScoped<IDomainEventHandler<RunFinished>, RunNotificationHandler>();
-        services.AddScoped<IDomainEventHandler<SprintStarted>, SprintStartedChannelHandler>();
-        services.AddScoped<IDomainEventHandler<SprintCompleted>, SprintCompletedChannelHandler>();
+        services.AddScoped<SprintNoticePublisher>();
+        services.AddScoped<IDomainEventHandler<SprintStarted>, SprintStartedNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<SprintEndingSoon>, SprintEndingNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<SprintCompleted>, SprintCompletedNotificationHandler>();
         services.AddScoped<IDomainEventHandler<WorkItemsDeleted>, NotificationsWorkItemsDeletedHandler>();
         services.AddScoped<IDomainEventHandler<ProjectDeleted>, NotificationsProjectDeletedHandler>();
         services.AddScoped<IDomainEventHandler<OrganizationDeleted>, NotificationsOrganizationDeletedHandler>();

@@ -15,6 +15,17 @@ function destination(entry: Notification) {
   if (slug && entry.runId && organization?.canOperateFactory) {
     return factoryRunPath(slug, entry.runId)
   }
+  if (slug && entry.sprintId && entry.teamId && entry.projectKey) {
+    return {
+      name: 'sprint-detail',
+      params: {
+        slug,
+        projectKey: entry.projectKey,
+        teamId: entry.teamId,
+        sprintId: entry.sprintId,
+      },
+    }
+  }
   const key = entry.itemKey
   const separator = key?.lastIndexOf('-') ?? -1
   if (!slug || !key || separator < 1) return '/inbox'

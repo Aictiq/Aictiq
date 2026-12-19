@@ -104,6 +104,10 @@ entry’s `itemKey` to link to `/o/{slug}/p/{projectKey}/items/{itemKey}`. Deriv
 key from the item key’s prefix before the final hyphen. Use `/inbox` for entries without
 item context or when the organization is no longer accessible.
 
+Sprint notices (`sprintStarted`, `sprintEnding`, `sprintCompleted`) carry `sprintId`,
+`teamId` and `projectKey`: link to `/o/{slug}/p/{projectKey}/teams/{teamId}/sprints/{sprintId}`.
+`projectKey` is null when the caller can no longer see the project.
+
 Run-completion updates also include an optional `runId`. When the notification’s
 organization grants `canOperateFactory`, link to `/o/{slug}/factory/runs/{runId}`;
 otherwise open the related item. Older notifications have no run ID.
@@ -133,7 +137,7 @@ Email and chat messages are unchanged.
 ```
 
 Kinds: `assigned`, `mentioned`, `commented`, `transitioned`, `claimed`, `sprintStarted`,
-`sprintCompleted`, `wikiMentioned`, `inviteAccepted`, `replied`, `reacted`,
+`sprintEnding`, `sprintCompleted`, `wikiMentioned`, `inviteAccepted`, `replied`, `reacted`,
 `runSucceeded`, `runFailed`, `runNeedsInput`. Modes are `off`, `immediate` and `digest`.
 A `null` chat mode follows the organization default and then `email`. `PUT` writes every
 field of each entry it sends, so a client that omits the chat fields clears them back to
@@ -170,6 +174,22 @@ Organization channels and defaults (org admins; `read` scope for `GET`, `admin` 
 
 The org-wide kinds are `transitioned`, `sprintStarted`, `sprintCompleted`, `runSucceeded`,
 `runFailed` and `runNeedsInput`.
+
+### Sprint notices
+
+A team's members hear that its sprint started (what was committed, the last day and the
+goal), that it is about to end (the items and points still open), and that it completed
+(committed, completed and carried over, and the goal), in their inbox, by email and on their
+chat channels as their preferences say. The person who started or completed the sprint is
+not told. The ending reminder goes out once per sprint, from 09:00 on the day before the
+sprint's last day in the team's time zone (the organization's when the team has none); a
+sprint started that day gets none. Start and completion also go to the organization's
+shared channels that listen for them. Teams that estimate in hours hear item counts only.
+
+Each notice can be turned off per team with `PATCH .../projects/{key}/teams/{teamId}`:
+`sprintStartNotice`, `sprintEndingReminder` and `sprintCompletionSummary` (all `true` by
+default; an absent field is left alone). Turning one off silences it everywhere, shared
+channels included.
 
 ## Comment mentions
 

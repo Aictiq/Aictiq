@@ -27,6 +27,10 @@ export interface Team {
   memberCount: number
   /** Whether *the caller* leads this team. What the UI enables its controls by. */
   isLead: boolean
+  /** Whether members hear that a sprint started, is about to end, and how it went. */
+  sprintStartNotice: boolean
+  sprintEndingReminder: boolean
+  sprintCompletionSummary: boolean
   version: number
 }
 
@@ -59,6 +63,9 @@ export interface UpdateTeamBody {
   estimationUnit?: EstimationUnit
   timeZone?: string
   isDefault?: boolean
+  sprintStartNotice?: boolean
+  sprintEndingReminder?: boolean
+  sprintCompletionSummary?: boolean
   version: number
 }
 

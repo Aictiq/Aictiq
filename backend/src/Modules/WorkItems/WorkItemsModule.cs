@@ -81,6 +81,7 @@ public static class WorkItemsModule
         services.AddScoped<IDomainEventHandler<ItemChanged>, ItemChangedRealtimeHandler>();
         services.AddHostedService<AttachmentCleanupService>();
         services.AddHostedService<StaleClaimReleaseService>();
+        services.AddHostedService<SprintEndingReminderService>();
         services.AddHostedService<CsvImportWorker>();
         services.AddSingleton<JiraImportWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<JiraImportWorker>());
