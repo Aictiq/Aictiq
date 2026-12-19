@@ -237,6 +237,31 @@ public sealed class JiraImportTests(PostgresFixture postgres, GarageFixture gara
         Assert.Equal("2,8.00,1,3.00,1,5.00", await OutcomeAsync("Sprint 1"));
     }
 
+    [Fact]
+    public async Task an_importer_who_may_not_create_sprints_when_the_job_runs_leaves_its_issues_in_the_backlog()
+    {
+        // Lead when the import is queued, a plain member by the time it runs: the run decides.
+        var lead = await _context.RegisterAsync($"jira-lead-{Guid.NewGuid():N}@test.local", "Lea", "Lead");
+        await AddOrgMemberAsync(lead.User.Id, OrgRole.Member);
+        var teamId = await ScalarAsync<Guid>("SELECT id FROM tenancy.teams WHERE project_id = @p0 AND is_default", _project.Id);
+        var teamMember = $"{Base}/teams/{teamId}/members/{lead.User.Id}";
+        (await _client.PutAsJsonAsync(teamMember, new UpdateTeamMemberRequest(true, null), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+        using var client = _context.ClientFor(lead);
+        var start = await client.PostAsJsonAsync($"{Base}/import/jira", new { siteUrl = Site, email = "me@acme.test", apiToken = Token, jiraProjectKey = "ACME" }, ApiTestContext.Json, Ct);
+        Assert.Equal(HttpStatusCode.Accepted, start.StatusCode);
+        var queued = (await start.Content.ReadFromJsonAsync<JiraImportJobView>(ApiTestContext.Json, Ct))!;
+        (await _client.PutAsJsonAsync(teamMember, new UpdateTeamMemberRequest(false, null), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+
+        Assert.True(await Worker().RunOnceAsync(Ct));
+        var job = (await client.GetFromJsonAsync<JiraImportJobView>($"{Base}/imports/jira/{queued.Id}", ApiTestContext.Json, Ct))!;
+        Assert.True(job is { Status: JiraImportStatus.Completed, CreatedItems: 3, CreatedSprints: 0 }, JsonSerializer.Serialize(job));
+        var refused = Assert.Single(job.Failures, x => x.Kind == "sprint");
+        Assert.Null(refused.IssueKey);
+        Assert.StartsWith("Sprints were not imported: only a project admin or the team lead creates sprints", refused.Reason);
+        Assert.Equal(0L, await ScalarAsync<long>("SELECT count(*) FROM work.sprints"));
+        Assert.Equal(0L, await ScalarAsync<long>("SELECT count(*) FROM work.items WHERE project_id = @p0 AND sprint_id IS NOT NULL", _project.Id));
+    }
+
     /// <summary>Runs the Workers' outbox consumer over the API's container, where Analytics' handlers are registered.</summary>
     private async Task DrainOutboxAsync()
     {

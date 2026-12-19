@@ -249,6 +249,14 @@ administrator can clear that for an agent: it can still work items, but may not 
 | Refining | `submit_refinement` (refine runs only) |
 | Follow-up playbooks | `submit_stage_verdict` (follow-up playbook runs only) |
 
+`create_sprint`, `start_sprint` and `complete_sprint` run a team's sprint, which only a
+project Admin (organization Owners and Admins are one) or the team's lead may do. An agent
+acts for its owner: it may use them when its owner may run that team and the agent itself
+can write in the project. Naming the agent lead gives it nothing; name its owner. Anyone else
+gets an error saying "Only a project admin or the team lead can manage sprints." and should
+not retry: ask a person who runs the team. Planning stays open to every Member: `move_item`
+and `bulk_update` put items into a sprint or take them out, including the active one.
+
 `create_item(project, title, description?, team?, type?, parentKey?, attachmentIds?)` accepts an optional
 Markdown description and a type: `Epic`, `Feature`, `Story`, `Task` or `Bug` (case-insensitive).
 Omitting `type` keeps the existing Bug default. `parentKey` must name an accessible, writable

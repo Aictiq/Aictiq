@@ -32,7 +32,7 @@ searching for "aictiq"), call them directly. Do not guess URLs or scrape the web
 | `link_item` | Link a pull request or URL to an item. |
 | `list_projects` / `get_project` | Find project keys and settings. |
 | `list_sprints` / `get_sprint` / `get_sprint_report` | Read sprints, their items and what a sprint committed, completed and carried over. |
-| `create_sprint` / `start_sprint` / `complete_sprint` | Plan a sprint for a team (`endsOn` is exclusive), start it, complete it (`moveUnfinishedTo`: `next`, `backlog` or a sprint id). |
+| `create_sprint` / `start_sprint` / `complete_sprint` | Plan a sprint for a team (`endsOn` is exclusive), start it, complete it (`moveUnfinishedTo`: `next`, `backlog` or a sprint id). Only for a project admin or the team's lead; an agent may when its owner may. Anyone else is refused: do not retry, ask a person who runs the team. Planning items into a sprint (`move_item`, `bulk_update`) is open to every member. |
 | `reopen_sprint` | Reopen a sprint completed by mistake (only while the team has no active sprint); `pullBackCarriedOver` brings back the work its completion carried over. |
 | `search_wiki` / `get_page` / `list_pages` / `create_page` / `update_page` | Read and write wiki pages. |
 | `whoami` | Check who you are signed in as and which organization the token is bound to. |

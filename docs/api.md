@@ -183,8 +183,14 @@ lead, the same people who change the team's settings and board. Anyone else who 
 project gets `403`; someone who cannot see it gets `404`. A team with no lead is run by its
 project Admins. Planning stays open to Members: they add items to a sprint, take them out
 and move them on its taskboard. `GET .../projects/{key}/teams/{teamId}` returns `canManage`,
-whether the caller may run that team. Tokens, the CLI and the MCP sprint tools are held to
-the same rule as the identity they sign in as.
+whether the caller may run that team now; it is false while the project is archived or the
+organization read-only. Tokens, the CLI and the MCP sprint tools are held to the same rule
+as the identity they sign in as, and an agent to its owner's: it may run a team's sprints
+when its owner may and it can write in the project itself, whatever its own lead flag says.
+Only someone who may write in the project can be named a team's lead; anyone else is a `422`.
+A Jira import creates sprints only when the person who started it may run the project's
+default team when the import runs; otherwise its issues stay in the backlog and the job
+reports one failure saying so.
 
 ### Sprint notices
 

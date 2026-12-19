@@ -26,9 +26,10 @@ namespace Aictiq.Modules.WorkItems.Jira;
 /// </summary>
 public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy, JiraClient jira, JiraTokenProtector tokens,
     IUserDirectory directory, IProjectAccess access, IBlobStorage storage, IPlanLimits planLimits,
-    IOptions<AttachmentsOptions> attachmentOptions, TimeProvider clock)
+    IOptions<AttachmentsOptions> attachmentOptions, TimeProvider clock, IAgentIdentities agents)
 {
     public const int MaxFailures = 500;
+    internal const string SprintsRefused = "Sprints were not imported: only a project admin or the team lead creates sprints. Their issues stay in the backlog.";
     private AttachmentsOptions Policy => attachmentOptions.Value;
 
     /// <summary>The fields one search page asks for; custom fields are added per site.</summary>
@@ -106,10 +107,17 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         public required WorkflowState Initial { get; init; }
         public required HashSet<string> MemberIds { get; init; }
         public required Guid? TeamId { get; init; }
+        /// <summary>
+        /// Whether whoever started the import may create the team's sprints (<see cref="TeamAuthority"/>).
+        /// Asked when the job runs, not when it was queued, so a lead demoted meanwhile is held to it.
+        /// </summary>
+        public required bool MayCreateSprints { get; init; }
         public required Dictionary<string, Label> Labels { get; init; }
         public Dictionary<string, string?> UserByAccount { get; } = new(StringComparer.Ordinal);
         /// <summary>Jira sprint id to the Aictiq sprint, or null for one that could not be created.</summary>
         public Dictionary<string, Guid?> Sprints { get; } = new(StringComparer.Ordinal);
+        /// <summary>Jira sprints left out because the importer may not create sprints; reported once for all of them.</summary>
+        public HashSet<string> RefusedSprints { get; } = new(StringComparer.Ordinal);
         public List<(Guid ItemId, string IssueKey, string ParentKey)> Parents { get; } = [];
         /// <summary>Jira sprint id to what its issues say about it, tallied over every issue read, imported now or before.</summary>
         public Dictionary<string, SprintTally> Outcomes { get; } = new(StringComparer.Ordinal);
@@ -134,7 +142,9 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         var members = (await access.ListProjectMemberIdsAsync(job.ProjectId, ct)).ToHashSet(StringComparer.Ordinal);
         var team = await tenancy.Teams.AsNoTracking().Where(t => t.ProjectId == job.ProjectId && t.IsDefault).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
         var labels = await db.Labels.Where(l => l.ProjectId == job.ProjectId).ToDictionaryAsync(l => l.Name, StringComparer.OrdinalIgnoreCase, ct);
-        return new Run { Job = job, Credentials = credentials, FieldIds = fieldIds, States = states, Initial = states.Single(s => s.IsInitial), MemberIds = members, TeamId = team, Labels = labels };
+        var mayCreateSprints = team is { } teamId && await TeamAuthority.CanManageAsync(tenancy, access, agents, job.RequestedBy, job.ProjectId, teamId, ct);
+        return new Run { Job = job, Credentials = credentials, FieldIds = fieldIds, States = states, Initial = states.Single(s => s.IsInitial), MemberIds = members, TeamId = team,
+            MayCreateSprints = mayCreateSprints, Labels = labels };
     }
 
     /// <returns>False when the issue must wait for the final pass, because its parent is not here yet.</returns>
@@ -240,7 +250,8 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         if (teamId is not null && run.FieldIds.Sprint is { } sprintField && fields.TryGetProperty(sprintField, out var sprints) && sprints.ValueKind == JsonValueKind.Array && Latest(sprints) is { } sprint)
         {
             sprintId = await SprintAsync(run, sprint, ct);
-            if (sprintId is null) AddFailure(job, key, "sprint", $"Not placed in sprint \"{JiraClient.Text(sprint, "name")}\", which could not be imported.");
+            if (sprintId is null && !run.RefusedSprints.Contains(JiraClient.Text(sprint, "id")!))
+                AddFailure(job, key, "sprint", $"Not placed in sprint \"{JiraClient.Text(sprint, "name")}\", which could not be imported.");
         }
 
         var item = new WorkItem
@@ -359,7 +370,8 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
     /// </summary>
     private async Task RecordOutcomesAsync(Run run, CancellationToken ct)
     {
-        if (run.TeamId is not { } teamId || run.Outcomes.Count == 0) return;
+        // Writing a sprint's report figures is managing it, as creating it is.
+        if (run.TeamId is not { } teamId || run.Outcomes.Count == 0 || !run.MayCreateSprints) return;
         var refs = run.Outcomes.Keys.Where(id => !run.Unsettled.Contains(id)).ToDictionary(id => $"jira:{run.Credentials.Site.Host}:{id}", id => run.Outcomes[id], StringComparer.Ordinal);
         var keys = refs.Keys.ToArray();
         foreach (var sprint in await db.Sprints.Where(x => x.TeamId == teamId && x.ExternalRef != null && keys.Contains(x.ExternalRef)).ToListAsync(ct))
@@ -389,6 +401,13 @@ public sealed class JiraImporter(WorkItemsDbContext db, TenancyDbContext tenancy
         var externalRef = $"jira:{run.Credentials.Site.Host}:{jiraId}";
         if (await db.Sprints.Where(x => x.TeamId == teamId && x.ExternalRef == externalRef).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct) is { } existing)
             return run.Sprints[jiraId] = existing;
+        // Planning into a sprint that is already here is open to Members; creating one is not.
+        if (!run.MayCreateSprints)
+        {
+            if (run.RefusedSprints.Count == 0) AddFailure(job, null, "sprint", SprintsRefused);
+            run.RefusedSprints.Add(jiraId);
+            return run.Sprints[jiraId] = null;
+        }
 
         var name = (JiraClient.Text(source, "name") ?? $"Sprint {jiraId}").Trim();
         if (name.Length > 100) name = name[..100];

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Aictiq.Modules.Tenancy;
 using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.Modules.WorkItems.Domain;
@@ -122,7 +123,7 @@ public static class BoardEndpoints
     private static async Task<IResult> Put(Guid teamId, UpdateBoardRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, ICurrentTenant tenant, CancellationToken ct)
     {
         var team = await VisibleTeam(teamId, tenancy, access, user, ct); if (team is null) return Results.NotFound();
-        if (!await TeamAuthority.CanManageAsync(tenancy, access, user.UserId, team.ProjectId, team.Id, ct))
+        if (!await TeamAuthority.CanManageAsync(tenancy, access, http.RequestServices.GetRequiredService<IAgentIdentities>(), user.UserId, team.ProjectId, team.Id, ct))
             return Results.Problem(title: "Insufficient permissions.", detail: "Only a project admin or the team lead can change the board.", type: ProblemTypes.InsufficientRole, statusCode: StatusCodes.Status403Forbidden);
         if (await SprintEndpoints.WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is { } readOnly) return readOnly;
         var board = await GetOrCreateAsync(db, tenant.OrganizationId!.Value, team, ct);

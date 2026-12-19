@@ -311,6 +311,28 @@ public sealed class TeamsTests(PostgresFixture postgres, GarageFixture garage) :
     }
 
     [Fact]
+    public async Task only_someone_who_may_write_in_the_project_can_be_made_lead()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var erin = await _context.RegisterAsync("erin@test.local", "Erin", "Ellis");
+        await AddMemberAsync(erin.User.Id, OrgRole.Member);
+        // An organization Member, but an explicit Guest of this organization-visible project.
+        (await _clients[OrgRole.Owner].PutAsJsonAsync($"/api/v1/orgs/{Acme}/projects/{Web}/members/{erin.User.Id}",
+            new UpdateProjectMemberRequest(ProjectRole.Guest), ApiTestContext.Json, ct)).EnsureSuccessStatusCode();
+
+        foreach (var guestId in new[] { _ids[OrgRole.Guest], erin.User.Id })
+        {
+            var lead = await _clients[OrgRole.Owner].PutAsJsonAsync($"{TeamPath(_default.Id)}/members/{guestId}",
+                new UpdateTeamMemberRequest(true, null), ApiTestContext.Json, ct);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, lead.StatusCode);
+            Assert.Contains("A guest cannot lead a team.", await lead.Content.ReadAsStringAsync(ct), StringComparison.Ordinal);
+
+            // They can still be on the team, just not lead it.
+            Assert.False((await SetMemberAsync(_default.Id, guestId, isLead: null, capacity: 4m, ct: ct)).IsLead);
+        }
+    }
+
+    [Fact]
     public async Task a_member_who_is_not_a_lead_cannot_change_the_team()
     {
         var ct = TestContext.Current.CancellationToken;

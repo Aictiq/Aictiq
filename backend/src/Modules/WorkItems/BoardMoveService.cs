@@ -20,7 +20,7 @@ public sealed record BoardMoveResult(WorkItem? Item, WorkflowState? State, Board
 }
 
 /// <summary>One serialized move path for board drag-and-drop and agent column moves.</summary>
-public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext tenancy,
+public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext tenancy, IAgentIdentities agents,
     IProjectAccess access, ICurrentUser user, TimeProvider clock)
 {
     /// <summary>The one column a name picks on the board, case-insensitively, or why there is none.</summary>
@@ -113,7 +113,7 @@ public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext ten
         if (column.WipLimit is { } limit && item.Type is WorkItemType.Story or WorkItemType.Bug && count >= limit)
         {
             var team = await tenancy.Teams.AsNoTracking().SingleOrDefaultAsync(x => x.Id == item.TeamId, ct);
-            if (!request.Force || team is null || !await TeamAuthority.CanManageAsync(tenancy, access, user.UserId, team.ProjectId, team.Id, ct))
+            if (!request.Force || team is null || !await TeamAuthority.CanManageAsync(tenancy, access, agents, user.UserId, team.ProjectId, team.Id, ct))
                 return BoardMoveResult.Failed(BoardMoveError.WipLimit, "The destination column has reached its WIP limit.");
         }
         var after = request.AfterKey is null ? null : await WorkItemEndpoints.FindVisible(db, access, user, request.AfterKey, ct);

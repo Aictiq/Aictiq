@@ -131,6 +131,46 @@ public sealed class SprintPermissionTests(PostgresFixture postgres, GarageFixtur
         Assert.Null((await member.GetFromJsonAsync<WorkItemView>(ItemPath(item.Key), ApiTestContext.Json, CancellationToken))!.SprintId);
     }
 
+    [Fact]
+    public async Task an_agent_runs_sprints_only_when_its_owner_may_and_its_own_lead_flag_grants_nothing()
+    {
+        var team = await DefaultTeamAsync();
+        var ownerJoin = await JoinWithIdAsync(OrgRole.Admin);
+        using var owner = ownerJoin.Client;
+        var created = await owner.PostAsJsonAsync($"{Org}/agents", new CreateAgentRequest("planner", [Project.Id]), ApiTestContext.Json, CancellationToken);
+        created.EnsureSuccessStatusCode();
+        var agentId = (await created.Content.ReadFromJsonAsync<AgentView>(ApiTestContext.Json, CancellationToken))!.UserId;
+        var issued = await owner.PostAsJsonAsync($"{Org}/agents/{agentId}/tokens", new CreateAgentTokenRequest("ci", [Scopes.Read, Scopes.Write], null),
+            ApiTestContext.Json, CancellationToken);
+        issued.EnsureSuccessStatusCode();
+        using var agent = Context.Factory.CreateClient();
+        agent.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
+            (await issued.Content.ReadFromJsonAsync<Aictiq.SharedKernel.Contracts.AgentTokenIssued>(ApiTestContext.Json, CancellationToken))!.Secret);
+
+        // Its owner is an organization Admin, so a project Admin: the agent runs the team's sprints.
+        Assert.True((await TeamAsync(agent, team.Id)).CanManage);
+        var first = await CreateSprintAsync(agent, team.Id, new DateOnly(2040, 1, 1));
+
+        // The owner becomes a plain Member: the agent is refused, even once it is named lead itself.
+        (await Client.PutAsJsonAsync($"{Org}/members/{ownerJoin.UserId}", new UpdateMemberRequest(OrgRole.Member), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        await SetTeamMemberAsync(team.Id, agentId, isLead: true);
+        Assert.False((await TeamAsync(agent, team.Id)).CanManage);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.PostAsync($"{Org}/sprints/{first.Id}/start", null, CancellationToken)).StatusCode);
+
+        // The owner leads the team: so may their agent.
+        await SetTeamMemberAsync(team.Id, ownerJoin.UserId, isLead: true);
+        Assert.Equal(HttpStatusCode.OK, (await agent.PostAsync($"{Org}/sprints/{first.Id}/start", null, CancellationToken)).StatusCode);
+    }
+
+    [Fact]
+    public async Task nobody_may_manage_a_team_of_an_archived_project()
+    {
+        var team = await DefaultTeamAsync();
+        Assert.True(team.CanManage);
+        (await Client.PostAsync($"{Org}/projects/{Project.Key}/archive", null, CancellationToken)).EnsureSuccessStatusCode();
+        Assert.False((await TeamAsync(Client, team.Id)).CanManage);
+    }
+
     private async Task<List<HttpResponseMessage>> LifecycleAsync(HttpClient client, Guid teamId, SprintView planned, SprintView active) =>
     [
         await client.PostAsJsonAsync($"{Org}/teams/{teamId}/sprints",

@@ -86,7 +86,7 @@ public static class SprintEndpoints
         if (http.RequestServices.GetRequiredService<ICurrentTenant>().OrganizationId is null
             || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is null)
             return Results.NotFound();
-        if (!await TeamAuthority.CanManageAsync(tenancy, access, user.UserId, team.ProjectId, team.Id, ct))
+        if (!await TeamAuthority.CanManageAsync(tenancy, access, http.RequestServices.GetRequiredService<IAgentIdentities>(), user.UserId, team.ProjectId, team.Id, ct))
             return Results.Problem(title: "Insufficient permissions.", detail: "Only a project admin or the team lead can manage sprints.",
                 type: ProblemTypes.InsufficientRole, statusCode: StatusCodes.Status403Forbidden);
         return await WriteRefusalAsync(http, tenancy, team.ProjectId, ct);

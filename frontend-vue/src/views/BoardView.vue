@@ -27,6 +27,7 @@ import {
   type WorkItemType,
 } from '@/api/items'
 import { listProjectMembers } from '@/api/projects'
+import { getTeam } from '@/api/teams'
 import { listSprints } from '@/api/sprints'
 import ItemTypeIcon from '@/components/common/ItemTypeIcon.vue'
 import ClaimGlyph from '@/components/common/ClaimGlyph.vue'
@@ -153,6 +154,14 @@ const workflowQuery = useQuery({
   queryFn: async () =>
     (await listWorkflows(slug.value, projectKey.value)).find((workflow) => workflow.isDefault),
 })
+// Board settings and forcing a move past a WIP limit are for a project admin or the team
+// lead, and only while the project and organization accept changes; the API says which.
+const teamQuery = useQuery({
+  queryKey: computed(() => ['team', slug.value, projectKey.value, teamId.value]),
+  enabled,
+  queryFn: () => getTeam(slug.value, projectKey.value, teamId.value),
+})
+const canManage = computed(() => teamQuery.data.value?.canManage === true)
 const projectMembersQuery = useQuery({
   queryKey: computed(() => ['project-members', slug.value, projectKey.value]),
   enabled: computed(() => Boolean(slug.value && projectKey.value)),
@@ -394,10 +403,13 @@ async function move(
   } catch (error) {
     client.setQueryData(key.value, previous)
     if (error instanceof ConflictError && destinationIsAtWipLimit(target, card) && !force) {
-      pendingWip.value = { card, stateId, columnId, afterKey: afterKey ?? null }
+      if (canManage.value)
+        pendingWip.value = { card, stateId, columnId, afterKey: afterKey ?? null }
       toast.info(
         'This column has reached its WIP limit.',
-        'Ask a team lead to force the move if this work must enter now.',
+        canManage.value
+          ? 'Force the move if this work must enter now.'
+          : 'Ask a project admin or the team lead to force the move if this work must enter now.',
       )
     } else toast.error(error, 'The card could not be moved.')
   }
@@ -691,6 +703,7 @@ watch(
             />
           </div>
           <button
+            v-if="canManage"
             class="border-input inline-flex items-center gap-2 rounded border px-3 text-sm"
             :disabled="!board"
             @click="editSettings"
@@ -1026,6 +1039,7 @@ watch(
           </div>
         </section>
         <button
+          v-if="canManage"
           class="border-border text-muted-foreground hover:text-foreground hover:bg-muted/30 flex w-12 flex-none items-start justify-center rounded-lg border border-dashed pt-3"
           aria-label="Add column"
           title="Add column"
@@ -1038,7 +1052,7 @@ watch(
     </main>
 
     <aside
-      v-if="pendingWip"
+      v-if="pendingWip && canManage"
       class="bg-background border-warning fixed right-5 bottom-5 z-50 max-w-sm rounded-lg border p-4 shadow-xl"
     >
       <button class="absolute right-2 top-2" @click="pendingWip = null">
@@ -1065,7 +1079,7 @@ watch(
     </aside>
 
     <div
-      v-if="settingsOpen"
+      v-if="settingsOpen && canManage"
       class="bg-background/80 fixed inset-0 z-50 grid place-items-center p-4"
     >
       <form

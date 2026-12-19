@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.SharedKernel;
 using Aictiq.SharedKernel.Authorization;
@@ -22,8 +23,9 @@ public sealed record TeamView(
     public bool SprintCompletionSummary { get; init; } = true;
 
     /// <summary>
-    /// Whether the <b>caller</b> may run this team: its settings, roster, board and sprints.
-    /// The answer of <see cref="TeamAuthority"/>, so the UI never offers a control that 403s.
+    /// Whether the <b>caller</b> may run this team now: its settings, roster, board and sprints.
+    /// The answer of <see cref="TeamAuthority"/>, and false while the project is archived or
+    /// the organization read-only, so the UI never offers a control that is refused.
     /// </summary>
     public bool CanManage { get; init; }
 }
@@ -96,7 +98,7 @@ public static class TeamEndpoints
                 .ThenBy(t => t.Name)
                 .ToListAsync(cancellationToken);
 
-            return Results.Ok(await ViewsAsync(db, access, user, projectId, teams, cancellationToken));
+            return Results.Ok(await ViewsAsync(http, db, access, user, teams, cancellationToken));
         })
         .RequireProjectRole(ProjectRole.Guest)
         .RequireScope(Scopes.Read);
@@ -115,7 +117,7 @@ public static class TeamEndpoints
                 return TenancyResults.NotFound();
             }
 
-            return Results.Ok((await ViewsAsync(db, access, user, team.ProjectId, [team], cancellationToken))[0]);
+            return Results.Ok((await ViewsAsync(http, db, access, user, [team], cancellationToken))[0]);
         })
         .RequireProjectRole(ProjectRole.Guest)
         .RequireScope(Scopes.Read);
@@ -282,7 +284,7 @@ public static class TeamEndpoints
                 await db.SaveChangesAsync(cancellationToken);
             }
 
-            return Results.Ok((await ViewsAsync(db, access, user, team.ProjectId, [team], cancellationToken))[0]);
+            return Results.Ok((await ViewsAsync(http, db, access, user, [team], cancellationToken))[0]);
         })
         // Guest at the project level, because a team lead need not be a project admin;
         // the real check is CanManageAsync, which can see both.
@@ -409,6 +411,19 @@ public static class TeamEndpoints
                 return TenancyResults.NotFound();
             }
 
+            // A lead runs the team, so it has to be someone who may write in the project; the
+            // flag on anyone else would look like authority and grant none.
+            if (request.IsLead == true && !await TeamAuthority.MayLeadAsync(db, access, userId, team.ProjectId, cancellationToken))
+            {
+                return Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["isLead"] = ["A guest cannot lead a team. Give them the Member role on the project first."]
+                    },
+                    statusCode: StatusCodes.Status422UnprocessableEntity,
+                    type: ProblemTypes.Validation);
+            }
+
             if (request.CapacityHoursPerDay is { } capacity && capacity is < 0 or > 24)
             {
                 return Results.ValidationProblem(
@@ -509,7 +524,7 @@ public static class TeamEndpoints
     private static Task<bool> CanManageAsync(
         TenancyDbContext db, IProjectAccess access, ICurrentUser user, HttpContext http,
         Guid teamId, CancellationToken cancellationToken) =>
-        TeamAuthority.CanManageAsync(db, access, user.UserId, http.ResolvedProjectId()!.Value, teamId, cancellationToken);
+        TeamAuthority.CanManageAsync(db, access, Agents(http), user.UserId, http.ResolvedProjectId()!.Value, teamId, cancellationToken);
 
     private static async Task ValidateNameAsync(
         TenancyDbContext db, Guid projectId, string name, Guid? excluding,
@@ -596,14 +611,22 @@ public static class TeamEndpoints
     private static string? Blank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    private static IAgentIdentities Agents(HttpContext http) => http.RequestServices.GetRequiredService<IAgentIdentities>();
+
+    /// <summary>Views of teams in the project the route resolved, as the caller sees them.</summary>
     private static async Task<List<TeamView>> ViewsAsync(
-        TenancyDbContext db, IProjectAccess access, ICurrentUser user, Guid projectId,
+        HttpContext http, TenancyDbContext db, IProjectAccess access, ICurrentUser user,
         IReadOnlyCollection<Team> teams, CancellationToken cancellationToken)
     {
+        var project = http.ResolvedProject()!;
         var counts = await CountsAsync(db, teams, cancellationToken);
         var leading = await LeadingAsync(db, teams, user.UserId, cancellationToken);
-        var manageable = await TeamAuthority.ManageableAsync(
-            db, access, user.UserId, projectId, [.. teams.Select(t => t.Id)], cancellationToken);
+        // canManage means "may change it now": an archived project or a read-only organization
+        // refuses every change, so the UI should not offer one either.
+        var manageable = await AuthorizationFilters.ProjectWriteRefusalAsync(http, project.Key, project.IsArchived) is not null
+            ? new HashSet<Guid>()
+            : await TeamAuthority.ManageableAsync(
+                db, access, Agents(http), user.UserId, project.Id, [.. teams.Select(t => t.Id)], cancellationToken);
         return [.. teams.Select(t => ToView(t, counts, leading, manageable))];
     }
 
