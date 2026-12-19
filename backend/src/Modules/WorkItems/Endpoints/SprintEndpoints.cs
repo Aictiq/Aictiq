@@ -270,9 +270,11 @@ public static class SprintEndpoints
         if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
         if (sprint is not { State: SprintState.Completed, CompletedAt: { } closedAt }) return Results.Problem("Only a completed sprint can be reopened.", statusCode: 409);
         var now = clock.GetUtcNow();
-        // A reminder already sent counted down to this same end; one is due again only while
-        // the last day is still ahead, so a sprint reopened on or after it is not reminded twice.
-        var rearmReminder = await TeamCalendar.TodayAsync(tenancy, team, clock, ct) < sprint.EndsOn.AddDays(-1);
+        // Only the team's latest sprint reopens: once a later sprint has started, its history
+        // (and the work it took over) is built on this completion. A reopen keeps the dates, so
+        // an ending reminder already sent still counts down to the same end and is not re-armed.
+        if (await db.Sprints.AnyAsync(x => x.TeamId == sprint.TeamId && x.Id != sprint.Id && x.StartedAt > closedAt, ct))
+            return Results.Problem("A later sprint of the team has started since; only the latest completed sprint can be reopened.", statusCode: 409);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         int changed;
         // As with Start: two reopens (or a reopen and a start) at once both pass the NOT EXISTS,
@@ -280,13 +282,12 @@ public static class SprintEndpoints
         try
         {
             changed = await db.Sprints.Where(x => x.Id == sprintId && x.State == SprintState.Completed && x.CompletedAt == closedAt
-                    && !db.Sprints.Any(other => other.TeamId == x.TeamId && other.State == SprintState.Active))
+                    && !db.Sprints.Any(other => other.TeamId == x.TeamId && (other.State == SprintState.Active || other.Id != x.Id && other.StartedAt > closedAt)))
                 .ExecuteUpdateAsync(set =>
                 {
                     set.SetProperty(x => x.State, SprintState.Active).SetProperty(x => x.CompletedAt, (DateTimeOffset?)null)
                         .SetProperty(x => x.CompletedItems, (int?)null).SetProperty(x => x.CompletedPoints, (decimal?)null)
                         .SetProperty(x => x.CarriedOverItems, (int?)null).SetProperty(x => x.CarriedOverPoints, (decimal?)null);
-                    if (rearmReminder) set.SetProperty(x => x.EndingReminderSentAt, (DateTimeOffset?)null);
                 }, ct);
         }
         catch (Npgsql.PostgresException ex) when (ex.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation) { changed = 0; }

@@ -225,7 +225,7 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
     }
 
     [Fact]
-    public async Task a_completed_sprint_reopens_only_while_no_other_sprint_is_active_and_leaves_carried_over_work_where_it_went()
+    public async Task only_the_latest_completed_sprint_reopens_while_none_is_active_and_carried_over_work_stays_where_it_went()
     {
         var team = await TeamAsync();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -233,6 +233,13 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
         var next = await CreateSprintAsync(team.Id, "After it", today.AddDays(5), today.AddDays(12));
         var open = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Unfinished", points: 3), team.Id, sprint.Id, UserId);
         string Reopen(Guid id) => $"/api/v1/orgs/work-items/sprints/{id}/reopen";
+        async Task<Aictiq.Modules.WorkItems.Domain.Sprint> RowAsync()
+        {
+            await using var scope = Context.Factory.Services.CreateAsyncScope();
+            using var tenant = scope.ServiceProvider.GetRequiredService<AmbientCurrentTenant>().Use(Organization.Id);
+            var db = scope.ServiceProvider.GetRequiredService<Aictiq.Modules.WorkItems.WorkItemsDbContext>();
+            return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(db.Sprints, x => x.Id == sprint.Id, CancellationToken);
+        }
 
         Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync(Reopen(sprint.Id), new ReopenSprintRequest(), ApiTestContext.Json, CancellationToken)).StatusCode);
         (await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
@@ -246,32 +253,32 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
             await db.SaveChangesAsync(CancellationToken);
         }
         (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/complete", new CompleteSprintRequest(next.Id), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
-        (await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{next.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
 
-        // The team runs another sprint: one active sprint at a time.
-        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync(Reopen(sprint.Id), new ReopenSprintRequest(true), ApiTestContext.Json, CancellationToken)).StatusCode);
-        Assert.Equal(next.Id, (await GetItemAsync(open.Key)).SprintId);
-
-        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{next.Id}/complete", new CompleteSprintRequest(null, true), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
         // Without the pull-back, carried-over work stays where it went.
         var reopened = await Client.PostAsJsonAsync(Reopen(sprint.Id), new ReopenSprintRequest(), ApiTestContext.Json, CancellationToken);
         Assert.True(reopened.IsSuccessStatusCode, await reopened.Content.ReadAsStringAsync(CancellationToken));
         var view = (await reopened.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
         Assert.Equal((SprintState.Active, new SprintOutcome(1, 3, null, null, null, null)), (view.State, view.Outcome));
-        Assert.Null((await GetItemAsync(open.Key)).SprintId);
-        await using (var scope = Context.Factory.Services.CreateAsyncScope())
-        {
-            using var tenant = scope.ServiceProvider.GetRequiredService<AmbientCurrentTenant>().Use(Organization.Id);
-            var db = scope.ServiceProvider.GetRequiredService<Aictiq.Modules.WorkItems.WorkItemsDbContext>();
-            var row = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(db.Sprints, x => x.Id == sprint.Id, CancellationToken);
-            // Its last day is still ahead, so the team is reminded again.
-            Assert.Equal((null, null), (row.CompletedAt, row.EndingReminderSentAt));
-        }
+        Assert.Equal(next.Id, (await GetItemAsync(open.Key)).SprintId);
+        var stored = await RowAsync();
+        // The dates are unchanged, so the reminder already sent still stands: no second one.
+        Assert.Null(stored.CompletedAt);
+        Assert.NotNull(stored.EndingReminderSentAt);
         // Left behind, the item reads as taken out during the sprint, not as carried over.
         var report = (await Client.GetFromJsonAsync<SprintReportView>($"/api/v1/orgs/work-items/sprints/{sprint.Id}/report", ApiTestContext.Json, CancellationToken))!;
         Assert.Equal(SprintItemOutcome.RemovedMidSprint, report.Items.Single(x => x.Key == open.Key).Outcome);
         // A reopened sprint is the active one; a second reopen has nothing to undo.
         Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync(Reopen(sprint.Id), new ReopenSprintRequest(), ApiTestContext.Json, CancellationToken)).StatusCode);
+
+        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/complete", new CompleteSprintRequest(next.Id), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        (await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{next.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
+        // The team runs another sprint: one active sprint at a time.
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync(Reopen(sprint.Id), new ReopenSprintRequest(true), ApiTestContext.Json, CancellationToken)).StatusCode);
+        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{next.Id}/complete", new CompleteSprintRequest(null, true), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        // A later sprint has run on this one's history, so it no longer reopens; the latest does.
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync(Reopen(sprint.Id), new ReopenSprintRequest(), ApiTestContext.Json, CancellationToken)).StatusCode);
+        Assert.Equal(SprintState.Completed, (await RowAsync()).State);
+        (await Client.PostAsJsonAsync(Reopen(next.Id), new ReopenSprintRequest(), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
     }
 
     [Fact]
