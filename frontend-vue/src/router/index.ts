@@ -1,11 +1,18 @@
 import { nextTick } from 'vue'
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalized,
+  type RouteRecordRaw,
+} from 'vue-router'
 
 import UiPageState from '@/components/UiPageState.vue'
 import { factoryPath, factoryRunPath, orgSettingsPath, projectSettingsPath, teamSettingsPath } from '@/router/paths'
+import { projectSwitchNeedsTeam } from '@/router/projectSwitch'
 import { useOrganizationsStore } from '@/stores/organizations'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionStore } from '@/stores/session'
+import { useTeamsStore } from '@/stores/teams'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -237,8 +244,17 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, title: 'Portfolio' },
   },
   {
-    // The current organization/project/team live in their stores, just like the rail's
-    // other team-level destinations. The board itself still names those values on every API call.
+    // What the rail and the "g then b" shortcut open: the board of the team the URL names,
+    // like the team's backlog and sprints.
+    path: '/o/:slug/p/:projectKey/teams/:teamId/board',
+    name: 'team-board',
+    component: () => import('@/views/BoardView.vue'),
+    meta: { requiresAuth: true, title: 'Board', projectChat: true },
+  },
+  {
+    // Kept for links already in people's history and for the product tour. It reads the
+    // organization, project and team from their stores, so it shows the same board as the
+    // team-scoped URL once the rail has a team selected.
     path: '/board',
     name: 'board',
     component: () => import('@/views/BoardView.vue'),
@@ -554,7 +570,8 @@ export const router = createRouter({
  * the sidebar and the switcher for the rest of the session. An unknown slug is re-read
  * once first, because a membership accepted in another tab is not in a list read at boot.
  */
-async function syncScopeWithRoute(params: Record<string, unknown>) {
+async function syncScopeWithRoute(route: RouteLocationNormalized) {
+  const params = route.params
   const slug = typeof params.slug === 'string' ? params.slug : null
   const projectKey = typeof params.projectKey === 'string' ? params.projectKey : null
 
@@ -575,6 +592,14 @@ async function syncScopeWithRoute(params: Record<string, unknown>) {
   if (projectKey) {
     const projects = useProjectsStore()
     if (projectKey !== projects.currentKey) projects.select(projectKey)
+    // A team's backlog, board or sprints move the rail's team with them, or the page would
+    // show one team's work while the rail offers another's. Selecting writes the remembered
+    // choice first, so the team store's own reset on a project change reads it back rather
+    // than undoing it. A team's settings page is not working in that team, so it does not.
+    const teamId =
+      typeof params.teamId === 'string' && projectSwitchNeedsTeam(route) ? params.teamId : null
+    const teams = useTeamsStore()
+    if (teamId && teamId !== teams.currentId) teams.select(teamId)
   }
 }
 
@@ -598,7 +623,7 @@ router.beforeEach(async (to) => {
     return typeof to.query.next === 'string' ? to.query.next : '/'
   }
 
-  if (session.isAuthenticated) await syncScopeWithRoute(to.params)
+  if (session.isAuthenticated) await syncScopeWithRoute(to)
 
   return true
 })

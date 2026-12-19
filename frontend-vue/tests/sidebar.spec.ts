@@ -38,12 +38,22 @@ const organization = (slug: string, canOperateFactory: boolean) => ({
   canOperateFactory,
 })
 
-async function render(role: ProjectRole, canOperateFactory = true) {
+const team = (id: string, name: string, isDefault = false) => ({ id, name, isDefault })
+
+async function render(
+  role: ProjectRole,
+  canOperateFactory = true,
+  teams: ReturnType<typeof team>[] = [],
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      const body = /\/projects(\?|$)/.test(url) ? [project(role)] : []
+      const body = /\/projects(\?|$)/.test(url)
+        ? [project(role)]
+        : /\/teams(\?|$)/.test(url)
+          ? teams
+          : []
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -133,7 +143,7 @@ describe('AppSidebar organization group', () => {
 
     expect(wrapper.text()).toContain('Organization')
     expect(labels(wrapper)).toEqual(
-      expect.arrayContaining(['Factory', 'Agents', 'Members', 'Settings']),
+      expect.arrayContaining(['Factory', 'Agents', 'Members', 'Org settings']),
     )
   })
 
@@ -142,7 +152,7 @@ describe('AppSidebar organization group', () => {
     const wrapper = await render('guest', false)
 
     expect(wrapper.text()).not.toContain('Organization')
-    for (const label of ['Factory', 'Agents', 'Members', 'Settings'])
+    for (const label of ['Factory', 'Agents', 'Members', 'Org settings', 'Project settings'])
       expect(labels(wrapper)).not.toContain(label)
     expect(hrefs(wrapper).some((href) => href?.startsWith('/o/acme/settings'))).toBe(false)
   })
@@ -171,5 +181,92 @@ describe('AppSidebar inbox count', () => {
     const wrapper = await render('member')
 
     expect(inboxCount(wrapper).exists()).toBe(false)
+  })
+})
+
+describe('AppSidebar project and team blocks', () => {
+  const labels = (wrapper: Awaited<ReturnType<typeof render>>) =>
+    wrapper.findAll('a').map((a) => a.text())
+  const headings = (wrapper: Awaited<ReturnType<typeof render>>) =>
+    wrapper.findAll('.font-label').map((heading) => heading.text())
+  const link = (wrapper: Awaited<ReturnType<typeof render>>, label: string) =>
+    wrapper.findAll('a').find((a) => a.text() === label)!
+
+  it("puts a single team's backlog, board and sprints in the project block, under one heading", async () => {
+    const wrapper = await render('admin', true, [team('t1', 'Dog Show', true)])
+
+    // The project name heads its block once; no second heading repeats it for the team.
+    expect(headings(wrapper).filter((heading) => heading === 'Dog Show')).toHaveLength(1)
+    expect(wrapper.find('[data-section="team"]').exists()).toBe(false)
+    expect(labels(wrapper)).toEqual([
+      'My work',
+      'Inbox',
+      'All projects',
+      'Overview',
+      'Backlog',
+      'Board',
+      'Sprints',
+      'Items',
+      'Wiki',
+      'Project settings',
+      'Factory',
+      'Agents',
+      'Members',
+      'Org settings',
+    ])
+  })
+
+  it('labels a team block of a multi-team project as a team, with the Users icon', async () => {
+    const wrapper = await render('admin', true, [
+      team('t1', 'Dog Show', true),
+      team('t2', 'Mobile'),
+    ])
+
+    const heading = wrapper.find('[data-section="team"]')
+    expect(heading.text()).toBe('Team · Dog Show')
+    expect(heading.find('svg').classes()).toContain('lucide-users')
+    // The project block keeps only the project's own links.
+    const project = labels(wrapper)
+    expect(
+      project.slice(project.indexOf('Overview'), project.indexOf('Project settings') + 1),
+    ).toEqual(['Overview', 'Items', 'Wiki', 'Project settings'])
+    expect(labels(wrapper)).toEqual(expect.arrayContaining(['Backlog', 'Board', 'Sprints']))
+  })
+
+  it('links the board to the selected team, like the backlog and sprints', async () => {
+    const wrapper = await render('admin', true, [
+      team('t1', 'Dog Show', true),
+      team('t2', 'Mobile'),
+    ])
+
+    expect(link(wrapper, 'Backlog').attributes('href')).toBe('/o/acme/p/DSO/teams/t1/backlog')
+    expect(link(wrapper, 'Board').attributes('href')).toBe('/o/acme/p/DSO/teams/t1/board')
+    expect(link(wrapper, 'Sprints').attributes('href')).toBe('/o/acme/p/DSO/teams/t1/sprints')
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Mobile')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-section="team"]').text()).toBe('Team · Mobile')
+    expect(link(wrapper, 'Board').attributes('href')).toBe('/o/acme/p/DSO/teams/t2/board')
+  })
+
+  it('gives My work, Items and Backlog each their own icon', async () => {
+    const wrapper = await render('admin', true, [team('t1', 'Dog Show', true)])
+    const icon = (label: string) =>
+      link(wrapper, label)
+        .find('svg')
+        .classes()
+        .find((name) => name.startsWith('lucide-') && name !== 'lucide-icon')
+
+    const icons = ['My work', 'Items', 'Backlog'].map(icon)
+    expect(new Set(icons).size).toBe(3)
+  })
+
+  it('keeps the items tour anchor on the Items link', async () => {
+    const wrapper = await render('admin', true, [team('t1', 'Dog Show', true)])
+
+    expect(wrapper.find('[data-tour="items-link"]').text()).toBe('Items')
   })
 })

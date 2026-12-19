@@ -109,11 +109,14 @@ const projectKey = computed(() =>
     ? route.params.projectKey
     : (projects.currentKey ?? ''),
 )
-// A scoped link must never read the previously selected project's team board.
+// A team URL names its team. A project-scoped link must never read the previously
+// selected project's team board.
 const teamId = computed(() =>
-  slug.value === organizations.currentSlug && projectKey.value === projects.currentKey
-    ? (teams.currentId ?? '')
-    : '',
+  typeof route.params.teamId === 'string'
+    ? route.params.teamId
+    : slug.value === organizations.currentSlug && projectKey.value === projects.currentKey
+      ? (teams.currentId ?? '')
+      : '',
 )
 const enabled = computed(() => Boolean(slug.value && projectKey.value && teamId.value))
 // Columns load a page of cards in rank order and grow as they are scrolled; the counts

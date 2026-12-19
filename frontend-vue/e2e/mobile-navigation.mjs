@@ -291,7 +291,7 @@ test(
                         'long navigation scrolls',
                     )
                     await nav
-                        .getByRole('link', { name: 'Settings', exact: true })
+                        .getByRole('link', { name: 'Org settings', exact: true })
                         .last()
                         .scrollIntoViewIfNeeded()
                     if (label === '320-comfortable')

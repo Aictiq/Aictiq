@@ -9,15 +9,17 @@ import {
   FolderOpen,
   Info,
   Inbox,
+  Layers,
   LayoutDashboard,
   ListChecks,
-  ListTodo,
   LogOut,
   NotebookText,
   Play,
   Settings,
   SquareKanban,
+  TableProperties,
   UserRound,
+  UserRoundCheck,
   Users,
 } from '@lucide/vue'
 import { computed, nextTick, onMounted } from 'vue'
@@ -43,6 +45,7 @@ import {
   projectDashboardPath,
   projectItemsPath,
   projectSettingsPath,
+  teamPath,
   wikiPath,
 } from '@/router/paths'
 import { projectSwitchLocation, projectSwitchNeedsTeam } from '@/router/projectSwitch'
@@ -57,7 +60,10 @@ import { useUiStore } from '@/stores/ui'
  * The left rail. Three sections, matching the design: what is mine, what is in this
  * project, what is in the organization.
  *
- * The project list chooses the scope of the project and team links below it.
+ * The project list chooses the scope of the project and team links below it. A project
+ * with one team shows that team's backlog, board and sprints among its own links: a second
+ * heading naming the same thing twice reads as a rendering bug, and the split between
+ * project and team gives nothing back until there is a second team to tell apart.
  */
 const ui = useUiStore()
 const session = useSessionStore()
@@ -87,7 +93,7 @@ const visibleProjects = computed(() => projects.projects.filter((p) => !p.isArch
 /** One rail link. `tour` names the product-tour anchor the link carries. */
 interface NavItem {
   label: string
-  icon: typeof ListTodo
+  icon: typeof Layers
   to: string
   shortcut?: string
   count?: number | string
@@ -98,7 +104,7 @@ interface NavItem {
 const workspace = computed<NavItem[]>(() => {
   const unread = session.user?.unreadCount ?? 0
   return [
-    { label: 'My work', icon: ListTodo, to: '/', shortcut: 'g then m' },
+    { label: 'My work', icon: UserRoundCheck, to: '/', shortcut: 'g then m' },
     {
       label: 'Inbox',
       icon: Inbox,
@@ -107,6 +113,9 @@ const workspace = computed<NavItem[]>(() => {
     },
   ]
 })
+
+/** Until a project has a second team, its team links sit in the project's own block. */
+const singleTeam = computed(() => teams.teams.length <= 1)
 
 // Project screens name their scope in the URL. That makes a browser reload and a pasted
 // link show the same project as the rail, rather than relying on a remembered selection.
@@ -121,9 +130,10 @@ const project = computed<NavItem[]>(() => {
       icon: LayoutDashboard,
       to: hasProject ? projectDashboardPath(slug!, projectKey!) : '/',
     },
+    ...(singleTeam.value && teams.current ? teamNav.value : []),
     {
       label: 'Items',
-      icon: ListTodo,
+      icon: TableProperties,
       to: hasProject ? projectItemsPath(slug!, projectKey!) : '/items',
       shortcut: 'g then i',
       tour: 'items-link',
@@ -139,7 +149,7 @@ const project = computed<NavItem[]>(() => {
     ...(hasProject && (projects.current?.role === 'admin' || projects.current?.role === 'member')
       ? [
           {
-            label: 'Settings',
+            label: 'Project settings',
             icon: Settings,
             to:
               projects.current.role === 'admin'
@@ -205,28 +215,19 @@ const release = useRelease()
 
 // A backlog, a board and a sprint belong to a *team*, not to a project - which is what
 // teams are for. These act on the selected team the same way the project links act on the
-// selected project.
+// selected project, and all three name it in their URL.
 const teamNav = computed<NavItem[]>(() => {
   const slug = organizations.currentSlug
   const projectKey = projects.currentKey
   const teamId = teams.currentId
-  const base = slug && projectKey && teamId ? `/o/${slug}/p/${projectKey}/teams/${teamId}` : ''
+  const scoped = (view: 'backlog' | 'board' | 'sprints') =>
+    slug && projectKey && teamId ? teamPath(slug, projectKey, teamId, view) : `/${view}`
   return [
-    { label: 'Backlog', icon: ListTodo, to: base ? `${base}/backlog` : '/backlog' },
-    { label: 'Board', icon: SquareKanban, to: '/board', shortcut: 'g then b' },
-    { label: 'Sprints', icon: CalendarRange, to: base ? `${base}/sprints` : '/sprints' },
+    { label: 'Backlog', icon: Layers, to: scoped('backlog') },
+    { label: 'Board', icon: SquareKanban, to: scoped('board'), shortcut: 'g then b' },
+    { label: 'Sprints', icon: CalendarRange, to: scoped('sprints') },
   ]
 })
-
-/**
- * A section whose links act on a selection is hidden until there is one - links that
- * silently do nothing are worse than links that are not there.
- */
-function sectionVisible(items: unknown[]) {
-  if (items === project.value) return Boolean(projects.current)
-  if (items === teamNav.value) return Boolean(teams.current)
-  return items.length > 0
-}
 
 /**
  * These name the organization in their URLs rather than acting on the selected one, unlike
@@ -250,12 +251,40 @@ const organization = computed<NavItem[]>(() => {
     { label: 'Agents', icon: Bot, to: slug ? orgSettingsPath(slug, 'agents') : '/agents' },
     { label: 'Members', icon: UserRound, to: slug ? orgSettingsPath(slug, 'members') : '/members' },
     {
-      label: 'Settings',
+      label: 'Org settings',
       icon: Settings,
       to: slug ? orgSettingsPath(slug) : '/settings/organization',
     },
   ]
 })
+
+/** One block of the rail. `icon` marks a heading that has to say what kind of thing it names. */
+interface NavSection {
+  key: 'workspace' | 'project' | 'team' | 'organization'
+  label: string
+  icon?: typeof Layers
+  items: NavItem[]
+}
+
+/**
+ * A section whose links act on a selection is hidden until there is one - links that
+ * silently do nothing are worse than links that are not there.
+ */
+const sections = computed<NavSection[]>(() => [
+  { key: 'workspace', label: 'Workspace', items: workspace.value },
+  {
+    key: 'project',
+    label: projects.current?.name ?? 'Project',
+    items: projects.current ? project.value : [],
+  },
+  {
+    key: 'team',
+    label: `Team · ${teams.current?.name ?? ''}`,
+    icon: Users,
+    items: teams.current && !singleTeam.value ? teamNav.value : [],
+  },
+  { key: 'organization', label: 'Organization', items: organization.value },
+])
 </script>
 
 <template>
@@ -275,16 +304,8 @@ const organization = computed<NavItem[]>(() => {
     <OrgSwitcher :collapsed="collapsed" :mobile="mobile" />
 
     <nav data-tour="sidebar-nav" class="flex-1 overflow-y-auto p-2">
-      <template
-        v-for="section in [
-          { label: 'Workspace', items: workspace },
-          { label: projects.current?.name ?? 'Project', items: project },
-          { label: teams.current?.name ?? 'Team', items: teamNav },
-          { label: 'Organization', items: organization },
-        ]"
-        :key="section.label"
-      >
-        <template v-if="section.items === project">
+      <template v-for="section in sections" :key="section.key">
+        <template v-if="section.key === 'project'">
           <div data-tour="project-list">
             <div v-if="!collapsed" class="font-label px-2 pt-3 pb-1">Projects</div>
             <button
@@ -319,7 +340,7 @@ const organization = computed<NavItem[]>(() => {
           </div>
         </template>
 
-        <template v-if="section.items === teamNav && projects.current && teams.teams.length > 1">
+        <template v-if="section.key === 'team' && projects.current && !singleTeam">
           <div v-if="!collapsed" class="font-label px-2 pt-3 pb-1">Teams</div>
           <button
             v-for="entry in teams.teams"
@@ -341,13 +362,20 @@ const organization = computed<NavItem[]>(() => {
         </template>
 
         <div
-          v-if="!collapsed && sectionVisible(section.items)"
-          class="font-label px-2 pt-3 pb-1 first:pt-1.5"
+          v-if="!collapsed && section.items.length > 0"
+          class="font-label flex items-center gap-1.5 px-2 pt-3 pb-1 first:pt-1.5"
+          :data-section="section.key"
         >
-          {{ section.label }}
+          <component
+            :is="section.icon"
+            v-if="section.icon"
+            class="size-3 flex-none"
+            aria-hidden="true"
+          />
+          <span class="truncate">{{ section.label }}</span>
         </div>
         <RouterLink
-          v-for="item in sectionVisible(section.items) ? section.items : []"
+          v-for="item in section.items"
           :key="item.label"
           :to="item.to"
           :data-tour="item.tour"
