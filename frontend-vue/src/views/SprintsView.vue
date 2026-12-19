@@ -26,6 +26,8 @@ const sprints = useQuery({
 })
 const sprintList = computed(() => sprints.data.value ?? [])
 const teamName = computed(() => team.data.value?.name ?? 'Team')
+// Running sprints is for a project admin or the team lead; everyone else reads them.
+const canManage = computed(() => team.data.value?.canManage === true)
 // Only one sprint per team runs at a time; offering Start on the others only leads to a 409.
 const activeSprintExists = computed(() => sprintList.value.some((x) => x.state === 'active'))
 
@@ -75,6 +77,7 @@ async function remove(sprint: Sprint) {
           <p class="text-muted-foreground text-sm">{{ teamName }}’s sprints, newest first.</p>
         </div>
         <button
+          v-if="canManage"
           class="bg-primary text-primary-foreground inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm"
           @click="newForm"
         >
@@ -124,19 +127,20 @@ async function remove(sprint: Sprint) {
               :to="`/o/${slug}/p/${projectKey}/teams/${teamId}/sprints/${sprint.id}`"
               >Open</RouterLink
             ><button
-              v-if="sprint.state === 'planned' && !activeSprintExists"
+              v-if="canManage && sprint.state === 'planned' && !activeSprintExists"
               class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-sm"
               @click="start(sprint)"
             >
               <Play class="size-3.5" /> Start</button
             ><button
+              v-if="canManage"
               class="text-muted-foreground ml-auto rounded p-1.5"
               :aria-label="`Edit ${sprint.name}`"
               @click="edit(sprint)"
             >
               <Pencil class="size-4" /></button
             ><button
-              v-if="sprint.state === 'planned'"
+              v-if="canManage && sprint.state === 'planned'"
               class="text-muted-foreground hover:text-destructive rounded p-1.5"
               :aria-label="`Delete ${sprint.name}`"
               @click="remove(sprint)"
@@ -149,11 +153,16 @@ async function remove(sprint: Sprint) {
           v-if="!sprints.isPending.value && !sprintList.length"
           class="text-muted-foreground py-12 text-center md:col-span-2 xl:col-span-3"
         >
-          Create your first sprint to begin planning.
+          {{
+            canManage
+              ? 'Create your first sprint to begin planning.'
+              : 'No sprints yet. A project admin or the team lead creates them.'
+          }}
         </p>
       </div>
     </main>
     <SprintFormDialog
+      v-if="canManage"
       v-model:open="dialogOpen"
       :slug="slug"
       :team-id="teamId"

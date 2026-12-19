@@ -104,7 +104,7 @@ public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext ten
         if (column.WipLimit is { } limit && count >= limit)
         {
             var team = await tenancy.Teams.AsNoTracking().SingleOrDefaultAsync(x => x.Id == item.TeamId, ct);
-            if (!request.Force || team is null || !await BoardEndpoints.CanManageAsync(team, tenancy, access, user, ct))
+            if (!request.Force || team is null || !await TeamAuthority.CanManageAsync(tenancy, access, user.UserId, team.ProjectId, team.Id, ct))
                 return BoardMoveResult.Failed(BoardMoveError.WipLimit, "The destination column has reached its WIP limit.");
         }
         var after = request.AfterKey is null ? null : await WorkItemEndpoints.FindVisible(db, access, user, request.AfterKey, ct);

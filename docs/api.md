@@ -175,6 +175,17 @@ Organization channels and defaults (org admins; `read` scope for `GET`, `admin` 
 The org-wide kinds are `transitioned`, `sprintStarted`, `sprintCompleted`, `runSucceeded`,
 `runFailed` and `runNeedsInput`.
 
+### Who runs sprints
+
+Creating, editing, deleting, starting and completing a sprint, and changing its capacity,
+are for a project Admin (organization Owners and Admins are one implicitly) and the team's
+lead, the same people who change the team's settings and board. Anyone else who can see the
+project gets `403`; someone who cannot see it gets `404`. A team with no lead is run by its
+project Admins. Planning stays open to Members: they add items to a sprint, take them out
+and move them on its taskboard. `GET .../projects/{key}/teams/{teamId}` returns `canManage`,
+whether the caller may run that team. Tokens, the CLI and the MCP sprint tools are held to
+the same rule as the identity they sign in as.
+
 ### Sprint notices
 
 A team's members hear that its sprint started (what was committed, the last day and the

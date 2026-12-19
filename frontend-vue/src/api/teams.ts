@@ -25,8 +25,14 @@ export interface Team {
   /** Exactly one team per project is the default - where work lands when nobody says otherwise. */
   isDefault: boolean
   memberCount: number
-  /** Whether *the caller* leads this team. What the UI enables its controls by. */
+  /** Whether *the caller* leads this team. */
   isLead: boolean
+  /**
+   * Whether *the caller* may run this team: its settings, roster, board and sprints. A
+   * project admin or the team's lead; the API's own answer, so the UI never offers a
+   * control that answers 403.
+   */
+  canManage: boolean
   /** Whether members hear that a sprint started, is about to end, and how it went. */
   sprintStartNotice: boolean
   sprintEndingReminder: boolean

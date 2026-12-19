@@ -122,7 +122,8 @@ public static class BoardEndpoints
     private static async Task<IResult> Put(Guid teamId, UpdateBoardRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, ICurrentTenant tenant, CancellationToken ct)
     {
         var team = await VisibleTeam(teamId, tenancy, access, user, ct); if (team is null) return Results.NotFound();
-        if (!await CanManageAsync(team, tenancy, access, user, ct)) return Results.Forbid();
+        if (!await TeamAuthority.CanManageAsync(tenancy, access, user.UserId, team.ProjectId, team.Id, ct))
+            return Results.Problem(title: "Insufficient permissions.", detail: "Only a project admin or the team lead can change the board.", type: ProblemTypes.InsufficientRole, statusCode: StatusCodes.Status403Forbidden);
         if (await SprintEndpoints.WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is { } readOnly) return readOnly;
         var board = await GetOrCreateAsync(db, tenant.OrganizationId!.Value, team, ct);
         if (board.Version != request.Version) return Results.Problem("The board was modified by someone else.", type: ProblemTypes.Conflict, statusCode: 409);
@@ -171,9 +172,6 @@ public static class BoardEndpoints
     internal static bool ContainsState(Board board, Guid stateId) => board.Config.Columns.Any(x => x.StateIds.Contains(stateId));
     internal static BoardColumnConfig? ColumnFor(Board board, Guid stateId) => board.Config.Columns.FirstOrDefault(x => x.StateIds.Contains(stateId));
     internal static BoardColumnConfig? ColumnFor(Board board, Guid? columnId) => columnId is null ? null : board.Config.Columns.FirstOrDefault(x => x.Id == columnId);
-    internal static async Task<bool> CanManageAsync(Team team, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, CancellationToken ct) =>
-        await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is { } role && role.Satisfies(ProjectRole.Admin)
-        || await tenancy.TeamMembers.AnyAsync(x => x.TeamId == team.Id && x.UserId == user.UserId && x.IsLead, ct);
 
     private static async Task<Team?> VisibleTeam(Guid teamId, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, CancellationToken ct)
     { var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == teamId, ct); return team is not null && await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not null ? team : null; }

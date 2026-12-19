@@ -65,19 +65,22 @@ public static class SprintEndpoints
     }
 
     /// <summary>
-    /// Who may plan and run a team's sprints (create, edit, delete, start, complete, capacity):
-    /// an organization Member with the Member role on the team's project, which must be
-    /// writable. The HTTP routes and the MCP tools both ask here, so the rule lives in one
-    /// place. The routes' RequireOrgRole already turns an organization Guest away; MCP has no
-    /// route filter, which is why the organization role is checked here as well.
+    /// Who may run a team's sprints (create, edit, delete, start, complete, capacity): a
+    /// project Admin or the team's lead (<see cref="TeamAuthority"/>, the rule team and board
+    /// settings use), and only in a writable project. Someone who cannot see the project gets
+    /// 404; anyone else who can see it gets 403. Planning items into a sprint is not managing
+    /// it and stays open to Members. The HTTP routes and the MCP tools both ask here, so the
+    /// rule lives in one place.
     /// </summary>
     internal static async Task<IResult?> ManageRefusalAsync(HttpContext http, TenancyDbContext tenancy, IProjectAccess access,
         ICurrentUser user, Aictiq.Modules.Tenancy.Domain.Team team, CancellationToken ct)
     {
-        if (http.RequestServices.GetRequiredService<ICurrentTenant>().OrganizationId is not { } organizationId
-            || await access.GetOrgRoleAsync(user.UserId!, organizationId, ct) is not { } orgRole || !orgRole.Satisfies(OrgRole.Member)
-            || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member))
+        if (http.RequestServices.GetRequiredService<ICurrentTenant>().OrganizationId is null
+            || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is null)
             return Results.NotFound();
+        if (!await TeamAuthority.CanManageAsync(tenancy, access, user.UserId, team.ProjectId, team.Id, ct))
+            return Results.Problem(title: "Insufficient permissions.", detail: "Only a project admin or the team lead can manage sprints.",
+                type: ProblemTypes.InsufficientRole, statusCode: StatusCodes.Status403Forbidden);
         return await WriteRefusalAsync(http, tenancy, team.ProjectId, ct);
     }
 

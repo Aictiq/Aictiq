@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using Aictiq.Modules.Tenancy.Domain;
+using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.SharedKernel.Authorization;
@@ -160,11 +161,12 @@ public sealed partial class McpTests
         var guest = await _context.RegisterAsync("sprint-guest@mcp.test", "Sprint", "Guest");
         await AddMemberAsync(guest.User.Id, OrgRole.Guest);
         await using var guestClient = await ConnectAsync(await CreateTokenAsync(_context.ClientFor(guest), [Scopes.Mcp, Scopes.Read, Scopes.Write]));
-        Assert.Contains("not found or no access", Text(await CallAsync(guestClient, "create_sprint", new()
+        // A guest can see the project, so they are told why rather than that it is missing.
+        Assert.Contains(ManageRefusal, Text(await CallAsync(guestClient, "create_sprint", new()
         {
             ["team"] = team, ["name"] = "By a guest", ["startsOn"] = "2032-02-02", ["endsOn"] = "2032-02-16",
         })), StringComparison.Ordinal);
-        Assert.Contains("not found or no access", Text(await CallAsync(guestClient, "start_sprint", new() { ["id"] = sprint })), StringComparison.Ordinal);
+        Assert.Contains(ManageRefusal, Text(await CallAsync(guestClient, "start_sprint", new() { ["id"] = sprint })), StringComparison.Ordinal);
         Assert.Contains("not found or no access", Text(await CallAsync(guestClient, "bulk_update", new()
         {
             ["project"] = project.Key, ["keys"] = new[] { item.Key }, ["sprint"] = "next",
@@ -350,6 +352,49 @@ public sealed partial class McpTests
         }
         Assert.Null((await GetItemAsync(item.Key)).SprintId);
     }
+
+    [Fact]
+    public async Task sprint_tools_refuse_a_plain_member_and_admit_the_team_lead()
+    {
+        var project = await CreateProjectAsync("SPM");
+        var item = await CreateItemAsync(project, "Planned by a member");
+        var team = item.TeamId!.Value;
+        await using var owner = await ConnectAsync();
+        var sprint = SprintId(await CallAsync(owner, "create_sprint", new()
+        {
+            ["team"] = team, ["name"] = "Owner's sprint", ["startsOn"] = "2033-01-03", ["endsOn"] = "2033-01-17",
+        }));
+
+        // The colleague is an organization Member, so a Member of this organization-visible project.
+        await using var member = await ConnectAsync(await CreateTokenAsync(_colleague, [Scopes.Mcp, Scopes.Read, Scopes.Write]));
+        var created = await CallAsync(member, "create_sprint", new()
+        {
+            ["team"] = team, ["name"] = "By a member", ["startsOn"] = "2033-02-07", ["endsOn"] = "2033-02-21",
+        });
+        Assert.True(created.IsError);
+        Assert.Contains(ManageRefusal, Text(created), StringComparison.Ordinal);
+        var started = await CallAsync(member, "start_sprint", new() { ["id"] = sprint });
+        Assert.True(started.IsError);
+        Assert.Contains(ManageRefusal, Text(started), StringComparison.Ordinal);
+        Assert.Equal(SprintState.Planned, (await GetSprintAsync(sprint)).State);
+        // Planning work into the sprint is still theirs to do.
+        Assert.Equal(sprint, Json(await CallAsync(member, "move_item", new()
+        {
+            ["key"] = item.Key, ["version"] = item.Version, ["sprint"] = sprint.ToString(),
+        })).GetProperty("sprint").GetGuid());
+
+        Assert.Equal(sprint, SprintId(await CallAsync(owner, "start_sprint", new() { ["id"] = sprint })));
+        var completed = await CallAsync(member, "complete_sprint", new() { ["id"] = sprint });
+        Assert.True(completed.IsError);
+        Assert.Contains(ManageRefusal, Text(completed), StringComparison.Ordinal);
+
+        (await _owner.PutAsJsonAsync($"/api/v1/orgs/mcp-org/projects/{project.Key}/teams/{team}/members/{_colleagueId}",
+            new UpdateTeamMemberRequest(true, null), ApiTestContext.Json, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        Assert.Equal(sprint, SprintId(await CallAsync(member, "complete_sprint", new() { ["id"] = sprint, ["moveUnfinishedTo"] = "backlog" })));
+        Assert.Equal(SprintState.Completed, (await GetSprintAsync(sprint)).State);
+    }
+
+    private const string ManageRefusal = "Only a project admin or the team lead can manage sprints.";
 
     private static Guid SprintId(ModelContextProtocol.Protocol.CallToolResult result) => Json(result).GetProperty("id").GetGuid();
 

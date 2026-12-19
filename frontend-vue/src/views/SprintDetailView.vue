@@ -136,6 +136,9 @@ const team = useQuery({
   queryKey: computed(() => ['team', props.slug, props.projectKey, props.teamId]),
   queryFn: () => getTeam(props.slug, props.projectKey, props.teamId),
 })
+// Editing, starting, completing and capacity are for a project admin or the team lead.
+// Moving and planning work on the taskboard stays open to every member.
+const canManage = computed(() => team.data.value?.canManage === true)
 const report = useQuery({
   queryKey: computed(() => ['sprint-report', props.slug, props.sprintId, 'sprint']),
   enabled: computed(() => tab.value === 'report'),
@@ -359,7 +362,7 @@ async function complete() {
               }}
               points
             </p>
-            <div class="mt-2 flex justify-end gap-2">
+            <div v-if="canManage" class="mt-2 flex justify-end gap-2">
               <button
                 class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
                 @click="editingSprint = true"
@@ -586,6 +589,7 @@ async function complete() {
               </p>
             </div>
             <button
+              v-if="canManage"
               class="bg-primary text-primary-foreground inline-flex items-center gap-2 rounded px-3 py-2 text-sm"
               @click="saveCapacity"
             >
@@ -608,18 +612,20 @@ async function complete() {
               <label class="text-sm"
                 >Hours/day<input
                   v-model.number="member.hoursPerDay"
+                  :disabled="!canManage"
                   type="number"
                   min="0"
                   max="24"
                   step="0.25"
-                  class="border-input mt-1 w-full rounded border px-2 py-1" /></label
+                  class="border-input mt-1 w-full rounded border px-2 py-1 disabled:opacity-60" /></label
               ><label class="text-sm"
                 >Days off<input
                   v-model.number="member.daysOff"
+                  :disabled="!canManage"
                   type="number"
                   min="0"
                   :max="member.workingDays"
-                  class="border-input mt-1 w-full rounded border px-2 py-1"
+                  class="border-input mt-1 w-full rounded border px-2 py-1 disabled:opacity-60"
               /></label>
               <div>
                 <div class="text-muted-foreground flex justify-between text-xs">
@@ -789,7 +795,7 @@ async function complete() {
       <p v-else class="text-muted-foreground py-16 text-center">Loading sprint…</p>
     </main>
     <div
-      v-if="completing"
+      v-if="completing && canManage"
       class="bg-background/80 fixed inset-0 z-50 grid place-items-center p-4"
       @keydown.esc="completing = false"
     >
@@ -836,7 +842,7 @@ async function complete() {
       </form>
     </div>
     <SprintFormDialog
-      v-if="sprint"
+      v-if="sprint && canManage"
       v-model:open="editingSprint"
       :slug="slug"
       :team-id="teamId"

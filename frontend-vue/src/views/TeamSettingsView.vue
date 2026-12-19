@@ -38,8 +38,8 @@ import { ApiError, ConflictError } from '@/utils/api'
  * One team: how it plans, who is on it, and how much of each of them a sprint can count on.
  *
  * Everything here is open to a project admin **or** this team's lead. The page asks the
- * API which of those the viewer is (`isLead`, and the project role) rather than deciding
- * for itself, so it never offers a control that answers 403.
+ * API whether the viewer is one of them (`canManage`) rather than deciding for itself, so
+ * it never offers a control that answers 403.
  */
 const route = useRoute()
 const router = useRouter()
@@ -95,7 +95,7 @@ const sprintNotices = [
 
 const projectRole = computed(() => projects.projects.find((p) => p.key === projectKey.value)?.role)
 /** A project admin runs every team; a lead runs theirs. Both, and nobody else. */
-const mayManage = computed(() => projectRole.value === 'admin' || team.value?.isLead === true)
+const mayManage = computed(() => team.value?.canManage === true)
 /** Deleting is a project decision - a lead cannot delete the team out from under it. */
 const mayDelete = computed(() => projectRole.value === 'admin' && team.value?.isDefault === false)
 

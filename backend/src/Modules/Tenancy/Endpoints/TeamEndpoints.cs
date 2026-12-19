@@ -20,6 +20,12 @@ public sealed record TeamView(
     public bool SprintStartNotice { get; init; } = true;
     public bool SprintEndingReminder { get; init; } = true;
     public bool SprintCompletionSummary { get; init; } = true;
+
+    /// <summary>
+    /// Whether the <b>caller</b> may run this team: its settings, roster, board and sprints.
+    /// The answer of <see cref="TeamAuthority"/>, so the UI never offers a control that 403s.
+    /// </summary>
+    public bool CanManage { get; init; }
 }
 
 public sealed record TeamMemberView(
@@ -76,6 +82,7 @@ public static class TeamEndpoints
             HttpContext http,
             TenancyDbContext db,
             ICurrentUser user,
+            IProjectAccess access,
             CancellationToken cancellationToken) =>
         {
             var projectId = http.ResolvedProjectId()!.Value;
@@ -89,10 +96,7 @@ public static class TeamEndpoints
                 .ThenBy(t => t.Name)
                 .ToListAsync(cancellationToken);
 
-            var counts = await CountsAsync(db, teams, cancellationToken);
-            var leading = await LeadingAsync(db, teams, user.UserId, cancellationToken);
-
-            return Results.Ok(teams.Select(t => ToView(t, counts, leading)).ToList());
+            return Results.Ok(await ViewsAsync(db, access, user, projectId, teams, cancellationToken));
         })
         .RequireProjectRole(ProjectRole.Guest)
         .RequireScope(Scopes.Read);
@@ -102,6 +106,7 @@ public static class TeamEndpoints
             HttpContext http,
             TenancyDbContext db,
             ICurrentUser user,
+            IProjectAccess access,
             CancellationToken cancellationToken) =>
         {
             var team = await FindAsync(db, http, teamId, cancellationToken);
@@ -110,10 +115,7 @@ public static class TeamEndpoints
                 return TenancyResults.NotFound();
             }
 
-            var counts = await CountsAsync(db, [team], cancellationToken);
-            var leading = await LeadingAsync(db, [team], user.UserId, cancellationToken);
-
-            return Results.Ok(ToView(team, counts, leading));
+            return Results.Ok((await ViewsAsync(db, access, user, team.ProjectId, [team], cancellationToken))[0]);
         })
         .RequireProjectRole(ProjectRole.Guest)
         .RequireScope(Scopes.Read);
@@ -171,7 +173,8 @@ public static class TeamEndpoints
 
             return Results.Created(
                 $"/api/v1/orgs/{orgSlug}/projects/{projectKey}/teams/{team.Id}",
-                ToView(team, new Dictionary<Guid, int>(), []));
+                // Only a project admin creates a team, so its creator may manage it.
+                ToView(team, new Dictionary<Guid, int>(), [], new HashSet<Guid> { team.Id }));
         })
         .RequireProjectRole(ProjectRole.Admin)
         .RequireProjectWritable()
@@ -279,9 +282,7 @@ public static class TeamEndpoints
                 await db.SaveChangesAsync(cancellationToken);
             }
 
-            var counts = await CountsAsync(db, [team], cancellationToken);
-            var leading = await LeadingAsync(db, [team], user.UserId, cancellationToken);
-            return Results.Ok(ToView(team, counts, leading));
+            return Results.Ok((await ViewsAsync(db, access, user, team.ProjectId, [team], cancellationToken))[0]);
         })
         // Guest at the project level, because a team lead need not be a project admin;
         // the real check is CanManageAsync, which can see both.
@@ -504,21 +505,11 @@ public static class TeamEndpoints
         return query.FirstOrDefaultAsync(t => t.Id == teamId && t.ProjectId == projectId, cancellationToken);
     }
 
-    /// <summary>Project admin, or this team's own lead. The two authorities teams have.</summary>
-    private static async Task<bool> CanManageAsync(
+    /// <summary>Project admin, or this team's own lead: <see cref="TeamAuthority"/>, shared with boards and sprints.</summary>
+    private static Task<bool> CanManageAsync(
         TenancyDbContext db, IProjectAccess access, ICurrentUser user, HttpContext http,
-        Guid teamId, CancellationToken cancellationToken)
-    {
-        var projectId = http.ResolvedProjectId()!.Value;
-        if (await access.GetProjectRoleAsync(user.UserId!, projectId, cancellationToken) == ProjectRole.Admin)
-        {
-            return true;
-        }
-
-        return await db.TeamMembers
-            .AsNoTracking()
-            .AnyAsync(m => m.TeamId == teamId && m.UserId == user.UserId && m.IsLead, cancellationToken);
-    }
+        Guid teamId, CancellationToken cancellationToken) =>
+        TeamAuthority.CanManageAsync(db, access, user.UserId, http.ResolvedProjectId()!.Value, teamId, cancellationToken);
 
     private static async Task ValidateNameAsync(
         TenancyDbContext db, Guid projectId, string name, Guid? excluding,
@@ -605,7 +596,19 @@ public static class TeamEndpoints
     private static string? Blank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static TeamView ToView(Team team, IReadOnlyDictionary<Guid, int> counts, HashSet<Guid> leading) =>
+    private static async Task<List<TeamView>> ViewsAsync(
+        TenancyDbContext db, IProjectAccess access, ICurrentUser user, Guid projectId,
+        IReadOnlyCollection<Team> teams, CancellationToken cancellationToken)
+    {
+        var counts = await CountsAsync(db, teams, cancellationToken);
+        var leading = await LeadingAsync(db, teams, user.UserId, cancellationToken);
+        var manageable = await TeamAuthority.ManageableAsync(
+            db, access, user.UserId, projectId, [.. teams.Select(t => t.Id)], cancellationToken);
+        return [.. teams.Select(t => ToView(t, counts, leading, manageable))];
+    }
+
+    private static TeamView ToView(
+        Team team, IReadOnlyDictionary<Guid, int> counts, HashSet<Guid> leading, IReadOnlySet<Guid> manageable) =>
         new(team.Id, team.Name, team.Key, team.SprintLengthDays, team.WorkingDays,
             team.EstimationUnit, team.TimeZone, team.IsDefault,
             counts.TryGetValue(team.Id, out var count) ? count : 0,
@@ -614,6 +617,7 @@ public static class TeamEndpoints
             SprintStartNotice = team.SprintStartNotice,
             SprintEndingReminder = team.SprintEndingReminder,
             SprintCompletionSummary = team.SprintCompletionSummary,
+            CanManage = manageable.Contains(team.Id),
         };
 
     private static IResult Conflict(string detail) =>
