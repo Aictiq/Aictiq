@@ -4,12 +4,21 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Aictiq.IntegrationTests.Storage;
+using Aictiq.Modules.Identity;
 using Aictiq.Modules.Integrations;
 using Aictiq.Modules.Integrations.Endpoints;
+using Aictiq.Modules.Tenancy;
+using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.Modules.Tenancy.Endpoints;
+using Aictiq.Modules.WorkItems;
+using Aictiq.Modules.WorkItems.Domain;
+using Aictiq.Modules.WorkItems.Endpoints;
+using Aictiq.SharedKernel;
+using Aictiq.SharedKernel.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -31,6 +40,7 @@ public sealed class GitHubDeliveryTests(PostgresFixture postgres, GarageFixture 
     private ApiTestContext _context = null!;
     private HttpClient _acme = null!;
     private HttpClient _globex = null!;
+    private ServiceProvider? _workers;
 
     public async ValueTask InitializeAsync()
     {
@@ -47,6 +57,7 @@ public sealed class GitHubDeliveryTests(PostgresFixture postgres, GarageFixture 
 
     public async ValueTask DisposeAsync()
     {
+        if (_workers is not null) await _workers.DisposeAsync();
         _acme?.Dispose();
         _globex?.Dispose();
         await _context.DisposeAsync();
@@ -120,6 +131,58 @@ public sealed class GitHubDeliveryTests(PostgresFixture postgres, GarageFixture 
 
         await DeliverAsync("d-5", "installation", GlobexInstallation, "deleted");
         Assert.Equal(["deleted"], await StatusesAsync(_globex, "globex"));
+    }
+
+    [Fact]
+    public async Task a_signed_push_and_pull_request_link_the_item_of_the_bound_repository_and_nobody_elses()
+    {
+        var item = await ItemAsync(_acme, "acme", "WEB", "Fix the login");
+        await BindAsync("acme", "WEB", AcmeInstallation, AcmeRepository);
+        const string sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+
+        Assert.Equal(HttpStatusCode.Accepted, await DeliverAsync("d-push", "push", Push(AcmeInstallation, sha, $"{item.Key} Fix the login")));
+        Assert.Equal(HttpStatusCode.Accepted, await DeliverAsync("d-pr", "pull_request", PullRequest(AcmeInstallation, $"Fixes {item.Key}")));
+        // Another organization's installation naming the same repository and item reaches
+        // only that organization, which has no binding for it.
+        Assert.Equal(HttpStatusCode.Accepted, await DeliverAsync("d-stranger", "push",
+            Push(GlobexInstallation, "ffffffffffffffffffffffffffffffffffffffff", $"{item.Key} Not yours")));
+        await DrainOutboxAsync();
+
+        var links = await LinksAsync(_acme, "acme", item.Key);
+        var commit = Assert.Single(links, x => x.Kind == ItemLinkKind.Commit);
+        Assert.Equal(sha, commit.ExternalId);
+        Assert.Equal("main", commit.Branch);
+        var pullRequest = Assert.Single(links, x => x.Kind == ItemLinkKind.PullRequest);
+        Assert.Equal("https://github.com/acme/web/pull/7", pullRequest.Url);
+        Assert.Equal("open", pullRequest.State);
+
+        // Reprocessing goes the same way and changes nothing that is already linked.
+        Assert.Equal(HttpStatusCode.Accepted, await ReprocessAsync(_acme, "acme", "d-push"));
+        await DrainOutboxAsync();
+        Assert.Equal(2, (await LinksAsync(_acme, "acme", item.Key)).Count);
+    }
+
+    [Fact]
+    public async Task a_delivery_event_naming_another_organization_reads_nothing()
+    {
+        var item = await ItemAsync(_acme, "acme", "WEB", "Fix the login");
+        await BindAsync("acme", "WEB", AcmeInstallation, AcmeRepository);
+        Assert.Equal(HttpStatusCode.Accepted, await DeliverAsync("d-push", "push",
+            Push(AcmeInstallation, "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", $"{item.Key} Fix the login")));
+        // Drop the webhook's own event: only the forged one, and one with no organization
+        // (as queued before the event carried it), are left to process.
+        await AdminAsync("DELETE FROM shared.outbox_messages");
+        await using (var scope = _context.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IntegrationsDbContext>();
+            db.Set<OutboxMessage>().Add(OutboxMessage.From(new Aictiq.Modules.Integrations.Contracts.GitHubDeliveryReceived(
+                "d-push", await OrganizationIdAsync("globex"))));
+            db.Set<OutboxMessage>().Add(OutboxMessage.From(new Aictiq.Modules.Integrations.Contracts.GitHubDeliveryReceived("d-push")));
+            await db.SaveChangesAsync(Ct);
+        }
+        await DrainOutboxAsync();
+
+        Assert.Empty(await LinksAsync(_acme, "acme", item.Key));
     }
 
     [Fact]
@@ -218,11 +281,14 @@ public sealed class GitHubDeliveryTests(PostgresFixture postgres, GarageFixture 
     private async Task<Guid> OrganizationIdAsync(string slug) =>
         (Guid)(await AdminScalarAsync($"SELECT id FROM tenancy.organizations WHERE slug = '{slug}'"))!;
 
-    private async Task<HttpStatusCode> DeliverAsync(string id, string eventType, long? installation, string action = "none", string secret = Secret)
+    private Task<HttpStatusCode> DeliverAsync(string id, string eventType, long? installation, string action = "none", string secret = Secret) =>
+        DeliverAsync(id, eventType, installation is { } value
+            ? new { action, installation = new { id = value } }
+            : new { action }, secret);
+
+    private async Task<HttpStatusCode> DeliverAsync(string id, string eventType, object payload, string secret = Secret)
     {
-        var body = JsonSerializer.SerializeToUtf8Bytes(installation is { } value
-            ? (object)new { action, installation = new { id = value } }
-            : new { action });
+        var body = JsonSerializer.SerializeToUtf8Bytes(payload);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/webhooks/github") { Content = new ByteArrayContent(body) };
         request.Headers.Add("X-GitHub-Delivery", id);
         request.Headers.Add("X-GitHub-Event", eventType);
@@ -239,6 +305,95 @@ public sealed class GitHubDeliveryTests(PostgresFixture postgres, GarageFixture 
 
     private static async Task<string[]> StatusesAsync(HttpClient client, string slug) =>
         [.. (await client.GetFromJsonAsync<JsonElement>($"/api/v1/orgs/{slug}/github/installations", Ct)).EnumerateArray().Select(x => x.GetProperty("status").GetString()!)];
+
+    private const long AcmeRepository = 555;
+
+    private static object Repository => new { id = AcmeRepository, full_name = "acme/web", html_url = "https://github.com/acme/web" };
+
+    private static object Push(long installation, string sha, string message) => new
+    {
+        @ref = "refs/heads/main",
+        installation = new { id = installation },
+        repository = Repository,
+        commits = new[]
+        {
+            new
+            {
+                id = sha, message, url = $"https://github.com/acme/web/commit/{sha}",
+                author = new { name = "Ana", email = "ana@test.local", username = "ana" },
+            },
+        },
+    };
+
+    private static object PullRequest(long installation, string title) => new
+    {
+        action = "opened",
+        number = 7,
+        installation = new { id = installation },
+        repository = Repository,
+        pull_request = new
+        {
+            id = 9007, html_url = "https://github.com/acme/web/pull/7", title, body = "",
+            draft = false, merged = false, head = new { @ref = "login-fix" }, user = new { login = "ana" },
+            requested_reviewers = Array.Empty<object>(),
+        },
+    };
+
+    private static async Task<WorkItemView> ItemAsync(HttpClient client, string slug, string projectKey, string title)
+    {
+        (await client.PostAsJsonAsync($"/api/v1/orgs/{slug}/projects",
+            new CreateProjectRequest("Web", projectKey, null, ProjectVisibility.Organization, null, null), ApiTestContext.Json, Ct))
+            .EnsureSuccessStatusCode();
+        var response = await client.PostAsJsonAsync($"/api/v1/orgs/{slug}/projects/{projectKey}/items/",
+            new CreateWorkItemRequest(WorkItemType.Bug, title, null, null, null, null, null, null, null, null, null, null, null, null),
+            ApiTestContext.Json, Ct);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, Ct))!;
+    }
+
+    private async Task BindAsync(string slug, string projectKey, long installation, long repository) => await AdminAsync($"""
+        INSERT INTO integrations.repo_bindings (id, organization_id, project_id, installation_id, repo_id, full_name, created_at)
+        SELECT gen_random_uuid(), o.id, p.id, {installation}, {repository}, 'acme/web', now()
+        FROM tenancy.organizations o JOIN tenancy.projects p ON p.organization_id = o.id
+        WHERE o.slug = '{slug}' AND p.key = '{projectKey}'
+        """);
+
+    private static async Task<List<ItemLinkView>> LinksAsync(HttpClient client, string slug, string key) =>
+        (await client.GetFromJsonAsync<List<ItemLinkView>>($"/api/v1/orgs/{slug}/items/{key}/links", ApiTestContext.Json, Ct))!;
+
+    /// <summary>
+    /// Runs every pending outbox message through the Workers' handlers, connected as the
+    /// API's own database login so row-level security binds them as it does in production.
+    /// </summary>
+    private async Task DrainOutboxAsync()
+    {
+        _workers ??= BuildWorkers();
+        var processor = _workers.GetRequiredService<OutboxProcessor>();
+        for (var round = 0; round < 20 && await processor.ProcessPendingAsync(Ct) > 0; round++)
+        {
+        }
+        Assert.Equal(0L, await AdminScalarAsync("SELECT count(*) FROM shared.outbox_messages WHERE processed_at IS NULL"));
+    }
+
+    private ServiceProvider BuildWorkers()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var configuration = new ConfigurationBuilder().Build();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton(_context.Factory.Services.GetRequiredService<NpgsqlDataSource>());
+        services.AddSharedKernel();
+        services.AddHybridCache();
+        services.AddSingleton<ICurrentUser, SystemCurrentUser>();
+        services.AddIdentityModule(configuration);
+        services.AddTenancyModule();
+        services.AddWorkItemsModule();
+        services.AddWorkItemsWorkers();
+        services.AddIntegrationsModule(configuration);
+        services.AddIntegrationsWorkers();
+        services.AddOutboxProcessor(typeof(TenancyDbContext).Assembly, typeof(WorkItemsDbContext).Assembly, typeof(IntegrationsDbContext).Assembly);
+        return services.BuildServiceProvider();
+    }
 
     /// <summary>A hand-written connection as the API's own database login.</summary>
     private async Task<NpgsqlConnection> AppConnectionAsync(Guid? organizationId, string installation)

@@ -230,7 +230,7 @@ public static class GitHubEndpoints
     {
         var organizationId = tenant.OrganizationId!.Value;
         if (!await db.GitHubDeliveries.AnyAsync(x => x.DeliveryId == deliveryId && x.OrganizationId == organizationId, ct)) return Results.NotFound();
-        db.Set<OutboxMessage>().Add(OutboxMessage.From(new GitHubDeliveryReceived(deliveryId)));
+        db.Set<OutboxMessage>().Add(OutboxMessage.From(new GitHubDeliveryReceived(deliveryId, organizationId)));
         await db.SaveChangesAsync(ct);
         return Results.Accepted();
     }
@@ -364,7 +364,7 @@ public static class GitHubEndpoints
             Payload = Encoding.UTF8.GetString(payload.GetBuffer(), 0, checked((int)payload.Length)),
             ReceivedAt = clock.GetUtcNow(),
         });
-        db.Set<OutboxMessage>().Add(OutboxMessage.From(new GitHubDeliveryReceived(deliveryId)));
+        db.Set<OutboxMessage>().Add(OutboxMessage.From(new GitHubDeliveryReceived(deliveryId, organizationId)));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
