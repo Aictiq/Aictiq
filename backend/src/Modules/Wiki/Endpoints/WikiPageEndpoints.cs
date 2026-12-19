@@ -24,7 +24,8 @@ namespace Aictiq.Modules.Wiki.Endpoints;
 
 public sealed record WikiTreePageView(Guid Id, string Slug, string Title, Guid? ParentId, int Position, DateTimeOffset UpdatedAt);
 public sealed record WikiPageView(Guid Id, Guid ProjectId, string Slug, string Title, Guid? ParentId, int Position,
-    string ContentMarkdown, string ContentHtml, int RevisionNumber, string? Summary, DateTimeOffset UpdatedAt, uint Version);
+    string ContentMarkdown, string ContentHtml, int RevisionNumber, string? Summary, DateTimeOffset UpdatedAt, uint Version,
+    IReadOnlyList<string>? AttachmentWarnings = null);
 public sealed record CreateWikiPageRequest(Guid? ParentId, string? Title, string? ContentMd);
 public sealed record UpdateWikiPageRequest(string? Title, string? ContentMd, uint Version, string? Summary);
 public sealed record MoveWikiPageRequest(Guid? ParentId, int Position, uint Version);
@@ -83,7 +84,8 @@ public static partial class WikiPageEndpoints
     }
 
     private static async Task<IResult> Create(CreateWikiPageRequest request, HttpContext http, WikiDbContext db,
-        ICurrentTenant tenant, ICurrentUser user, IWikiPageAccess access, TimeProvider clock, IWorkItemLookup items, CancellationToken ct)
+        ICurrentTenant tenant, ICurrentUser user, IWikiPageAccess access, TimeProvider clock, IWorkItemLookup items,
+        ILinkedUploads linkedUploads, CancellationToken ct)
     {
         var project = http.ResolvedProject()!;
         if (ValidateTitle(request.Title) is { } invalidTitle) return invalidTitle;
@@ -95,6 +97,8 @@ public static partial class WikiPageEndpoints
             if (!await access.CanWriteAsync(parentId, project.Id, user.UserId!, ct)) return Results.NotFound();
             if (await DepthAsync(db, parentId, ct) >= MaxDepth) return Results.ValidationProblem(new Dictionary<string, string[]> { ["parentId"] = [$"Pages can be nested at most {MaxDepth} levels."] });
         }
+        var uploads = await linkedUploads.CheckAsync(project.Id, user.UserId!, request.ContentMd!.Trim(), null, ct);
+        if (uploads.Refusal("contentMd") is { } refused) return refused;
         var title = request.Title!.Trim();
         var slug = await UniqueSlugAsync(db, project.Id, request.ParentId, title, null, ct);
         var now = clock.GetUtcNow();
@@ -113,7 +117,9 @@ public static partial class WikiPageEndpoints
         // Access is cached per person for the whole tree, and a page it has never seen reads
         // as invisible: without this a sub-page under a page made a moment ago is a 404.
         await access.InvalidateAsync(project.Id, ct);
-        return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/wiki/pages/{page.Id}", View(page, revision));
+        var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(PageId: page.Id), ct);
+        return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/wiki/pages/{page.Id}",
+            View(page, revision) with { AttachmentWarnings = warnings.Count > 0 ? warnings : null });
     }
 
     /// <summary>
@@ -198,7 +204,8 @@ public static partial class WikiPageEndpoints
     }
 
     private static async Task<IResult> Update(Guid pageId, UpdateWikiPageRequest request, WikiDbContext db,
-        ICurrentUser user, IWikiPageAccess access, TimeProvider clock, IWorkItemLookup items, TenancyDbContext tenancy, HttpContext http, CancellationToken ct)
+        ICurrentUser user, IWikiPageAccess access, TimeProvider clock, IWorkItemLookup items, TenancyDbContext tenancy, HttpContext http,
+        ILinkedUploads linkedUploads, CancellationToken ct)
     {
         var page = await FindWritableAsync(db, access, user.UserId!, pageId, ct);
         if (page is null) return Results.NotFound();
@@ -211,6 +218,8 @@ public static partial class WikiPageEndpoints
 
         var current = await db.PageRevisions.SingleAsync(x => x.Id == page.CurrentRevisionId, ct);
         var content = request.ContentMd?.Trim() ?? current.ContentMarkdown;
+        var uploads = await linkedUploads.CheckAsync(page.ProjectId, user.UserId!, content, current.ContentMarkdown, ct);
+        if (uploads.Refusal("contentMd") is { } refused) return refused;
         if (request.Title is { } requestedTitle)
         {
             page.Title = requestedTitle.Trim();
@@ -224,7 +233,8 @@ public static partial class WikiPageEndpoints
         await ReplaceItemLinksAsync(db, page, revision, items, ct);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Conflict(); }
-        return Results.Ok(View(page, revision));
+        var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(PageId: page.Id), ct);
+        return Results.Ok(View(page, revision) with { AttachmentWarnings = warnings.Count > 0 ? warnings : null });
     }
 
     private static async Task<IResult> Move(Guid pageId, MoveWikiPageRequest request, WikiDbContext db,

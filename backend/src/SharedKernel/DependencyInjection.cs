@@ -46,6 +46,7 @@ public static class DependencyInjection
         services.TryAddScoped<IWikiPageCreator, NullWikiPageCreator>();
         services.TryAddScoped<IWikiArchive, NullWikiArchive>();
         services.TryAddScoped<IWikiPageAttachments, NullWikiPageAttachments>();
+        services.TryAddScoped<ILinkedUploads, NullLinkedUploads>();
         services.TryAddScoped<IFactoryPages, NullFactoryPages>();
         services.TryAddScoped<IProjectWorkflowAccess, NullProjectWorkflowAccess>();
 

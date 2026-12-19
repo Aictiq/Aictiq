@@ -69,7 +69,15 @@ export interface ItemRollup {
   remainingHours: number
 }
 
-export interface WorkItemView {
+/**
+ * A save that links uploads commits them after the record is written; if one of those commits
+ * fails the save still stands and the server says why here. Omitted when there is nothing to say.
+ */
+export interface AttachmentWarnings {
+  attachmentWarnings?: string[]
+}
+
+export interface WorkItemView extends AttachmentWarnings {
   id: string
   key: string
   type: WorkItemType
@@ -159,7 +167,7 @@ export interface CommentAuthorView {
   isAgent: boolean
 }
 
-export interface CommentView {
+export interface CommentView extends AttachmentWarnings {
   id: string
   author: CommentAuthorView
   bodyMarkdown: string
@@ -238,7 +246,7 @@ export interface WikiTreePageView {
   updatedAt: string
 }
 
-export interface WikiPageView {
+export interface WikiPageView extends AttachmentWarnings {
   id: string
   projectId: string
   slug: string

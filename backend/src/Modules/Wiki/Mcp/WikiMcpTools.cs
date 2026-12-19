@@ -16,14 +16,19 @@ namespace Aictiq.Modules.Wiki.Mcp;
 
 public sealed record McpWikiPage(Guid Id, string Slug, string Title, Guid? ParentId, int RevisionNumber, DateTimeOffset UpdatedAt);
 public sealed record McpWikiContent(Guid Id, string Slug, string Title, int Version, int RevisionNumber,
-    string ContentMarkdown, bool Truncated, string? Range);
+    string ContentMarkdown, bool Truncated, string? Range)
+{
+    /// <summary>Uploads the content links to that were not attached after all; absent when there are none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AttachmentWarnings { get; init; }
+}
 
 /// <summary>Agent-facing wiki operations.  The same project membership check protects both
 /// tool and resource reads; a page id is never enough to cross a project boundary.</summary>
 [McpServerToolType]
 public sealed class WikiMcpTools(WikiDbContext db, TenancyDbContext tenancy, ICurrentTenant tenant,
     ICurrentUser user, IProjectAccess access, IWikiPageAccess pageAccess, IWorkItemLookup items, TimeProvider clock,
-    IProjectChatGrants chatGrants)
+    IProjectChatGrants chatGrants, ILinkedUploads linkedUploads)
 {
     private const int DefaultBodyLimit = 20_000;
 
@@ -80,6 +85,8 @@ public sealed class WikiMcpTools(WikiDbContext db, TenancyDbContext tenancy, ICu
             || author != user.UserId && !await pageAccess.CanWriteAsync(parentId, visible.Id, author, cancellationToken))) throw new McpAnswerException("parent page not found or no access");
         if (parent is { } ancestor && await WikiPageEndpoints.DepthAsync(db, ancestor, cancellationToken) >= WikiPageEndpoints.MaxDepth)
             throw new McpAnswerException($"Pages can be nested at most {WikiPageEndpoints.MaxDepth} levels.");
+        var linked = await linkedUploads.CheckAsync(visible.Id, user.UserId!, markdown.Trim(), null, cancellationToken);
+        if (linked.RefusalMessage is { } refusal) throw new McpAnswerException($"{refusal} No page was created.");
         var now = clock.GetUtcNow();
         var page = new WikiPage { OrganizationId = tenant.OrganizationId!.Value, ProjectId = visible.Id, ParentId = parent,
             Title = title.Trim(), Slug = await UniqueSlugAsync(visible.Id, parent, title, cancellationToken),
@@ -91,7 +98,7 @@ public sealed class WikiMcpTools(WikiDbContext db, TenancyDbContext tenancy, ICu
         await WikiPageEndpoints.ReplaceItemLinksAsync(db, page, revision, items, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await pageAccess.InvalidateAsync(visible.Id, cancellationToken);
-        return Content(page, revision, null);
+        return Content(page, revision, null) with { AttachmentWarnings = Warnings(await linkedUploads.CommitAsync(linked, user.UserId!, new LinkedUploadOwner(PageId: page.Id), cancellationToken)) };
     }
 
     [McpServerTool(Name = "update_page")]
@@ -107,6 +114,8 @@ public sealed class WikiMcpTools(WikiDbContext db, TenancyDbContext tenancy, ICu
         if (page.Version != version) throw new McpAnswerException("conflict: version changed");
         var current = await db.PageRevisions.SingleAsync(x => x.Id == page.CurrentRevisionId, cancellationToken);
         var now = clock.GetUtcNow(); var content = markdown.Trim();
+        var linked = await linkedUploads.CheckAsync(page.ProjectId, user.UserId!, content, current.ContentMarkdown, cancellationToken);
+        if (linked.RefusalMessage is { } refusal) throw new McpAnswerException($"{refusal} The page was not changed.");
         var revision = new WikiPageRevision { OrganizationId = page.OrganizationId, PageId = page.Id, Number = current.Number + 1,
             ContentMarkdown = content, ContentHtml = WikiPageEndpoints.Render(content), AuthorId = user.UserId!, At = now, Summary = summary?.Trim() };
         page.CurrentRevisionId = revision.Id; page.UpdatedAt = now; page.Updated(user.UserId!, "updated");
@@ -115,7 +124,7 @@ public sealed class WikiMcpTools(WikiDbContext db, TenancyDbContext tenancy, ICu
         await WikiPageEndpoints.ReplaceItemLinksAsync(db, page, revision, items, cancellationToken);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { throw new McpAnswerException("conflict: version changed"); }
-        return Content(page, revision, null);
+        return Content(page, revision, null) with { AttachmentWarnings = Warnings(await linkedUploads.CommitAsync(linked, user.UserId!, new LinkedUploadOwner(PageId: page.Id), cancellationToken)) };
     }
 
     // Match item creation's live chat grant: the requester must still be a Member in
@@ -143,6 +152,8 @@ public sealed class WikiMcpTools(WikiDbContext db, TenancyDbContext tenancy, ICu
         Guid.TryParse(slugOrId, out var id)
             ? db.Pages.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId, ct)
             : db.Pages.AsNoTracking().Where(x => x.ProjectId == projectId && x.Slug == slugOrId.Trim()).OrderBy(x => x.ParentId).FirstOrDefaultAsync(ct);
+
+    private static IReadOnlyList<string>? Warnings(IReadOnlyList<string> warnings) => warnings.Count == 0 ? null : warnings;
 
     private McpWikiContent Content(WikiPage page, WikiPageRevision revision, string? range)
     {

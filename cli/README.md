@@ -14,6 +14,25 @@ aictiq item claim ACME-123 && aictiq item comment ACME-123 -m "starting"
 aictiq run start ACME-124 --playbook implement && aictiq run logs <runId> --follow
 ```
 
+## Screenshots and other files
+
+`aictiq attachment upload` stores files as pending uploads and prints each id with its
+Markdown. A pending upload is deleted after about an hour unless a comment, item description
+or wiki page attaches or links it, so attach it in the same step:
+
+```bash
+aictiq attachment upload --item ACME-123 shot.png        # prints <id>  ![shot.png](/api/v1/orgs/…/download)
+aictiq item comment ACME-123 --attachment <id> -m '![shot.png](/api/v1/orgs/…/download)'
+aictiq attachment upload --item ACME-123 shot.png --comment -m "Fixed, see:"  # both in one step
+aictiq item comment-edit ACME-123 <commentId> -m "corrected text"             # edit a comment you wrote
+aictiq attachment list --item ACME-123   # committed files only: a listed upload is kept
+```
+
+A failed `--attachment` is an error. Uploads a saved body links to (in `item comment`,
+`item comment-edit`, `item create`, `item update`, `item subtask` and `wiki put`) are attached
+too, best-effort: one already attached elsewhere is skipped silently and any other failure is
+a warning on stderr.
+
 ## The Aictiq skill for coding harnesses
 
 The CLI ships an `aictiq` skill (`skills/aictiq/SKILL.md`) that tells Claude Code, Codex,

@@ -45,7 +45,8 @@ public sealed record McpCreatedItem(string Key, uint Version, string Type,
 [McpServerToolType]
 public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenant, ICurrentUser user,
     IProjectAccess access, TenancyDbContext tenancy, IWikiPageAccess pages, IUserDirectory directory, IBlobStorage storage, TimeProvider clock, IConfiguration configuration,
-    IPlanLimits planLimits, IOptions<AttachmentsOptions> attachmentOptions, IProjectChatGrants chatGrants, BoardMoveService moves)
+    IPlanLimits planLimits, IOptions<AttachmentsOptions> attachmentOptions, IProjectChatGrants chatGrants, BoardMoveService moves,
+    ILinkedUploads linkedUploads)
 {
     private const int MaxMcpTextAttachmentBytes = 64 * 1024;
     private const int MaxCommentAttachments = 20;
@@ -193,10 +194,13 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
     /// person's do: uploaded as pending attachments (<c>aictiq attachment upload</c>), then
     /// committed here to the new comment through the same commit as the REST endpoint - the
     /// same project role, size, type and storage-allowance rules. The ids are checked before
-    /// the comment exists, so a wrong id does not leave a comment with a broken image.
+    /// the comment exists, so a wrong id does not leave a comment with a broken image. Uploads
+    /// the body links to without naming them in <c>attachmentIds</c> are committed too
+    /// (<see cref="ILinkedUploads"/>), since an agent that forgets the ids otherwise posts
+    /// images that break an hour later.
     /// </summary>
     [McpServerTool(Name = "add_comment")]
-    [Description("Adds a comment to an item. attachmentIds commits files you uploaded with `aictiq attachment upload` (pending, in this item's project) to the comment; show an image inline with ![alt](/api/v1/orgs/{org}/attachments/{id}/download) in bodyMarkdown.")]
+    [Description("Adds a comment to an item. attachmentIds commits files you uploaded with `aictiq attachment upload` (pending, in this item's project) to the comment; show an image inline with ![alt](/api/v1/orgs/{org}/attachments/{id}/download) in bodyMarkdown. An upload is deleted about an hour after upload unless something commits it; your uploads that bodyMarkdown links to are committed as well, and a link to an upload that cannot be (someone else's, another project's, or one already deleted) refuses the comment.")]
     public async Task<object?> AddComment(string key, string bodyMarkdown, IReadOnlyList<Guid>? attachmentIds = null, CancellationToken cancellationToken = default)
     {
         if (!ValidBody(bodyMarkdown)) throw new McpException("bodyMarkdown must contain 1 to 20,000 characters.");
@@ -213,22 +217,20 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
             if (ids.Except(pending).ToArray() is { Length: > 0 } missing)
                 throw new McpAnswerException($"attachment {string.Join(", ", missing)} is not a pending upload of yours in project {item.ProjectKey}; upload it with `aictiq attachment upload --item {item.Key}` and pass the returned id. No comment was added.");
         }
+        var linked = await linkedUploads.CheckAsync(item.ProjectId, user.UserId!, bodyMarkdown.Trim(), null, cancellationToken);
+        if (linked.RefusalMessage is { } refusal) throw new McpAnswerException($"{refusal} No comment was added.");
         var comment = new Comment { OrganizationId = tenant.OrganizationId!.Value, ItemId = item.Id, AuthorId = user.UserId!, BodyMarkdown = bodyMarkdown.Trim(), BodyHtml = WorkItemEndpoints.Render(bodyMarkdown.Trim()), CreatedAt = clock.GetUtcNow() };
         db.Comments.Add(comment); await db.SaveChangesAsync(cancellationToken);
         foreach (var id in ids)
         {
-            var outcome = await AttachmentEndpoints.CommitAsync(id, new CommitAttachmentRequest(null, comment.Id), db, user, access, pages, storage,
+            var outcome = await AttachmentEndpoints.CommitAsync(id, new CommitAttachmentRequest(null, comment.Id), db, user.UserId!, access, pages, storage,
                 attachmentOptions.Value, planLimits, clock, cancellationToken);
             if (outcome is AttachmentEndpoints.CommitOutcome.Committed) continue;
-            var reason = outcome switch
-            {
-                AttachmentEndpoints.CommitOutcome.OverPlan { Plan: var plan } => plan.Reason ?? "the organization's storage allowance is used up",
-                AttachmentEndpoints.CommitOutcome.Mismatch => "the stored object did not match the upload",
-                _ => "it is not a pending upload of yours in this project",
-            };
-            throw new McpAnswerException($"comment {comment.Id} was added, but attachment {id} could not be attached: {reason}. Edit the comment with update_comment so it does not show a broken image.");
+            throw new McpAnswerException($"comment {comment.Id} was added, but attachment {id} could not be attached: {AttachmentEndpoints.Reason(outcome)}. Edit the comment with update_comment so it does not show a broken image.");
         }
-        return new { comment.Id, comment.CreatedAt };
+        var warnings = await linkedUploads.CommitAsync(linked with { ToCommit = linked.ToCommit.Except(ids).ToArray() }, user.UserId!,
+            new LinkedUploadOwner(CommentId: comment.Id), cancellationToken);
+        return warnings.Count == 0 ? new { comment.Id, comment.CreatedAt } : new { comment.Id, comment.CreatedAt, attachmentWarnings = warnings };
     }
 
     [McpServerTool(Name = "list_comments", ReadOnly = true)]
@@ -260,14 +262,22 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         var comment = await db.Comments.FirstOrDefaultAsync(x => x.Id == commentId && x.ItemId == item.Id && x.DeletedAt == null, cancellationToken);
         if (comment is null || comment.AuthorId != user.UserId) throw new McpAnswerException("comment not found or no access");
         var markdown = bodyMarkdown.Trim();
-        if (markdown == comment.BodyMarkdown) return new { comment.Id, comment.EditedAt, unchanged = true };
+        var linked = await linkedUploads.CheckAsync(item.ProjectId, user.UserId!, markdown, comment.BodyMarkdown, cancellationToken);
+        if (linked.RefusalMessage is { } refusal) throw new McpAnswerException($"{refusal} The comment was not changed.");
+        // Unchanged text still commits what it links to: that is how a comment whose upload was
+        // never attached keeps its image.
+        if (markdown == comment.BodyMarkdown) return Edited(true, await linkedUploads.CommitAsync(linked, user.UserId!, new LinkedUploadOwner(CommentId: comment.Id), cancellationToken));
         var now = clock.GetUtcNow();
         db.CommentRevisions.Add(new CommentRevision { CommentId = comment.Id, BodyMarkdown = comment.BodyMarkdown, BodyHtml = comment.BodyHtml, EditedBy = user.UserId!, EditedAt = now });
         comment.BodyMarkdown = markdown;
         comment.BodyHtml = WorkItemEndpoints.Render(markdown);
         comment.EditedAt = now;
         await db.SaveChangesAsync(cancellationToken);
-        return new { comment.Id, comment.EditedAt, unchanged = false };
+        return Edited(false, await linkedUploads.CommitAsync(linked, user.UserId!, new LinkedUploadOwner(CommentId: comment.Id), cancellationToken));
+
+        object Edited(bool unchanged, IReadOnlyList<string> warnings) => warnings.Count == 0
+            ? new { comment.Id, comment.EditedAt, unchanged }
+            : new { comment.Id, comment.EditedAt, unchanged, attachmentWarnings = warnings };
     }
 
     [McpServerTool(Name = "get_board", ReadOnly = true)]
@@ -346,6 +356,9 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         var reparent = !string.IsNullOrWhiteSpace(parentKey);
         if (reparent && clearParent) throw new McpException("Pass either parentKey or clearParent, not both.");
         var item = await TryWritableAsync(key, cancellationToken); if (item is null || item.Version != version) return false;
+        var linked = description is null ? LinkedUploads.None
+            : await linkedUploads.CheckAsync(item.ProjectId, user.UserId!, description, item.DescriptionMarkdown, cancellationToken);
+        if (linked.RefusalMessage is { } refusal) throw new McpAnswerException($"{refusal} The item was not changed.");
         string[] changed = ["updated"];
         if (reparent || clearParent)
         {
@@ -363,7 +376,10 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         }
         if (!string.IsNullOrWhiteSpace(title)) item.Title = title.Trim();
         if (description is not null) { item.DescriptionMarkdown = description; item.DescriptionHtml = WorkItemEndpoints.Render(description); }
-        item.UpdatedAt = clock.GetUtcNow(); item.Changed(user.UserId!, changed); await db.SaveChangesAsync(cancellationToken); return true;
+        item.UpdatedAt = clock.GetUtcNow(); item.Changed(user.UserId!, changed); await db.SaveChangesAsync(cancellationToken);
+        var warnings = await linkedUploads.CommitAsync(linked, user.UserId!, new LinkedUploadOwner(ItemId: item.Id), cancellationToken);
+        if (warnings.Count > 0) throw new McpAnswerException($"{item.Key} was updated, but: {string.Join(" ", warnings)}");
+        return true;
     }
     // http(s) only, like the REST endpoint: a stored javascript: or file: URL is rendered as a
     // link on the item page, and a private address is a way to point a person at a neighbour.
@@ -420,6 +436,9 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         var (files, missing) = await ChatAttachmentCopies.FindAsync(db, writable.Id, reporter, fileIds, ct);
         if (missing.Count > 0)
             throw new McpAnswerException($"attachment {string.Join(", ", missing)} is not a file shared in this person's chat in project {writable.Key}. No item was created.");
+        var linked = string.IsNullOrWhiteSpace(description) ? LinkedUploads.None
+            : await linkedUploads.CheckAsync(writable.Id, user.UserId!, description, null, ct);
+        if (linked.RefusalMessage is { } refusal) throw new McpAnswerException($"{refusal} No item was created.");
         var projectKey = writable.Key; Guid? projectId = writable.Id;
         // As REST does: a project nobody has created an item in yet may have no workflow.
         await WorkflowEndpoints.EnsureDefaultAsync(db, tenant.OrganizationId!.Value, projectId.Value, ct);
@@ -431,6 +450,8 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         var number = await WorkItemEndpoints.NextNumberAsync(db, tenant.OrganizationId!.Value, projectId.Value, ct);
         var item = new WorkItem { OrganizationId = tenant.OrganizationId!.Value, ProjectId = projectId.Value, ProjectKey = projectKey, Number = number, Type = type, Title = title.Trim(), StateId = state, TeamId = teamId, ParentId = parent?.Id, Rank = "m", CreatedBy = reporter, CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() }; if (!string.IsNullOrWhiteSpace(description)) { item.DescriptionMarkdown = description; item.DescriptionHtml = WorkItemEndpoints.Render(description); } db.Items.Add(item); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         var created = new McpCreatedItem(item.Key, item.Version, item.Type.ToString(), parent?.Key);
+        if (await linkedUploads.CommitAsync(linked, user.UserId!, new LinkedUploadOwner(ItemId: item.Id), ct) is { Count: > 0 } linkWarnings)
+            created = created with { Warning = $"{item.Key} was created, but: {string.Join(" ", linkWarnings)}" };
         if (files.Count == 0) return created;
         var (copied, failed) = await ChatAttachmentCopies.CopyAsync(db, storage, planLimits, clock, item, reporter, files, ct);
         if (copied.Count > 0)
@@ -446,9 +467,10 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
         {
             Attachments = copied,
             AttachmentFailures = failed.Count == 0 ? null : failed,
-            Warning = failed.Count == 0 ? null
+            Warning = failed.Count == 0 ? created.Warning
                 : $"{item.Key} was created, but {failed.Count} of {files.Count} files could not be attached: "
-                  + string.Join("; ", failed.Select(x => $"{x.FileName} ({x.Reason})")) + ".",
+                  + string.Join("; ", failed.Select(x => $"{x.FileName} ({x.Reason})")) + "."
+                  + (created.Warning is { } linkWarning ? $" {linkWarning}" : ""),
         };
     }
     /// <summary>

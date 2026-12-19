@@ -879,6 +879,36 @@ public sealed partial class McpTests(PostgresFixture postgres, GarageFixture gar
         Assert.Contains("No comment was added", Text(again), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task add_comment_and_update_comment_commit_uploads_the_body_links_without_attachment_ids()
+    {
+        var project = await CreateProjectAsync("LINK");
+        var item = await CreateItemAsync(project, "Visual proof");
+        var shot = await UploadAsync(_owner, project, "shot.png", "image/png", Png());
+        var fix = await UploadAsync(_owner, project, "fix.png", "image/png", Png());
+        var theirs = await UploadAsync(_colleague, project, "theirs.png", "image/png", Png());
+        await using var client = await ConnectAsync();
+        string Image(AttachmentView x) => $"![{x.FileName}](/api/v1/orgs/mcp-org/attachments/{x.Id}/download)";
+        async Task<Guid?> CommentOf(AttachmentView x) => (await _owner.GetFromJsonAsync<AttachmentView[]>(
+            $"/api/v1/orgs/mcp-org/items/{item.Key}/attachments?include=comments", ApiTestContext.Json, TestContext.Current.CancellationToken))!
+            .SingleOrDefault(a => a.Id == x.Id)?.CommentId;
+
+        var refused = await CallAsync(client, "add_comment", new() { ["key"] = item.Key, ["bodyMarkdown"] = Image(theirs) });
+        Assert.Contains("another person's upload", Text(refused), StringComparison.Ordinal);
+        Assert.Empty(Json(await CallAsync(client, "list_comments", new() { ["key"] = item.Key })).EnumerateArray());
+
+        var added = Json(await CallAsync(client, "add_comment", new() { ["key"] = item.Key, ["bodyMarkdown"] = Image(shot) }));
+        var commentId = added.GetProperty("id").GetGuid();
+        Assert.Equal(commentId, await CommentOf(shot));
+
+        var updated = await CallAsync(client, "update_comment", new()
+        {
+            ["key"] = item.Key, ["commentId"] = commentId, ["bodyMarkdown"] = $"{Image(shot)}\n\n{Image(fix)}",
+        });
+        Assert.NotEqual(true, updated.IsError);
+        Assert.Equal(commentId, await CommentOf(fix));
+    }
+
     private static async Task<AttachmentView> UploadAsync(HttpClient client, ProjectView project, string name, string contentType, byte[] payload)
     {
         using var form = new MultipartFormDataContent();

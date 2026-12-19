@@ -19,7 +19,7 @@ public sealed record CommentView(Guid Id, CommentAuthorView Author, string BodyM
     DateTimeOffset CreatedAt, DateTimeOffset? EditedAt, DateTimeOffset? DeletedAt,
     IReadOnlyList<string> Mentions, IReadOnlyList<CommentReactionView> Reactions,
     IReadOnlyList<CommentRevisionView> Revisions, Guid? ParentCommentId = null, bool CanReact = false,
-    IReadOnlyList<string>? AmbiguousMentions = null);
+    IReadOnlyList<string>? AmbiguousMentions = null, IReadOnlyList<string>? AttachmentWarnings = null);
 /// <param name="ParentCommentId">The comment being answered. A reply to a reply joins the
 /// same thread, under its first comment.</param>
 public sealed record CreateCommentRequest(string? BodyMarkdown, Guid? ParentCommentId = null);
@@ -75,7 +75,8 @@ public static class CommentEndpoints
     }
 
     private static async Task<IResult> Create(string itemKey, CreateCommentRequest request, WorkItemsDbContext db,
-        IProjectAccess access, ICurrentUser user, IUserDirectory directory, ICurrentTenant tenant, TimeProvider clock, CancellationToken ct)
+        IProjectAccess access, ICurrentUser user, IUserDirectory directory, ICurrentTenant tenant, TimeProvider clock,
+        ILinkedUploads linkedUploads, CancellationToken ct)
     {
         var item = await WorkItemEndpoints.FindVisible(db, access, user, itemKey, ct);
         if (item is null) return Results.NotFound();
@@ -94,6 +95,8 @@ public static class CommentEndpoints
                 return Results.Problem("A deleted comment's thread cannot be replied to.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
         }
         var markdown = request.BodyMarkdown!.Trim();
+        var uploads = await linkedUploads.CheckAsync(item.ProjectId, user.UserId!, markdown, null, ct);
+        if (uploads.Refusal("bodyMarkdown") is { } refused) return refused;
         var (mentions, ambiguous) = await ResolveMentionsAsync(markdown, item, user.UserId!, access, directory, ct);
         var now = clock.GetUtcNow();
         var comment = new Comment { OrganizationId = tenant.OrganizationId!.Value, ItemId = item.Id, ParentCommentId = thread?.Id, AuthorId = user.UserId!, BodyMarkdown = markdown, BodyHtml = WorkItemEndpoints.Render(markdown), MentionedUserIds = mentions.ToArray(), CreatedAt = now };
@@ -103,12 +106,14 @@ public static class CommentEndpoints
         foreach (var mentionedUserId in mentions)
             await ItemWatcherRules.AddAsync(db, item, mentionedUserId, ItemWatchReason.Mentioned, now, ct);
         await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/v1/orgs/{item.OrganizationId}/items/{item.Key}/comments/{comment.Id}", (await ViewsAsync(db, directory, user.UserId!, [comment], ct))[0] with { AmbiguousMentions = ambiguous });
+        var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(CommentId: comment.Id), ct);
+        return Results.Created($"/api/v1/orgs/{item.OrganizationId}/items/{item.Key}/comments/{comment.Id}", (await ViewsAsync(db, directory, user.UserId!, [comment], ct))[0]
+            with { AmbiguousMentions = ambiguous, AttachmentWarnings = warnings.Count > 0 ? warnings : null });
     }
 
     private static async Task<IResult> Edit(string itemKey, Guid commentId, UpdateCommentRequest request,
         WorkItemsDbContext db, IProjectAccess access, ICurrentUser user, IUserDirectory directory, TimeProvider clock,
-        IRealtimePublisher realtime, CancellationToken ct)
+        IRealtimePublisher realtime, ILinkedUploads linkedUploads, CancellationToken ct)
     {
         var item = await WorkItemEndpoints.FindVisible(db, access, user, itemKey, ct);
         if (item is null) return Results.NotFound();
@@ -119,6 +124,10 @@ public static class CommentEndpoints
         if (comment.DeletedAt is not null) return Results.Problem("A deleted comment cannot be edited.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
         if (Validate(request.BodyMarkdown) is { } invalid) return invalid;
         var markdown = request.BodyMarkdown!.Trim();
+        // Also when the text is unchanged: saving it again is how a comment whose upload was
+        // never attached gets it attached, before the sweeper takes it.
+        var uploads = await linkedUploads.CheckAsync(item.ProjectId, user.UserId!, markdown, comment.BodyMarkdown, ct);
+        if (uploads.Refusal("bodyMarkdown") is { } refused) return refused;
         IReadOnlyList<string> ambiguous = [];
         if (markdown != comment.BodyMarkdown)
         {
@@ -138,7 +147,9 @@ public static class CommentEndpoints
             await db.SaveChangesAsync(ct);
             await CommentChangedAsync(realtime, item, commentId, ct);
         }
-        return Results.Ok((await ViewsAsync(db, directory, user.UserId!, [comment], ct))[0] with { AmbiguousMentions = ambiguous });
+        var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(CommentId: comment.Id), ct);
+        return Results.Ok((await ViewsAsync(db, directory, user.UserId!, [comment], ct))[0]
+            with { AmbiguousMentions = ambiguous, AttachmentWarnings = warnings.Count > 0 ? warnings : null });
     }
 
     private static async Task<IResult> Delete(string itemKey, Guid commentId, WorkItemsDbContext db, IProjectAccess access,
