@@ -207,6 +207,24 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
     }
 
     [Fact]
+    public async Task a_cancelled_item_reopened_straight_into_completed_puts_its_hours_back_into_scope()
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, "Sprint 9", new DateOnly(2030, 5, 6), new DateOnly(2030, 5, 20));
+        var bug = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Cancelled, then done", estimateHours: 4), team.Id, sprint.Id, UserId);
+        (await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
+        await SetStateAsync(bug, WorkflowStateCategory.Removed);
+
+        await SetStateAsync(bug, WorkflowStateCategory.Completed);
+
+        Assert.Equal(0, (await GetItemAsync(bug.Key)).RemainingHours);
+        // The re-added entry carries the work the item had, which its completion then burns
+        // down, not the 0 the completion set in the same save.
+        Assert.Equal([(SprintScopeChange.Added, (decimal?)4), (SprintScopeChange.Removed, 4), (SprintScopeChange.Added, 4)],
+            (await ScopeLogAsync(bug.Id)).Select(x => (x.Change, x.RemainingHours)));
+    }
+
+    [Fact]
     public async Task points_estimated_after_planning_are_what_the_sprint_committed_to()
     {
         // Teams drag work in first and estimate in planning; the commitment is the estimate at start.

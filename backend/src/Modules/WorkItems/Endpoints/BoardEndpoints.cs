@@ -154,12 +154,14 @@ public static class BoardEndpoints
         var parents = all.Where(x => x.Type is WorkItemType.Story or WorkItemType.Bug).ToList();
         var tasks = all.Where(x => x.Type == WorkItemType.Task).ToList();
         var grouped = tasks.Where(x => x.ParentId is not null).GroupBy(x => x.ParentId!.Value).ToDictionary(g => g.Key, g => g.ToList());
+        // Every row has the same cells, so the Other cell is in all of them or none.
+        var other = board is not null && tasks.Any(x => ColumnFor(x, board) is null);
         // A story or bug without tasks carries its own remaining hours.
         var rows = parents.Select(parent => new TaskboardRowView(parent.Key, parent.Title,
             grouped.TryGetValue(parent.Id, out var children) ? children.Sum(x => x.RemainingHours ?? 0) : parent.RemainingHours ?? 0,
-            Cells(grouped.GetValueOrDefault(parent.Id, []), views, states, requested, board), views[parent.Id])).ToList();
+            Cells(grouped.GetValueOrDefault(parent.Id, []), views, states, requested, board, other), views[parent.Id])).ToList();
         var parentIds = parents.Select(x => x.Id).ToHashSet();
-        var unparented = Cells(tasks.Where(x => x.ParentId is null || !parentIds.Contains(x.ParentId.Value)).ToList(), views, states, requested, board);
+        var unparented = Cells(tasks.Where(x => x.ParentId is null || !parentIds.Contains(x.ParentId.Value)).ToList(), views, states, requested, board, other);
         return Results.Ok(new TaskboardView(sprint.Id, rows, unparented));
     }
 
@@ -232,15 +234,20 @@ public static class BoardEndpoints
         return result;
     }
     private static List<Guid>? ParseStateIds(string? raw) => raw is null ? [] : raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => Guid.TryParse(x, out var id) ? (Guid?)id : null).All(x => x is not null) ? raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Guid.Parse).ToList() : null;
-    private static IReadOnlyList<TaskboardCellView> Cells(List<WorkItem> tasks, IReadOnlyDictionary<Guid, WorkItemView> views, IReadOnlyDictionary<Guid, WorkflowState> states, List<Guid>? explicitStates, Board? board)
+    private static IReadOnlyList<TaskboardCellView> Cells(List<WorkItem> tasks, IReadOnlyDictionary<Guid, WorkItemView> views, IReadOnlyDictionary<Guid, WorkflowState> states, List<Guid>? explicitStates, Board? board, bool other = false)
     {
         // A task sits in the column the board would show it in. One whose state no column maps
-        // is not shown, as a cancelled task is not in the category view.
+        // goes to a trailing Other cell, with no column to drop into, so it never disappears
+        // while its hours still count in the row.
         if (board is not null)
-            return board.Config.Columns.Select(column =>
-            {
-                var cards = tasks.Where(x => ColumnFor(x, board)?.Id == column.Id).Select(x => views[x.Id]).ToList();
-                return new TaskboardCellView(column.Id.ToString(), column.Name, null, cards.Sum(x => x.RemainingHours ?? 0), cards, column.Id);
-            }).ToList();
-        IEnumerable<(string Key, string Name, WorkflowStateCategory? Category, IEnumerable<WorkItem> Tasks)> groups = explicitStates is { Count: > 0 } ? explicitStates.Select(id => (id.ToString(), states[id].Name, (WorkflowStateCategory?)null, tasks.Where(x => x.StateId == id))) : [ ("proposed", "Proposed", (WorkflowStateCategory?)WorkflowStateCategory.Proposed, tasks.Where(x => states[x.StateId].Category == WorkflowStateCategory.Proposed)), ("active", "Active", (WorkflowStateCategory?)WorkflowStateCategory.Active, tasks.Where(x => states[x.StateId].Category is WorkflowStateCategory.Active or WorkflowStateCategory.Resolved)), ("completed", "Completed", (WorkflowStateCategory?)WorkflowStateCategory.Completed, tasks.Where(x => states[x.StateId].Category == WorkflowStateCategory.Completed)) ]; return groups.Select(g => { var values = g.Tasks.Select(x => views[x.Id]).ToList(); return new TaskboardCellView(g.Key, g.Name, g.Category, values.Sum(x => x.RemainingHours ?? 0), values); }).ToList(); }
+        {
+            var cells = board.Config.Columns.Select(column => Cell(column.Id.ToString(), column.Name, tasks.Where(x => ColumnFor(x, board)?.Id == column.Id), column.Id)).ToList();
+            if (other) cells.Add(Cell("other", "Other", tasks.Where(x => ColumnFor(x, board) is null), null));
+            return cells;
+        }
+        IEnumerable<(string Key, string Name, WorkflowStateCategory? Category, IEnumerable<WorkItem> Tasks)> groups = explicitStates is { Count: > 0 } ? explicitStates.Select(id => (id.ToString(), states[id].Name, (WorkflowStateCategory?)null, tasks.Where(x => x.StateId == id))) : [ ("proposed", "Proposed", (WorkflowStateCategory?)WorkflowStateCategory.Proposed, tasks.Where(x => states[x.StateId].Category == WorkflowStateCategory.Proposed)), ("active", "Active", (WorkflowStateCategory?)WorkflowStateCategory.Active, tasks.Where(x => states[x.StateId].Category is WorkflowStateCategory.Active or WorkflowStateCategory.Resolved)), ("completed", "Completed", (WorkflowStateCategory?)WorkflowStateCategory.Completed, tasks.Where(x => states[x.StateId].Category == WorkflowStateCategory.Completed)) ]; return groups.Select(g => { var values = g.Tasks.Select(x => views[x.Id]).ToList(); return new TaskboardCellView(g.Key, g.Name, g.Category, values.Sum(x => x.RemainingHours ?? 0), values); }).ToList();
+
+        TaskboardCellView Cell(string key, string name, IEnumerable<WorkItem> placed, Guid? columnId)
+        { var cards = placed.Select(x => views[x.Id]).ToList(); return new TaskboardCellView(key, name, null, cards.Sum(x => x.RemainingHours ?? 0), cards, columnId); }
+    }
 }

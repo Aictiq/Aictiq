@@ -126,6 +126,37 @@ public sealed class WorkItemCoreTests(PostgresFixture postgres, GarageFixture ga
     }
 
     [Fact]
+    public async Task completing_a_story_or_bug_also_zeroes_its_remaining_hours_and_records_it_in_history()
+    {
+        var story = await CreateAsync(WorkItemType.Story, "Story with its own hours", remainingHours: 5);
+        var bug = await CreateAsync(WorkItemType.Bug, "Bug", estimateHours: 2);
+        var closed = (await WorkflowsAsync()).Single().States.Single(s => s.Category == WorkflowStateCategory.Completed);
+
+        foreach (var (item, before) in new[] { (story, 5m), (bug, 2m) })
+        {
+            var completion = await Client.PostAsJsonAsync(ItemPath(item.Key, "transition"), new TransitionRequest(closed.Id, item.Version), ApiTestContext.Json, CancellationToken);
+            completion.EnsureSuccessStatusCode();
+            Assert.Equal(0, (await completion.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!.RemainingHours);
+            var history = await Client.GetFromJsonAsync<PagedResult<ItemHistoryEventView>>(ItemPath(item.Key, "history"), ApiTestContext.Json, CancellationToken);
+            var change = Assert.Single(history!.Items.SelectMany(x => x.Changes), x => x.Field == "remaining-hours");
+            Assert.Equal((before, 0m), (change.OldValue.GetDecimal(), change.NewValue.GetDecimal()));
+        }
+    }
+
+    [Fact]
+    public async Task an_item_created_in_a_completed_state_has_no_remaining_hours()
+    {
+        var closed = (await WorkflowsAsync()).Single().States.Single(s => s.Category == WorkflowStateCategory.Completed);
+        var response = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/",
+            new CreateWorkItemRequest(WorkItemType.Bug, "Already done", null, closed.Id, null, null, null, null, null, 3, null, null, null, null),
+            ApiTestContext.Json, CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(CancellationToken));
+
+        var created = (await response.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal((closed.Id, (decimal?)3, (decimal?)0), (created.StateId, created.EstimateHours, created.RemainingHours));
+    }
+
+    [Fact]
     public async Task concurrent_creates_receive_each_project_number_once_without_gaps()
     {
         var creates = Enumerable.Range(1, 50)

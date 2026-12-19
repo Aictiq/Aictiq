@@ -74,11 +74,18 @@ public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext ten
                 && db.Workflows.Any(w => w.Id == x.WorkflowId && w.ProjectId == item.ProjectId)).ToDictionaryAsync(x => x.Id, ct);
             var workflowIds = states.Values.Select(x => x.WorkflowId).Distinct().ToArray();
             var transitions = await db.WorkflowTransitions.Where(x => workflowIds.Contains(x.WorkflowId)).ToListAsync(ct);
+            var currentWorkflowId = await db.WorkflowStates.Where(x => x.Id == item.StateId).Select(x => (Guid?)x.WorkflowId).FirstOrDefaultAsync(ct);
             // A column can share a state with another column. Preserve that state before
-            // considering the first mapped state reachable under its workflow's rules.
-            var selected = states.GetValueOrDefault(item.StateId) ?? column.StateIds.Select(id => states.GetValueOrDefault(id))
-                .FirstOrDefault(state => state is not null && (!transitions.Any(t => t.WorkflowId == state.WorkflowId)
-                    || transitions.Any(t => t.WorkflowId == state.WorkflowId && t.ToStateId == state.Id && (t.FromStateId == null || t.FromStateId == item.StateId))));
+            // considering the mapped states reachable under their workflow's rules: the item's
+            // own workflow first, then a state that does not cancel it, then the column's order.
+            var selected = states.GetValueOrDefault(item.StateId) ?? column.StateIds.Select(id => states.GetValueOrDefault(id)).OfType<WorkflowState>()
+                .Select((state, index) => (state, index))
+                .OrderBy(x => x.state.WorkflowId == currentWorkflowId ? 0 : 1)
+                .ThenBy(x => x.state.Category == WorkflowStateCategory.Removed ? 1 : 0)
+                .ThenBy(x => x.index)
+                .Select(x => x.state)
+                .FirstOrDefault(state => !transitions.Any(t => t.WorkflowId == state.WorkflowId)
+                    || transitions.Any(t => t.WorkflowId == state.WorkflowId && t.ToStateId == state.Id && (t.FromStateId == null || t.FromStateId == item.StateId)));
             if (selected is null) return BoardMoveResult.Failed(BoardMoveError.Transition, "That transition is not allowed: no state in the destination column is reachable.");
             target = selected;
         }
@@ -101,7 +108,9 @@ public sealed class BoardMoveService(WorkItemsDbContext db, TenancyDbContext ten
 
         var boardItems = await db.Items.Where(x => x.TeamId == item.TeamId && x.Id != item.Id && x.Rank != null).OrderBy(x => x.Rank).ToListAsync(ct);
         var count = boardItems.Count(x => BoardEndpoints.ColumnFor(x, board)?.Id == column.Id && x.Type is WorkItemType.Story or WorkItemType.Bug);
-        if (column.WipLimit is { } limit && count >= limit)
+        // Only stories and bugs count toward a column's WIP limit, so only they are held by it:
+        // a task dropped on the taskboard is not refused by its story's column being full.
+        if (column.WipLimit is { } limit && item.Type is WorkItemType.Story or WorkItemType.Bug && count >= limit)
         {
             var team = await tenancy.Teams.AsNoTracking().SingleOrDefaultAsync(x => x.Id == item.TeamId, ct);
             if (!request.Force || team is null || !await TeamAuthority.CanManageAsync(tenancy, access, user.UserId, team.ProjectId, team.Id, ct))

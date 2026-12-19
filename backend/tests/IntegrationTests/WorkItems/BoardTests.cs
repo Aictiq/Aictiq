@@ -230,6 +230,122 @@ public sealed class BoardTests(PostgresFixture postgres, GarageFixture garage) :
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
     }
 
+    [Fact]
+    public async Task a_task_dropped_into_a_full_column_moves_while_a_story_is_held_by_the_wip_limit()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
+        var story = await CreateAsync(WorkItemType.Story, "In progress"); var waiting = await CreateAsync(WorkItemType.Story, "Waiting");
+        var task = await CreateAsync(WorkItemType.Task, "Task of the story", story.Id, estimateHours: 2);
+        await AssignAsync(team.Id, story, waiting, task);
+        var workflow = (await WorkflowsAsync()).Single(); var active = workflow.States.Single(x => x.Name == "Active");
+        var doing = await ConfigureColumnsAsync(team.Id, x => x.StateIds.Contains(active.Id) ? x with { WipLimit = 1 } : x);
+        var column = doing.Columns.Single(x => x.StateIds.Contains(active.Id)).Id;
+        (await Client.PostAsJsonAsync(ItemPath(story.Key, "board-move"), new BoardMoveRequest(null, null, (await GetAsync(story.Key)).Version, ToColumnId: column), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+
+        // Only stories and bugs count toward the limit, so a task is not held by it.
+        var dropped = await Client.PostAsJsonAsync(ItemPath(task.Key, "board-move"), new BoardMoveRequest(null, null, (await GetAsync(task.Key)).Version, ToColumnId: column), ApiTestContext.Json, CancellationToken);
+        Assert.True(dropped.IsSuccessStatusCode, await dropped.Content.ReadAsStringAsync(CancellationToken));
+        Assert.Equal(active.Id, (await GetAsync(task.Key)).StateId);
+        var held = await Client.PostAsJsonAsync(ItemPath(waiting.Key, "board-move"), new BoardMoveRequest(null, null, (await GetAsync(waiting.Key)).Version, ToColumnId: column), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, held.StatusCode);
+    }
+
+    [Fact]
+    public async Task taskboard_board_columns_keep_a_task_in_an_unmapped_state_in_an_other_cell()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
+        var sprint = await CreateSprintAsync(team.Id);
+        var story = await CreateAsync(WorkItemType.Story, "Story"); var task = await CreateAsync(WorkItemType.Task, "Waiting on review", story.Id, estimateHours: 3);
+        await AssignAsync(team.Id, story, task);
+        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/bulk", new BulkUpdateItemsRequest([story.Key], new BulkItemSet(null, null, null, null, sprint.Id, null, null), new Dictionary<string, uint> { [story.Key] = (await GetAsync(story.Key)).Version }), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        var review = (await WorkflowsAsync()).Single().States.Single(x => x.Name == "In Review");
+        var board = await ConfigureColumnsAsync(team.Id, x => x, keep: x => !x.StateIds.Contains(review.Id));
+        var path = $"/api/v1/orgs/work-items/sprints/{sprint.Id}/taskboard?columns=board";
+        Assert.DoesNotContain((await Client.GetFromJsonAsync<TaskboardView>(path, ApiTestContext.Json, CancellationToken))!.Rows.Single().Cells, x => x.Key == "other");
+
+        (await Client.PostAsJsonAsync(ItemPath(task.Key, "transition"), new TransitionRequest(review.Id, (await GetAsync(task.Key)).Version), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+
+        var row = (await Client.GetFromJsonAsync<TaskboardView>(path, ApiTestContext.Json, CancellationToken))!.Rows.Single();
+        Assert.Equal(board.Columns.Count + 1, row.Cells.Count);
+        var other = row.Cells[^1];
+        Assert.Equal(("other", "Other", (Guid?)null, 3m), (other.Key, other.Name, other.ColumnId, other.RemainingHours));
+        Assert.Equal(task.Key, Assert.Single(other.Tasks).Key);
+        Assert.Equal(3, row.RemainingHours);
+    }
+
+    [Fact]
+    public async Task a_drop_by_column_prefers_the_item_s_workflow_then_a_state_that_does_not_cancel_it()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
+        var byId = await CreateAsync(WorkItemType.Bug, "Dropped by column id"); var byName = await CreateAsync(WorkItemType.Bug, "Moved by column name");
+        await AssignAsync(team.Id, byId, byName);
+        var workflow = (await WorkflowsAsync()).Single();
+        var active = workflow.States.Single(x => x.Name == "Active"); var removed = workflow.States.Single(x => x.Category == WorkflowStateCategory.Removed);
+        var elsewhere = await AddForeignWorkflowStateAsync();
+        // The column lists another workflow's state first and a cancelling state second.
+        var board = await ConfigureColumnsAsync(team.Id, x => x, keep: x => !x.StateIds.Contains(active.Id) && !x.StateIds.Contains(removed.Id) && !x.StateIds.Contains(elsewhere),
+            extra: new BoardColumnConfig("Working", [elsewhere, removed.Id, active.Id], null, Guid.Empty));
+        var working = board.Columns.Single(x => x.Name == "Working").Id;
+
+        var dropped = await Client.PostAsJsonAsync(ItemPath(byId.Key, "board-move"), new BoardMoveRequest(null, null, (await GetAsync(byId.Key)).Version, ToColumnId: working), ApiTestContext.Json, CancellationToken);
+        var named = await Client.PostAsJsonAsync(ItemPath(byName.Key, "board-move"), new BoardMoveRequest(null, null, (await GetAsync(byName.Key)).Version, Column: "working"), ApiTestContext.Json, CancellationToken);
+
+        Assert.True(dropped.IsSuccessStatusCode, await dropped.Content.ReadAsStringAsync(CancellationToken));
+        Assert.True(named.IsSuccessStatusCode, await named.Content.ReadAsStringAsync(CancellationToken));
+        Assert.Equal((active.Id, (Guid?)working), ((await GetAsync(byId.Key)).StateId, (await GetAsync(byId.Key)).BoardColumnId));
+        Assert.Equal((active.Id, (Guid?)working), ((await GetAsync(byName.Key)).StateId, (await GetAsync(byName.Key)).BoardColumnId));
+    }
+
+    [Fact]
+    public async Task a_board_move_and_a_drop_into_a_completed_column_set_remaining_hours_to_zero()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
+        var story = await CreateAsync(WorkItemType.Story, "Story");
+        var byState = await CreateAsync(WorkItemType.Task, "Moved to Closed", story.Id, estimateHours: 4);
+        var byColumn = await CreateAsync(WorkItemType.Task, "Dropped on Closed", story.Id, estimateHours: 5);
+        await AssignAsync(team.Id, story, byState, byColumn);
+        var closed = (await WorkflowsAsync()).Single().States.Single(x => x.Category == WorkflowStateCategory.Completed);
+        var board = (await Client.GetFromJsonAsync<BoardView>($"/api/v1/orgs/work-items/teams/{team.Id}/board", ApiTestContext.Json, CancellationToken))!;
+        var closedColumn = board.Columns.Single(x => x.StateIds.Contains(closed.Id)).Id;
+
+        (await Client.PostAsJsonAsync(ItemPath(byState.Key, "board-move"), new BoardMoveRequest(closed.Id, null, (await GetAsync(byState.Key)).Version), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync(ItemPath(byColumn.Key, "board-move"), new BoardMoveRequest(null, null, (await GetAsync(byColumn.Key)).Version, ToColumnId: closedColumn), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+
+        foreach (var (key, estimate) in new[] { (byState.Key, 4m), (byColumn.Key, 5m) })
+        {
+            var task = await GetAsync(key);
+            Assert.Equal((closed.Id, (decimal?)0, (decimal?)estimate), (task.StateId, task.RemainingHours, task.EstimateHours));
+        }
+    }
+
+    /// <summary>Saves the team board with its columns filtered by <paramref name="keep"/>, changed by <paramref name="change"/>, and an optional extra column.</summary>
+    private async Task<BoardView> ConfigureColumnsAsync(Guid teamId, Func<BoardColumnConfig, BoardColumnConfig> change, Func<BoardColumnView, bool>? keep = null, BoardColumnConfig? extra = null)
+    {
+        var path = $"/api/v1/orgs/work-items/teams/{teamId}/board";
+        var initial = (await Client.GetFromJsonAsync<BoardView>(path, ApiTestContext.Json, CancellationToken))!;
+        var columns = initial.Columns.Where(keep ?? (_ => true)).Select(x => change(new BoardColumnConfig(x.Name, x.StateIds, x.WipLimit, x.Id))).ToList();
+        if (extra is not null) columns.Add(extra);
+        var saved = await Client.PutAsJsonAsync(path, new UpdateBoardRequest(columns, null, null, null, initial.Version), ApiTestContext.Json, CancellationToken);
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(CancellationToken));
+        return (await saved.Content.ReadFromJsonAsync<BoardView>(ApiTestContext.Json, CancellationToken))!;
+    }
+
+    /// <summary>A second workflow in the project, which the API cannot create, with one active state.</summary>
+    private async Task<Guid> AddForeignWorkflowStateAsync()
+    {
+        var workflowId = Guid.CreateVersion7(); var stateId = Guid.CreateVersion7();
+        await using var connection = new NpgsqlConnection(Context.ConnectionString); await connection.OpenAsync(CancellationToken);
+        await using var command = new NpgsqlCommand("""
+            INSERT INTO work.workflows (id, organization_id, project_id, name, is_default) VALUES (@workflow, @org, @project, 'Foreign', false);
+            INSERT INTO work.workflow_states (id, workflow_id, name, category, position, color, is_initial) VALUES (@state, @workflow, 'Elsewhere', @category, 0, NULL, true);
+            """, connection);
+        command.Parameters.AddWithValue("workflow", workflowId); command.Parameters.AddWithValue("state", stateId);
+        command.Parameters.AddWithValue("org", Organization.Id); command.Parameters.AddWithValue("project", Project.Id);
+        command.Parameters.AddWithValue("category", (short)WorkflowStateCategory.Active);
+        await command.ExecuteNonQueryAsync(CancellationToken);
+        return stateId;
+    }
+
     private async Task AssignAsync(Guid teamId, params WorkItemView[] items)
     {
         var versions = items.ToDictionary(x => x.Key, x => x.Version);

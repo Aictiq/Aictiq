@@ -350,20 +350,29 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
         return saved + staged > 0;
     }
 
+    /// <summary>The remaining hours each item had before this save set them to 0 on completion.</summary>
+    private readonly Dictionary<Guid, decimal?> _hoursBeforeCompletion = [];
+
     /// <summary>
-    /// A completed item has no work left: a move into a Completed-category state sets its
-    /// remaining hours to 0. Staged here so every path that changes a state (board, bulk,
-    /// PATCH, transition, MCP, automations) does it, and a PATCH that echoes the old hours
-    /// next to the new state cannot put them back.
+    /// A completed item has no work left: a move into a Completed-category state, or an item
+    /// created in one, sets its remaining hours to 0. Staged here so every path that changes a
+    /// state (board, bulk, PATCH, transition, MCP, automations, imports) does it, and a PATCH
+    /// that echoes the old hours next to the new state cannot put them back. Reopening an item
+    /// does not restore them.
     /// </summary>
     private async Task StageCompletedHoursAsync(CancellationToken cancellationToken)
     {
+        _hoursBeforeCompletion.Clear();
         var changed = ChangeTracker.Entries<WorkItem>()
-            .Where(x => x.State == EntityState.Modified && x.Entity.RemainingHours is not (null or 0m) && x.Property(p => p.StateId).IsModified).ToList();
+            .Where(x => x.Entity.RemainingHours is not (null or 0m)
+                && (x.State == EntityState.Added || x.State == EntityState.Modified && x.Property(p => p.StateId).IsModified)).ToList();
         foreach (var entry in changed)
             if (await StateCategoryAsync(entry.Entity.StateId, cancellationToken) == WorkflowStateCategory.Completed)
+            {
+                _hoursBeforeCompletion[entry.Entity.Id] = entry.Entity.RemainingHours;
                 entry.Entity.RemainingHours = 0;
-        if (changed.Count > 0) ChangeTracker.DetectChanges();
+            }
+        if (_hoursBeforeCompletion.Count > 0) ChangeTracker.DetectChanges();
     }
 
     /// <summary>
@@ -390,13 +399,16 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             // recorded, or one that never had an entry, is not taken out twice.
             var counted = await CountsInScopeAsync(sprintId, item.Id, cancellationToken);
             if (counted != cancelled) continue;
+            // Reopened straight into a Completed state: the scope takes back the work the item
+            // had, which it then burns down as done, not the 0 the completion just set.
+            var hours = _hoursBeforeCompletion.TryGetValue(item.Id, out var before) ? before : item.RemainingHours;
             SprintScopeLog.Add(new SprintScopeLog
             {
                 OrganizationId = item.OrganizationId, SprintId = sprintId, ItemId = item.Id,
                 Change = cancelled ? SprintScopeChange.Removed : SprintScopeChange.Added,
-                Points = item.Points, RemainingHours = item.RemainingHours, At = item.UpdatedAt
+                Points = item.Points, RemainingHours = hours, At = item.UpdatedAt
             });
-            item.SprintScopeChanged(sprintId, !cancelled, item.UpdatedAt);
+            item.SprintScopeChanged(sprintId, !cancelled, item.Points, hours, item.UpdatedAt);
         }
     }
 
