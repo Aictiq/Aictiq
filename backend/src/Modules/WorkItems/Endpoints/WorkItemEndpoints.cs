@@ -399,14 +399,9 @@ public static class WorkItemEndpoints
                     results.Add(new BulkItemResult(key, StatusCodes.Status409Conflict, "The item was modified by someone else.", null));
                     continue;
                 }
-                if ((set.SprintId is { } s0 && s0 != item.SprintId || set.RemoveSprint || set.TeamId is { } t0 && t0 != item.TeamId) && await SprintEndpoints.IsSprintHistoryAsync(db, item, ct))
+                if (await SprintChangeRefusalAsync(db, item, set, ct) is { } sprintRefusal)
                 {
-                    results.Add(new BulkItemResult(key, StatusCodes.Status422UnprocessableEntity, SprintEndpoints.SprintHistoryMessage, null));
-                    continue;
-                }
-                if (set.SprintId is { } requestedSprintId && !await db.Sprints.AnyAsync(x => x.Id == requestedSprintId && x.TeamId == (set.TeamId ?? item.TeamId) && x.State != SprintState.Completed, ct))
-                {
-                    results.Add(new BulkItemResult(key, StatusCodes.Status422UnprocessableEntity, "The sprint must be open and belong to the item's team.", null));
+                    results.Add(new BulkItemResult(key, StatusCodes.Status422UnprocessableEntity, sprintRefusal, null));
                     continue;
                 }
                 if (requestedState is not null && item.StateId != requestedState.Id && transitions.Count > 0 &&
@@ -460,7 +455,21 @@ public static class WorkItemEndpoints
             ? null : "One or more labels do not belong to this project.";
     }
 
-    private static async Task<bool> ApplyBulkSetAsync(WorkItemsDbContext db, WorkItem item, BulkItemSet set,
+    /// <summary>
+    /// Why a bulk edit may not change this item's sprint or team, or null: finished work of a
+    /// completed sprint stays in it, and a sprint has to be an open one of the item's team.
+    /// The REST bulk edit and the MCP bulk_update share it.
+    /// </summary>
+    internal static async Task<string?> SprintChangeRefusalAsync(WorkItemsDbContext db, WorkItem item, BulkItemSet set, CancellationToken ct)
+    {
+        if ((set.SprintId is { } s0 && s0 != item.SprintId || set.RemoveSprint || set.TeamId is { } t0 && t0 != item.TeamId) && await SprintEndpoints.IsSprintHistoryAsync(db, item, ct))
+            return SprintEndpoints.SprintHistoryMessage;
+        if (set.SprintId is { } requestedSprintId && !await db.Sprints.AnyAsync(x => x.Id == requestedSprintId && x.TeamId == (set.TeamId ?? item.TeamId) && x.State != SprintState.Completed, ct))
+            return "The sprint must be open and belong to the item's team.";
+        return null;
+    }
+
+    internal static async Task<bool> ApplyBulkSetAsync(WorkItemsDbContext db, WorkItem item, BulkItemSet set,
         WorkflowState? targetState, string actorId, DateTimeOffset now, CancellationToken ct)
     {
         var changed = false;
@@ -737,7 +746,7 @@ public static class WorkItemEndpoints
         var item = await FindWritable(db, access, user, itemKey, ct); if (item is null) return Results.NotFound(); if (item.Version != request.Version) return Conflict(); Guid? parentId = null; if (!string.IsNullOrWhiteSpace(request.ParentKey)) { var parent = await FindVisible(db, access, user, request.ParentKey, ct); if (parent is null || parent.ProjectId != item.ProjectId) return InvalidParent("The parent must be in the same project."); parentId = parent.Id; }
         var errors = await ValidateParentAsync(db, item.Id, item.Type, parentId, item.ProjectId, ct); if (errors is not null) return InvalidParent(errors); item.ParentId = parentId; item.UpdatedAt = clock.GetUtcNow(); item.Changed(user.UserId!, "parentId"); await db.SaveChangesAsync(ct); return Results.Ok((await ViewsAsync(db, user.UserId!, [item], await StatesAsync(db, [item], ct), ct))[0]);
     }
-    private static async Task<IResult> Move(string itemKey, MoveItemRequest request, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    internal static async Task<IResult> Move(string itemKey, MoveItemRequest request, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         var item = await FindWritable(db, access, user, itemKey, ct); if (item is null) return Results.NotFound();
         // A team or sprint id is a request, not a grant: a team from another project - or

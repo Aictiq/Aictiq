@@ -11,6 +11,7 @@ import { createContext } from '../context.js'
 import type { Context, GlobalOptions } from '../context.js'
 import { CliError, ExitCode } from '../errors.js'
 import { formatDate, formatNumber, print, printJson, renderFields, renderTable } from '../output.js'
+import { resolveSprintTarget } from './sprint.js'
 import {
   branchName,
   findState,
@@ -328,7 +329,10 @@ export function itemCommand(globals: () => GlobalOptions): Command {
     )
     .option('--force', 'With --column: exceed a WIP limit (team leads and project admins only)')
     .option('--state <name>', 'Workflow state to transition to, e.g. "In Review"')
-    .option('--sprint <sprintId>', 'Sprint id, or "none" to return it to the backlog')
+    .option(
+      '--sprint <sprint>',
+      "current, next (the team's next planned sprint), backlog, or a sprint id",
+    )
     .option('--parent <key>', 'New parent item key')
     .option('--after <key>', 'Rank it directly after this item')
     .option('--before <key>', 'Rank it directly before this item')
@@ -377,6 +381,12 @@ export function itemCommand(globals: () => GlobalOptions): Command {
           )
         }
 
+        // Resolved before anything moves, so a team without a next sprint changes nothing.
+        const sprintId =
+          options.sprint === undefined
+            ? undefined
+            : await resolveSprintTarget(ctx, current.teamId, options.sprint)
+
         let result: WorkItemView = current
         if (options.column) {
           result = await moveToColumn(ctx, itemKey, options.column, version, options.force ?? false)
@@ -403,11 +413,11 @@ export function itemCommand(globals: () => GlobalOptions): Command {
             body: {
               // The column move or transition above already spent the version it read.
               version: options.column || options.state ? result.version : version,
-              ...(options.sprint === undefined
+              ...(sprintId === undefined
                 ? {}
-                : options.sprint === 'none'
+                : sprintId === null
                   ? { removeSprint: true }
-                  : { sprintId: options.sprint }),
+                  : { sprintId }),
               ...(options.parent === undefined
                 ? {}
                 : { parentKey: normalizeItemKey(options.parent) }),

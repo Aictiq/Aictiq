@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Aictiq.Modules.Tenancy;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.SharedKernel;
@@ -63,6 +64,43 @@ public static class SprintEndpoints
         return project is null ? Results.NotFound() : await AuthorizationFilters.ProjectWriteRefusalAsync(http, project.Key, project.IsArchived);
     }
 
+    /// <summary>
+    /// Who may plan and run a team's sprints (create, edit, delete, start, complete, capacity):
+    /// an organization Member with the Member role on the team's project, which must be
+    /// writable. The HTTP routes and the MCP tools both ask here, so the rule lives in one
+    /// place. The routes' RequireOrgRole already turns an organization Guest away; MCP has no
+    /// route filter, which is why the organization role is checked here as well.
+    /// </summary>
+    internal static async Task<IResult?> ManageRefusalAsync(HttpContext http, TenancyDbContext tenancy, IProjectAccess access,
+        ICurrentUser user, Aictiq.Modules.Tenancy.Domain.Team team, CancellationToken ct)
+    {
+        if (http.RequestServices.GetRequiredService<ICurrentTenant>().OrganizationId is not { } organizationId
+            || await access.GetOrgRoleAsync(user.UserId!, organizationId, ct) is not { } orgRole || !orgRole.Satisfies(OrgRole.Member)
+            || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member))
+            return Results.NotFound();
+        return await WriteRefusalAsync(http, tenancy, team.ProjectId, ct);
+    }
+
+    /// <summary>
+    /// A sprint named the way agents and the CLI name one, for an item's team: <c>current</c>
+    /// (the active sprint), <c>next</c> (the earliest planned one), <c>backlog</c> (no sprint,
+    /// returned as null) or a sprint id. An id is only parsed here; whether it is an open
+    /// sprint of that team is the move's own check.
+    /// </summary>
+    internal static async Task<(Guid? SprintId, string? Error)> ResolveSprintAsync(WorkItemsDbContext db, Guid? teamId, string sprint, CancellationToken ct)
+    {
+        var value = sprint.Trim();
+        if (value.Equals("backlog", StringComparison.OrdinalIgnoreCase) || value.Equals("none", StringComparison.OrdinalIgnoreCase)) return (null, null);
+        if (Guid.TryParse(value, out var id)) return (id, null);
+        var current = value.Equals("current", StringComparison.OrdinalIgnoreCase);
+        if (!current && !value.Equals("next", StringComparison.OrdinalIgnoreCase)) return (null, "sprint must be current, next, backlog or a sprint id.");
+        if (teamId is null) return (null, "The item has no team, so it has no current or next sprint.");
+        var found = current
+            ? await db.Sprints.AsNoTracking().Where(x => x.TeamId == teamId && x.State == SprintState.Active).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct)
+            : await db.Sprints.AsNoTracking().Where(x => x.TeamId == teamId && x.State == SprintState.Planned).OrderBy(x => x.StartsOn).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
+        return found is null ? (null, current ? "The item's team has no active sprint." : "The item's team has no planned sprint; create one first.") : (found, null);
+    }
+
     private static async Task<IResult> List(Guid teamId, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == teamId, ct);
@@ -83,12 +121,11 @@ public static class SprintEndpoints
         return Results.Ok((await ViewsAsync(db, [sprint], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
     }
 
-    private static async Task<IResult> Create(Guid teamId, HttpContext http, CreateSprintRequest request, WorkItemsDbContext db, TenancyDbContext tenancy,
+    internal static async Task<IResult> Create(Guid teamId, HttpContext http, CreateSprintRequest request, WorkItemsDbContext db, TenancyDbContext tenancy,
         IProjectAccess access, ICurrentUser user, ICurrentTenant tenant, TimeProvider clock, CancellationToken ct)
     {
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == teamId, ct);
-        if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return Results.NotFound();
-        if (await WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is { } readOnly) return readOnly;
+        if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
         if (Invalid(request.Name, request.StartsOn, request.EndsOn) is { } invalid) return invalid;
         var sprint = new Sprint { OrganizationId = tenant.OrganizationId!.Value, TeamId = teamId, Name = request.Name!.Trim(), Goal = request.Goal?.Trim() ?? "", StartsOn = request.StartsOn, EndsOn = request.EndsOn, AutoCreateNext = request.AutoCreateNext, State = SprintState.Planned, CreatedAt = clock.GetUtcNow() };
         sprint.Changed(team.ProjectId, user.UserId!);
@@ -102,8 +139,7 @@ public static class SprintEndpoints
     {
         var sprint = await db.Sprints.FirstOrDefaultAsync(x => x.Id == sprintId, ct); if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
-        if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return Results.NotFound();
-        if (await WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is { } readOnly) return readOnly;
+        if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
         if (sprint.Version != request.Version) return Conflict();
         // A running sprint is still a plan: teams rename it, sharpen its goal and move its end
         // (a holiday, a release slip). Its start is history once it started; a completed
@@ -129,8 +165,7 @@ public static class SprintEndpoints
     {
         var sprint = await db.Sprints.FirstOrDefaultAsync(x => x.Id == sprintId, ct); if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
-        if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return Results.NotFound();
-        if (await WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is { } readOnly) return readOnly;
+        if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
         if (sprint.State != SprintState.Planned) return Results.Problem("Only a planned sprint can be deleted.", statusCode: 409);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var now = clock.GetUtcNow();
@@ -145,12 +180,11 @@ public static class SprintEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Start(Guid sprintId, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    internal static async Task<IResult> Start(Guid sprintId, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         var sprint = await db.Sprints.FirstOrDefaultAsync(x => x.Id == sprintId, ct); if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
-        if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return Results.NotFound();
-        if (await WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is { } readOnly) return readOnly;
+        if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         int changed;
@@ -172,13 +206,12 @@ public static class SprintEndpoints
         return Results.Ok((await ViewsAsync(db, [started], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
     }
 
-    private static async Task<IResult> Complete(Guid sprintId, HttpContext http, CompleteSprintRequest request, WorkItemsDbContext db, TenancyDbContext tenancy,
+    internal static async Task<IResult> Complete(Guid sprintId, HttpContext http, CompleteSprintRequest request, WorkItemsDbContext db, TenancyDbContext tenancy,
         IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         var sprint = await db.Sprints.FirstOrDefaultAsync(x => x.Id == sprintId, ct); if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
-        if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return Results.NotFound();
-        if (await WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is { } readOnly) return readOnly;
+        if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
         if (sprint.State != SprintState.Active) return Results.Problem("Only the active sprint can be completed.", statusCode: 409);
         if (new[] { request.MoveUnfinishedTo is not null, request.MoveUnfinishedToBacklog, request.MoveUnfinishedToNextSprint }.Count(x => x) > 1)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["moveUnfinishedTo"] = ["Choose one place for unfinished work: a sprint, the next sprint or the backlog."] });
@@ -230,7 +263,7 @@ public static class SprintEndpoints
         return $"{teamKey} {startsOn:yyyy-MM-dd}";
     }
 
-    private static async Task<IResult> Report(Guid sprintId, WorkItemsDbContext db, TenancyDbContext tenancy,
+    internal static async Task<IResult> Report(Guid sprintId, WorkItemsDbContext db, TenancyDbContext tenancy,
         IProjectAccess access, ICurrentUser user, CancellationToken ct)
     {
         var sprint = await db.Sprints.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprintId, ct);
@@ -371,8 +404,7 @@ public static class SprintEndpoints
         var sprint = await db.Sprints.FirstOrDefaultAsync(x => x.Id == sprintId, ct);
         if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
-        if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return Results.NotFound();
-        if (await WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is { } readOnly) return readOnly;
+        if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
 
         if (sprint.State == SprintState.Completed) return Results.Problem("A completed sprint's capacity is history and cannot change.", statusCode: 409);
         var input = request.Members ?? [];

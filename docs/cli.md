@@ -54,7 +54,7 @@ aictiq item create -p ACME --type story --title "…" [--parent ACME-100] [--bod
 aictiq item update ACME-123 --priority high --labels backend,+urgent
 aictiq item move ACME-123 --column "In testing" [--force]   # by board column
 aictiq item move ACME-123 --state "In Review"
-aictiq item move ACME-123 --sprint <sprintId> [--after ACME-120]
+aictiq item move ACME-123 --sprint next [--after ACME-120]   # current, next, backlog or <sprintId>
 aictiq item claim ACME-123 / aictiq item release ACME-123 / aictiq item heartbeat ACME-123
 aictiq item comment ACME-123 -m "starting"
 aictiq item comment ACME-123 --body-file proof.md --attachment <id> [<id>...]  # attach pending uploads
@@ -69,6 +69,10 @@ aictiq attachment upload --item ACME-123 shot.png [more.png]  # pending uploads:
 
 aictiq sprint list -t <teamKey> -p ACME     # or -t <teamId>
 aictiq sprint view <sprintId> [--taskboard]
+aictiq sprint create -t <teamKey> -p ACME -n "Sprint 8" --starts 2027-01-04 --ends 2027-01-18  # --ends is exclusive
+aictiq sprint start <sprintId>
+aictiq sprint complete <sprintId> [--to next|backlog|<sprintId>]
+aictiq sprint report <sprintId>
 
 aictiq wiki tree -p ACME
 aictiq wiki get ACME specs/login

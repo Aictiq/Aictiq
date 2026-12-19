@@ -235,6 +235,41 @@ export interface SprintView {
   daysLeft: number
   progress: SprintProgress
   version: number
+  /** Fixed when the sprint starts (committed) and completes (completed, carried over). */
+  outcome?: SprintOutcome | null
+}
+
+export interface SprintOutcome {
+  committedItems: number | null
+  committedPoints: number | null
+  completedItems: number | null
+  completedPoints: number | null
+  carriedOverItems: number | null
+  carriedOverPoints: number | null
+}
+
+export interface SprintReportItem {
+  id: string
+  key: string
+  title: string
+  type: string
+  points: number | null
+  stateCategory: string
+  outcome: 'completed' | 'carriedOver' | 'cancelled' | 'removedMidSprint' | 'open'
+  addedAfterStart: boolean
+  nowInSprintId: string | null
+}
+
+export interface SprintReportView {
+  sprintId: string
+  state: SprintView['state']
+  outcome: SprintOutcome
+  addedAfterStartItems: number
+  addedAfterStartPoints: number
+  removedAfterStartItems: number
+  removedAfterStartPoints: number
+  cancelledItems: number
+  items: SprintReportItem[]
 }
 
 export interface WikiTreePageView {

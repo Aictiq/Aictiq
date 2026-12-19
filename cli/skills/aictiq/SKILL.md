@@ -25,12 +25,14 @@ searching for "aictiq"), call them directly. Do not guess URLs or scrape the web
 | `add_comment` / `update_comment` | Post a comment, or edit one you wrote (one progress comment beats many). |
 | `create_item` / `create_subtask` / `update_item` | Create or change items. |
 | `get_board` | List the columns on an item's team board, their mapped workflow states and WIP limits (`key`). |
-| `move_item` | Move an item to a board column by name (`key`, `version`, `column`); follows board transition and WIP rules. |
+| `move_item` | Move an item to a board column by name (`key`, `version`, `column`); follows board transition and WIP rules. Add `sprint` (`current`, `next`, `backlog` or a sprint id) to plan it into a sprint of its team. |
+| `bulk_update` | Assign several items (`assigneeId`) and/or plan them into a sprint (`sprint`, as for `move_item`). |
 | `transition_item` | Move an item to another workflow state (check `get_workflow` for the states). |
 | `claim_item` / `heartbeat` / `release_item` | Claim an item for yourself, keep the claim alive, release it. |
 | `link_item` | Link a pull request or URL to an item. |
 | `list_projects` / `get_project` | Find project keys and settings. |
-| `list_sprints` / `get_sprint` | Read sprints and their items. |
+| `list_sprints` / `get_sprint` / `get_sprint_report` | Read sprints, their items and what a sprint committed, completed and carried over. |
+| `create_sprint` / `start_sprint` / `complete_sprint` | Plan a sprint for a team (`endsOn` is exclusive), start it, complete it (`moveUnfinishedTo`: `next`, `backlog` or a sprint id). |
 | `search_wiki` / `get_page` / `list_pages` / `create_page` / `update_page` | Read and write wiki pages. |
 | `whoami` | Check who you are signed in as and which organization the token is bound to. |
 
@@ -74,6 +76,11 @@ aictiq attachment upload --item ACME-123 shot.png   # pending: see "Posting scre
 aictiq attachment list --item ACME-123             # committed files on the item and its comments
 aictiq item comment-edit ACME-123 <commentId> -m "text"  # rewrite a comment you wrote
 aictiq sprint list -t <teamKey> -p ACME
+aictiq item move ACME-123 --sprint next       # current, next, backlog or a sprint id
+aictiq sprint create -t <teamKey> -p ACME -n "Sprint 8" --starts 2027-01-04 --ends 2027-01-18  # --ends is exclusive
+aictiq sprint start <sprintId>
+aictiq sprint complete <sprintId> [--to next|backlog|<sprintId>]
+aictiq sprint report <sprintId>
 aictiq wiki get ACME specs/login
 ```
 

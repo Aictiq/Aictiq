@@ -242,6 +242,7 @@ administrator can clear that for an agent: it can still work items, but may not 
 | Finding work | `search_items`, `list_ready_work`, `get_item` |
 | Claiming | `claim_item`, `release_item`, `heartbeat` |
 | Changing work | `create_item`, `create_subtask`, `update_item`, `transition_item`, `move_item`, `set_remaining_hours`, `bulk_update` |
+| Sprints | `list_sprints`, `get_sprint`, `get_sprint_report`, `create_sprint`, `start_sprint`, `complete_sprint`; `move_item` and `bulk_update` take `sprint` (`current`, `next`, `backlog` or an id) |
 | Talking | `add_comment`, `update_comment`, `list_comments` |
 | Linking | `link_item` |
 | Delegating | `start_run`, `get_run`, `list_runs` |

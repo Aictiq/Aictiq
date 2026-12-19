@@ -2,11 +2,13 @@ using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Aictiq.Modules.Tenancy;
 using Aictiq.Modules.WorkItems.Access;
+using Aictiq.Modules.WorkItems.Contracts;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.SharedKernel;
 using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Mcp;
+using Aictiq.SharedKernel.Outbox;
 using Aictiq.SharedKernel.Tenancy;
 using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Storage;
@@ -304,14 +306,32 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
     }
 
     [McpServerTool(Name = "move_item")]
-    [Description("Moves an item to a named column on its team board, following the same transition and WIP rules as dragging a card. Use get_board(key) to find columns and get_item(key) for the version. Keeps the current state when the column shows it; otherwise uses its first reachable state.")]
-    public async Task<object> MoveItem(string key, uint version, string column, CancellationToken cancellationToken = default)
+    [Description("Moves an item to a named column on its team board, into a sprint, or both. A column move follows the same transition and WIP rules as dragging a card: use get_board(key) to find columns; it keeps the current state when the column shows it, otherwise uses its first reachable state. sprint is current, next (the team's earliest planned sprint), backlog, or a sprint id, for the item's own team; its open tasks follow a story or bug. Finished work of a completed sprint stays in it. Use get_item(key) for the version.")]
+    public async Task<object> MoveItem(string key, uint version, string? column = null,
+        [Description("current, next, backlog or a sprint id (list_sprints).")] string? sprint = null,
+        CancellationToken cancellationToken = default)
     {
-        await WritableAsync(key, cancellationToken);
-        if (string.IsNullOrWhiteSpace(column)) throw new McpAnswerException("column must name a column on the item's team board");
+        var item = await WritableAsync(key, cancellationToken);
+        if (column is null && string.IsNullOrWhiteSpace(sprint) || column is not null && string.IsNullOrWhiteSpace(column))
+            throw new McpAnswerException("column must name a column on the item's team board, or pass sprint");
+        Guid? sprintId = null;
+        if (!string.IsNullOrWhiteSpace(sprint))
+        {
+            var (target, error) = await SprintEndpoints.ResolveSprintAsync(db, item.TeamId, sprint, cancellationToken);
+            if (error is not null) throw new McpAnswerException(error);
+            // The REST move itself, so the sprint checks, scope log and following tasks are its own.
+            var planned = McpHttpResults.Value<WorkItemView>(await WorkItemEndpoints.Move(key,
+                new MoveItemRequest(null, null, target, null, null, version, RemoveSprint: target is null), db, tenancy, access, user, clock, cancellationToken),
+                $"item '{key}' not found or no access");
+            if (column is null) return new { planned.Key, planned.Version, sprint = (object?)planned.SprintId ?? "backlog" };
+            version = planned.Version; sprintId = planned.SprintId;
+        }
         var result = await moves.MoveAsync(key, new BoardMoveCommand(version, Column: column), cancellationToken);
-        if (result.Failure is { } failure) throw new McpAnswerException(failure.Message);
-        return new { result.Item!.Key, result.Item.Version, column = result.Column!.Name };
+        if (result.Failure is { } failure)
+            throw new McpAnswerException(sprint is null ? failure.Message : $"{item.Key} moved to the sprint (version {version}), but not to the column: {failure.Message}");
+        return sprint is null
+            ? new { result.Item!.Key, result.Item.Version, column = result.Column!.Name }
+            : new { result.Item!.Key, result.Item.Version, column = result.Column!.Name, sprint = (object?)sprintId ?? "backlog" };
     }
 
     [McpServerTool(Name = "transition_item")]
@@ -385,24 +405,56 @@ public sealed class WorkItemMcpTools(WorkItemsDbContext db, ICurrentTenant tenan
     // link on the item page, and a private address is a way to point a person at a neighbour.
     [McpServerTool(Name = "link_item")] public async Task<bool> LinkItem(string key, string url, CancellationToken cancellationToken = default) { var item = await TryWritableAsync(key, cancellationToken); if (item is null || !LinkPreviewFetcher.TryParsePublicUrl(url, out var parsed, out _)) return false; var uri = parsed!; db.ItemLinks.Add(new ItemLink { OrganizationId = tenant.OrganizationId!.Value, ItemId = item.Id, Kind = ItemLinkKind.Url, Provider = "url", ExternalId = uri.AbsoluteUri, Url = uri.AbsoluteUri, CreatedAt = clock.GetUtcNow() }); try { await db.SaveChangesAsync(cancellationToken); return true; } catch (DbUpdateException) { return true; } }
     [McpServerTool(Name = "bulk_update")]
-    public async Task<int> BulkUpdate(string project, IReadOnlyList<string> keys, string? assigneeId = null, CancellationToken cancellationToken = default)
+    [Description("Assigns and/or plans several items of one project; returns how many were updated. assigneeId assigns them; without sprint, leaving it out unassigns them, with sprint it leaves assignees alone. sprint plans each item into a sprint of its own team: current, next (the team's earliest planned sprint), backlog, or a sprint id; open tasks follow their story or bug. Items that cannot go (finished work of a completed sprint, no such open sprint for their team) are left unchanged and named in the answer.")]
+    public async Task<int> BulkUpdate(string project, IReadOnlyList<string> keys, string? assigneeId = null,
+        [Description("current, next, backlog or a sprint id (list_sprints).")] string? sprint = null,
+        CancellationToken cancellationToken = default)
     {
         var writable = await ProjectAsync(project, write: true, cancellationToken)
             ?? throw new McpAnswerException($"project '{project}' not found or no access");
-        if (!await WorkItemEndpoints.AssignableAsync(access, writable.Id, assigneeId, cancellationToken))
+        var plan = !string.IsNullOrWhiteSpace(sprint);
+        var assign = assigneeId is not null || !plan;
+        if (assign && !await WorkItemEndpoints.AssignableAsync(access, writable.Id, assigneeId, cancellationToken))
             throw new McpAnswerException("assigneeId must be someone who can see this project");
         var numbers = keys.Select(WorkItemEndpoints.ParseKey).Where(k => k.Number is not null && k.ProjectKey == writable.Key)
             .Select(k => k.Number!.Value).Distinct().ToArray();
-        var rows = numbers.Length == 0 ? [] : await db.Items.Where(x => x.ProjectId == writable.Id && numbers.Contains(x.Number)).ToListAsync(cancellationToken);
+        var rows = numbers.Length == 0 ? [] : await db.Items.Where(x => x.ProjectId == writable.Id && numbers.Contains(x.Number)).OrderBy(x => x.Number).ToListAsync(cancellationToken);
         var now = clock.GetUtcNow();
+        var targets = new Dictionary<Guid, (Guid? SprintId, string? Error)>();
+        var refused = new List<string>();
+        var updated = new List<string>();
         foreach (var row in rows)
         {
-            row.Assign(assigneeId, user.UserId!, now);
-            row.UpdatedAt = now;
-            await ItemWatcherRules.AddAsync(db, row, row.AssigneeId, ItemWatchReason.Assignee, now, cancellationToken);
+            if (plan)
+            {
+                var team = row.TeamId ?? Guid.Empty;
+                if (!targets.TryGetValue(team, out var target))
+                    targets[team] = target = await SprintEndpoints.ResolveSprintAsync(db, row.TeamId, sprint!, cancellationToken);
+                // The REST bulk edit's own checks and changes: the sprint-history guard, an open
+                // sprint of the item's team, the scope log and the tasks that follow a story.
+                var set = new BulkItemSet(null, null, null, null, target.SprintId, null, null, RemoveSprint: target.SprintId is null);
+                if ((target.Error ?? await WorkItemEndpoints.SprintChangeRefusalAsync(db, row, set, cancellationToken)) is { } reason)
+                {
+                    refused.Add($"{row.Key}: {reason}");
+                    continue;
+                }
+                await WorkItemEndpoints.ApplyBulkSetAsync(db, row, set, null, user.UserId!, now, cancellationToken);
+            }
+            if (assign)
+            {
+                row.Assign(assigneeId, user.UserId!, now);
+                row.UpdatedAt = now;
+                await ItemWatcherRules.AddAsync(db, row, row.AssigneeId, ItemWatchReason.Assignee, now, cancellationToken);
+            }
+            updated.Add(row.Key);
         }
+        // The same durable summary of a bulk action the REST bulk edit leaves.
+        if (plan && updated.Count > 0)
+            db.Set<OutboxMessage>().Add(OutboxMessage.From(new ItemsBulkUpdated(tenant.OrganizationId!.Value, writable.Id, updated, user.UserId!)));
         await db.SaveChangesAsync(cancellationToken);
-        return rows.Count;
+        if (refused.Count > 0)
+            throw new McpAnswerException($"{updated.Count} updated; left unchanged: {string.Join("; ", refused)}");
+        return updated.Count;
     }
 
     private static WorkItemType ParseType(string? type)
