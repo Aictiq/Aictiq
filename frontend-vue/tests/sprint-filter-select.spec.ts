@@ -4,7 +4,28 @@ import { defineComponent, h, ref } from 'vue'
 
 import ItemFilterBar from '@/components/items/ItemFilterBar.vue'
 import SprintFilterSelect from '@/components/items/SprintFilterSelect.vue'
-import { sprintFilterChoice, withSprintFilter } from '@/lib/item-filters'
+import {
+  sprintFilterChoice,
+  sprintFilterGroups,
+  withSprintFilter,
+  type NamedSprint,
+} from '@/lib/item-filters'
+
+const sprint = (id: string, name: string, startsOn: string, state: NamedSprint['state']) => ({
+  id,
+  name,
+  startsOn,
+  state,
+})
+const team = [
+  sprint('a1000000-0000-0000-0000-000000000001', 'Sprint 1', '2026-09-01', 'completed'),
+  sprint('a1000000-0000-0000-0000-000000000003', 'Sprint 3', '2026-09-29', 'completed'),
+  sprint('a1000000-0000-0000-0000-000000000002', 'Sprint 2', '2026-09-15', 'completed'),
+  sprint('a1000000-0000-0000-0000-000000000004', 'Sprint 4', '2026-10-13', 'active'),
+  sprint('a1000000-0000-0000-0000-000000000006', 'Sprint 6', '2026-11-10', 'planned'),
+  sprint('a1000000-0000-0000-0000-000000000005', 'Sprint 5', '2026-10-27', 'planned'),
+]
+const idOf = (name: string) => team.find((s) => s.name === name)!.id
 
 describe('sprint filter term', () => {
   it('reads the choice from the filter', () => {
@@ -133,5 +154,89 @@ describe('SprintFilterSelect', () => {
 
     await dropdown.setValue('all')
     expect(bar.element.value).toBe('label:ui')
+  })
+})
+
+describe('sprint filter groups', () => {
+  it('lists planned then completed sprints, newest first, without the active one', () => {
+    expect(
+      sprintFilterGroups(team).map((group) => [group.label, group.sprints.map((s) => s.name)]),
+    ).toEqual([
+      ['Planned sprints', ['Sprint 6', 'Sprint 5']],
+      ['Completed sprints', ['Sprint 3', 'Sprint 2', 'Sprint 1']],
+    ])
+  })
+  it('leaves out an empty group', () => {
+    expect(
+      sprintFilterGroups(team.filter((s) => s.state !== 'planned')).map((g) => g.label),
+    ).toEqual(['Completed sprints'])
+    expect(sprintFilterGroups([])).toEqual([])
+  })
+  it('writes a sprint id as the term', () => {
+    expect(withSprintFilter('state:active sprint:current', idOf('Sprint 2'))).toBe(
+      `state:active sprint:${idOf('Sprint 2')}`,
+    )
+  })
+})
+
+describe('SprintFilterSelect with the team sprints', () => {
+  const render = (filter: string) => mount(SprintFilterSelect, { props: { filter, sprints: team } })
+  const select = (wrapper: ReturnType<typeof render>) =>
+    wrapper.get<HTMLSelectElement>('select').element
+
+  it('offers current, next and backlog first, then the sprints by name in groups', () => {
+    const wrapper = render('')
+    expect(wrapper.findAll('select > option').map((o) => o.text())).toEqual([
+      'All sprints',
+      'Current sprint',
+      'Next sprint',
+      'Backlog',
+    ])
+    expect(
+      wrapper
+        .findAll('optgroup')
+        .map((g) => [g.attributes('label'), g.findAll('option').map((o) => o.text())]),
+    ).toEqual([
+      ['Planned sprints', ['Sprint 6', 'Sprint 5']],
+      ['Completed sprints', ['Sprint 3', 'Sprint 2', 'Sprint 1']],
+    ])
+  })
+
+  it('filters by a past sprint and shows it by name', async () => {
+    const wrapper = render('type:bug')
+    await wrapper.get('select').setValue(idOf('Sprint 2'))
+    const next = `type:bug sprint:${idOf('Sprint 2')}`
+    expect(wrapper.emitted('update:filter')).toEqual([[next]])
+
+    await wrapper.setProps({ filter: next })
+    expect(select(wrapper).value).toBe(idOf('Sprint 2'))
+    expect(select(wrapper).selectedOptions[0]!.text).toBe('Sprint 2')
+    expect(wrapper.text()).not.toContain('Custom sprint')
+  })
+
+  it('matches a hand-typed id without regard to case', () => {
+    const wrapper = render(`sprint:${idOf('Sprint 1').toUpperCase()}`)
+    expect(select(wrapper).value).toBe(idOf('Sprint 1'))
+  })
+
+  it('names the active sprint when its id is the term, without listing it otherwise', () => {
+    expect(render('').text()).not.toContain('Sprint 4')
+    const wrapper = render(`sprint:${idOf('Sprint 4')}`)
+    expect(select(wrapper).value).toBe(idOf('Sprint 4'))
+    const shown = wrapper.findAll('option').at(-1)!
+    expect(shown.text()).toBe('Sprint 4')
+    expect(shown.attributes('disabled')).toBeDefined()
+  })
+
+  it('keeps an unknown id as a custom sprint', () => {
+    const wrapper = render('sprint:01a27494-7bf2-787a-8e8d-061d6f8abcee')
+    expect(select(wrapper).value).toBe('custom')
+    expect(wrapper.findAll('option').at(-1)!.text()).toBe('Custom sprint')
+  })
+
+  it('goes back to a fixed option from a sprint', async () => {
+    const wrapper = render(`sprint:${idOf('Sprint 3')} label:ui`)
+    await wrapper.get('select').setValue('backlog')
+    expect(wrapper.emitted('update:filter')).toEqual([['sprint:backlog label:ui']])
   })
 })

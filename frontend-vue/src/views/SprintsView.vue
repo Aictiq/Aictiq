@@ -5,6 +5,7 @@ import { CalendarPlus, Pencil, Play, Trash2 } from '@lucide/vue'
 
 import { deleteSprint, listSprints, startSprint, type Sprint } from '@/api/sprints'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
+import SprintVelocityChart from '@/components/sprints/SprintVelocityChart.vue'
 import { getTeam, type Team } from '@/api/teams'
 import AppShell from '@/components/shell/AppShell.vue'
 import { useToast } from '@/composables/useToast'
@@ -80,6 +81,11 @@ async function remove(sprint: Sprint) {
           <CalendarPlus class="size-4" /> New sprint
         </button>
       </header>
+      <SprintVelocityChart
+        :slug="slug"
+        :team-id="teamId"
+        :estimation-unit="team.data.value?.estimationUnit"
+      />
       <p v-if="sprints.isError.value" class="text-destructive mt-6">Sprints could not be loaded.</p>
       <div v-else class="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <article

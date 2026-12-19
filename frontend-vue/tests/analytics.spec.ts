@@ -3,6 +3,7 @@ import {
   burndownOption,
   cfdOption,
   cycleOption,
+  rollingVelocity,
   throughputOption,
   velocityOption,
 } from '@/lib/analytics'
@@ -53,5 +54,27 @@ describe('analytics chart adapters', () => {
     expect(cycleOption([]).series).toMatchObject([{ data: [] }])
     expect(throughputOption([]).series).toHaveLength(2)
     expect(velocityOption([]).series).toHaveLength(2)
+  })
+
+  it('averages completed points over a trailing window, oldest sprint first', () => {
+    expect(rollingVelocity([], 3)).toEqual([])
+    expect(rollingVelocity([10, 20, 0, 5], 3)).toEqual([10, 15, 10, 8.3])
+    expect(rollingVelocity([4, 8], 1)).toEqual([4, 8])
+  })
+  it('draws the rolling average over the committed and completed bars on request', () => {
+    const sprints = [
+      { sprintName: 'S1', committedPoints: 12, completedPoints: 10 },
+      { sprintName: 'S2', committedPoints: 20, completedPoints: 14 },
+      { sprintName: 'S3', committedPoints: 15, completedPoints: 18 },
+      { sprintName: 'S4', committedPoints: 8, completedPoints: 8 },
+    ]
+    expect(velocityOption(sprints).series).toHaveLength(2)
+    const option = velocityOption(sprints, { rollingWindow: 3 })
+    expect(option.xAxis).toMatchObject({ data: ['S1', 'S2', 'S3', 'S4'] })
+    expect(option.series).toMatchObject([
+      { name: 'Committed', type: 'bar', data: [12, 20, 15, 8] },
+      { name: 'Completed', type: 'bar', data: [10, 14, 18, 8] },
+      { name: 'Average of last 3', type: 'line', data: [10, 12, 14, 13.3] },
+    ])
   })
 })

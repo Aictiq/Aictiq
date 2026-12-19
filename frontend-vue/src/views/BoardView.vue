@@ -187,7 +187,8 @@ const cards = computed(() => visibleBoard.value?.columns.flatMap((column) => col
 const grouping = computed(() => effectiveBoardGrouping(groupChoice.value, board.value?.swimlane))
 const sprintsQuery = useQuery({
   queryKey: computed(() => [slug.value, teamId.value, 'sprint', 'sprints']),
-  enabled: computed(() => enabled.value && grouping.value === 'sprint'),
+  // Sprint swimlanes and the sprint filter both name the team's sprints.
+  enabled,
   queryFn: () => listSprints(slug.value, teamId.value),
 })
 const groupsByColumn = computed(() => {
@@ -658,7 +659,11 @@ watch(
           />
           <div class="flex items-center gap-1.5">
             <Filter class="text-muted-foreground size-4" aria-hidden="true" />
-            <SprintFilterSelect :filter="filter" @update:filter="updateQuery({ f: $event })" />
+            <SprintFilterSelect
+              :filter="filter"
+              :sprints="sprintsQuery.data.value"
+              @update:filter="updateQuery({ f: $event })"
+            />
             <button
               type="button"
               class="border-input bg-background h-8 rounded-lg border px-2.5 text-sm whitespace-nowrap"

@@ -60,16 +60,41 @@ export const burndownOption = (days: BurndownDay[]): EChartsOption => {
     ],
   }
 }
+/**
+ * The mean completed points of each sprint and the ones before it, up to `window` sprints,
+ * oldest first like the chart. The last value is the API's rollingAverageVelocity.
+ */
+export const rollingVelocity = (completed: number[], window: number): number[] =>
+  completed.map((_, index) => {
+    const slice = completed.slice(Math.max(0, index - window + 1), index + 1)
+    return Math.round((slice.reduce((sum, value) => sum + value, 0) / slice.length) * 10) / 10
+  })
+/** Sprints oldest first. With `rollingWindow` a line of the rolling average is drawn too. */
 export const velocityOption = (
   sprints: { sprintName: string; committedPoints: number; completedPoints: number }[],
+  { rollingWindow }: { rollingWindow?: number } = {},
 ): EChartsOption => ({
   ...base(),
   legend: { bottom: 0 },
+  grid: { left: 42, right: 18, top: 24, bottom: 56 },
   xAxis: { type: 'category', data: sprints.map((s) => s.sprintName) },
   yAxis: { type: 'value', min: 0 },
   series: [
     { name: 'Committed', type: 'bar', data: sprints.map((s) => s.committedPoints) },
     { name: 'Completed', type: 'bar', data: sprints.map((s) => s.completedPoints) },
+    ...(rollingWindow
+      ? [
+          {
+            name: `Average of last ${rollingWindow}`,
+            type: 'line' as const,
+            color: '#d97706',
+            data: rollingVelocity(
+              sprints.map((s) => s.completedPoints),
+              rollingWindow,
+            ),
+          },
+        ]
+      : []),
   ],
 })
 export const cfdOption = (days: CumulativeFlowDay[]): EChartsOption => ({
