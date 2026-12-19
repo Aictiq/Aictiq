@@ -181,6 +181,32 @@ describe('aictiq sprint management and item move --sprint', () => {
     expect(out.join('')).toContain('Sprint "Sprint 7" completed: 3 done, 2 carried over.')
   })
 
+  it.each([
+    [[], { pullBackCarriedOver: false }],
+    [['--pull-back'], { pullBackCarriedOver: true }],
+  ])('sprint reopen %j sends whether to pull carried-over work back', async (args, body) => {
+    instance.on((r) =>
+      r.path === `/api/v1/orgs/acme/sprints/${active}/reopen`
+        ? {
+            status: 200,
+            body: {
+              ...sprint(active, 'active', '2030-01-07', 'Sprint 7'),
+              progress: {
+                ...sprint(active, 'active', '2030-01-07').progress,
+                totalItems: 5,
+                completedItems: 3,
+              },
+            },
+          }
+        : undefined,
+    )
+
+    await invoke(['sprint', 'reopen', active, ...args])
+
+    expect(instance.to('/reopen')[0]?.body).toEqual(body)
+    expect(out.join('')).toContain('Sprint "Sprint 7" reopened: 3/5 items done.')
+  })
+
   it('sprint complete refuses an unknown target', async () => {
     const failure = await fail(['sprint', 'complete', active, '--to', 'later'])
     expect(failure.exitCode).toBe(ExitCode.Validation)

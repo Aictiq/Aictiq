@@ -27,6 +27,8 @@ public sealed record UpdateSprintRequest(string? Name, string? Goal, DateOnly? S
 public sealed record StartSprintRequest(DateOnly? StartsOn, DateOnly? EndsOn);
 /// <param name="MoveUnfinishedToNextSprint">Carry unfinished work into the team's next planned sprint, creating one when there is none.</param>
 public sealed record CompleteSprintRequest(Guid? MoveUnfinishedTo, bool MoveUnfinishedToBacklog = false, bool MoveUnfinishedToNextSprint = false);
+/// <param name="PullBackCarriedOver">Bring the work the completion carried over back into the sprint, where it is still open and still where it went.</param>
+public sealed record ReopenSprintRequest(bool PullBackCarriedOver = false);
 public enum SprintItemOutcome { Completed, CarriedOver, Cancelled, RemovedMidSprint, Open }
 public sealed record SprintReportItem(Guid Id, string Key, string Title, WorkItemType Type, decimal? Points, WorkflowStateCategory StateCategory,
     SprintItemOutcome Outcome, bool AddedAfterStart, Guid? NowInSprintId);
@@ -53,6 +55,7 @@ public static class SprintEndpoints
         sprints.MapGet("/{sprintId:guid}/report", Report).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         sprints.MapPost("/{sprintId:guid}/start", Start).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         sprints.MapPost("/{sprintId:guid}/complete", Complete).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        sprints.MapPost("/{sprintId:guid}/reopen", Reopen).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         sprints.MapGet("/{sprintId:guid}/capacity", Capacity).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         sprints.MapPut("/{sprintId:guid}/capacity", UpdateCapacity).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         return api;
@@ -249,6 +252,86 @@ public static class SprintEndpoints
         if (target is not null) target.Changed(team.ProjectId, user.UserId!);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         return Results.Ok((await ViewsAsync(db, [sprint], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
+    }
+
+    /// <summary>
+    /// Undoes a completion made by mistake: the sprint is active again and its recorded outcome
+    /// (completed, carried over) is cleared, while what it committed to at its start stands.
+    /// Only while the team has no other active sprint. The work the completion carried over
+    /// stays where it went unless <see cref="ReopenSprintRequest.PullBackCarriedOver"/> brings
+    /// it back; either way the scope log keeps both moves, so the report, burndown and
+    /// velocity of the second completion read the sprint's whole history.
+    /// </summary>
+    internal static async Task<IResult> Reopen(Guid sprintId, HttpContext http, ReopenSprintRequest? request, WorkItemsDbContext db, TenancyDbContext tenancy,
+        IProjectAccess access, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    {
+        var sprint = await db.Sprints.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprintId, ct); if (sprint is null) return Results.NotFound();
+        var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
+        if (team is null) return Results.NotFound(); if (await ManageRefusalAsync(http, tenancy, access, user, team, ct) is { } refusal) return refusal;
+        if (sprint is not { State: SprintState.Completed, CompletedAt: { } closedAt }) return Results.Problem("Only a completed sprint can be reopened.", statusCode: 409);
+        var now = clock.GetUtcNow();
+        // A reminder already sent counted down to this same end; one is due again only while
+        // the last day is still ahead, so a sprint reopened on or after it is not reminded twice.
+        var rearmReminder = await TeamCalendar.TodayAsync(tenancy, team, clock, ct) < sprint.EndsOn.AddDays(-1);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        int changed;
+        // As with Start: two reopens (or a reopen and a start) at once both pass the NOT EXISTS,
+        // and the one-active-per-team index turns the second away as a conflict.
+        try
+        {
+            changed = await db.Sprints.Where(x => x.Id == sprintId && x.State == SprintState.Completed && x.CompletedAt == closedAt
+                    && !db.Sprints.Any(other => other.TeamId == x.TeamId && other.State == SprintState.Active))
+                .ExecuteUpdateAsync(set =>
+                {
+                    set.SetProperty(x => x.State, SprintState.Active).SetProperty(x => x.CompletedAt, (DateTimeOffset?)null)
+                        .SetProperty(x => x.CompletedItems, (int?)null).SetProperty(x => x.CompletedPoints, (decimal?)null)
+                        .SetProperty(x => x.CarriedOverItems, (int?)null).SetProperty(x => x.CarriedOverPoints, (decimal?)null);
+                    if (rearmReminder) set.SetProperty(x => x.EndingReminderSentAt, (DateTimeOffset?)null);
+                }, ct);
+        }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation) { changed = 0; }
+        if (changed == 0) return Results.Problem("Another sprint of the team is active, or this sprint changed.", statusCode: 409);
+        db.ChangeTracker.Clear(); var reopened = await db.Sprints.SingleAsync(x => x.Id == sprintId, ct);
+        var (pulledBack, from) = request?.PullBackCarriedOver == true ? await PullBackAsync(db, reopened, closedAt, now, ct) : (0, []);
+        reopened.Reopened(team.ProjectId, user.UserId, pulledBack); reopened.Changed(team.ProjectId, user.UserId!);
+        // The sprints the work came back from show it gone.
+        foreach (var source in await db.Sprints.Where(x => from.Contains(x.Id)).ToListAsync(ct)) source.Changed(team.ProjectId, user.UserId!);
+        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+        return Results.Ok((await ViewsAsync(db, [reopened], await TeamCalendar.TodayAsync(tenancy, team, clock, ct), ct))[0]);
+    }
+
+    /// <summary>
+    /// Moves the work a completion carried over back into the reopened sprint: the items its
+    /// completion took out (the removals logged at <paramref name="closedAt"/>) that are still
+    /// open and still where the completion sent them, in a sprint not completed since or in
+    /// the team's backlog. Work moved on, finished or cancelled since stays. A story's tasks
+    /// follow it. Returns how many carried-over items came back and the sprints they left.
+    /// </summary>
+    private static async Task<(int Items, HashSet<Guid> From)> PullBackAsync(WorkItemsDbContext db, Sprint sprint, DateTimeOffset closedAt, DateTimeOffset now, CancellationToken ct)
+    {
+        var carried = await db.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprint.Id && x.At == closedAt && x.Change == SprintScopeChange.Removed)
+            .Select(x => x.ItemId).Distinct().ToListAsync(ct);
+        if (carried.Count == 0) return (0, []);
+        // The completion logged each item's add to the sprint it went to at the same instant;
+        // an item sent to the backlog has none.
+        var sentTo = (await db.SprintScopeLog.AsNoTracking().Where(x => carried.Contains(x.ItemId) && x.SprintId != sprint.Id && x.At == closedAt && x.Change == SprintScopeChange.Added)
+            .Select(x => new { x.ItemId, x.SprintId }).ToListAsync(ct)).DistinctBy(x => x.ItemId).ToDictionary(x => x.ItemId, x => (Guid?)x.SprintId);
+        var closedStates = await db.WorkflowStates.Where(x => x.Category == WorkflowStateCategory.Completed || x.Category == WorkflowStateCategory.Removed).Select(x => x.Id).ToListAsync(ct);
+        var destinations = sentTo.Values.OfType<Guid>().Distinct().ToArray();
+        var openDestinations = (await db.Sprints.Where(x => destinations.Contains(x.Id) && x.State != SprintState.Completed).Select(x => x.Id).ToListAsync(ct)).ToHashSet();
+        var items = await db.Items.Where(x => carried.Contains(x.Id) && x.TeamId == sprint.TeamId && !closedStates.Contains(x.StateId)).ToListAsync(ct);
+        var from = new HashSet<Guid>();
+        // Stories first: their tasks follow them, and a task already moved that way is skipped.
+        foreach (var item in items.OrderBy(x => x.Type == WorkItemType.Task))
+        {
+            var destination = sentTo.GetValueOrDefault(item.Id);
+            if (item.SprintId != destination || (destination is { } id && !openDestinations.Contains(id))) continue;
+            item.SprintId = sprint.Id; item.UpdatedAt = now;
+            await LogScopeAsync(db, item, destination, sprint.Id, now, ct);
+            await MoveChildrenAsync(db, item, destination, sprint.Id, now, ct);
+            if (destination is { } left) from.Add(left);
+        }
+        return (items.Count(x => x.SprintId == sprint.Id), from);
     }
 
     /// <summary>

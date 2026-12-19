@@ -68,6 +68,7 @@ public sealed class WebhookFanoutHandler(IntegrationsDbContext db, ICurrentTenan
             "CommentAdded" => "item.commented",
             "SprintStarted" => "sprint.started",
             "SprintCompleted" => "sprint.completed",
+            "SprintReopened" => "sprint.reopened",
             "WikiPageUpdated" => "wiki.page.updated",
             "AgentClaimed" => "agent.claimed",
             _ => null

@@ -50,6 +50,13 @@ public sealed class Sprint : TenantEntity
         CommittedItems = CommittedItems, CommittedPoints = CommittedPoints
     });
 
+    /// <summary>A completed sprint made active again; raised after its outcome was cleared.</summary>
+    public void Reopened(Guid projectId, string? actorId, int pulledBackItems) => Raise(new SprintReopened(OrganizationId, Id, TeamId)
+    {
+        Name = Name, ProjectId = projectId, ActorId = actorId, LastDay = EndsOn.AddDays(-1),
+        CommittedItems = CommittedItems, CommittedPoints = CommittedPoints, PulledBackItems = pulledBackItems
+    });
+
     public void EndingSoon(Guid projectId, int daysLeft, int openItems, decimal openPoints, DateTimeOffset now)
     {
         EndingReminderSentAt = now;

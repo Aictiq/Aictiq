@@ -5,7 +5,7 @@ Organization administrators can create outgoing webhook subscriptions at
 one project and selects one or more of these events:
 
 `item.created`, `item.updated`, `item.transitioned`, `item.commented`,
-`sprint.started`, `sprint.completed`, `wiki.page.updated`, and `agent.claimed`.
+`sprint.started`, `sprint.completed`, `sprint.reopened`, `wiki.page.updated`, and `agent.claimed`.
 
 The creation response contains a randomly generated secret exactly once. Store it at the
 receiver. Aictiq retains an encrypted delivery copy and a SHA-256 audit hash, never returns

@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
@@ -98,6 +99,15 @@ public sealed partial class McpTests
         Assert.Contains($"{closed.Key}: ", bulk, StringComparison.Ordinal);
         Assert.Equal(first, (await GetItemAsync(closed.Key)).SprintId);
         Assert.Null((await GetItemAsync(bug.Key)).SprintId);
+
+        // Reopened by mistake: the carried-over story comes back with its task; the bug was
+        // moved on since, to the backlog, so it stays there.
+        var reopened = Json(await CallAsync(client, "reopen_sprint", new() { ["id"] = first, ["pullBackCarriedOver"] = true }));
+        Assert.Equal("Active", reopened.GetProperty("state").GetString(), ignoreCase: true);
+        Assert.Equal(JsonValueKind.Null, reopened.GetProperty("outcome").GetProperty("completedItems").ValueKind);
+        foreach (var back in new[] { story, task }) Assert.Equal(first, (await GetItemAsync(back.Key)).SprintId);
+        Assert.Null((await GetItemAsync(bug.Key)).SprintId);
+        Assert.Contains("conflict", Text(await CallAsync(client, "reopen_sprint", new() { ["id"] = first })), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -179,7 +189,7 @@ public sealed partial class McpTests
             ["team"] = hiddenItem.TeamId, ["name"] = "Private sprint", ["startsOn"] = "2032-01-05", ["endsOn"] = "2032-01-19",
         }));
         await using var outsider = await ConnectAsync(await CreateTokenAsync(_colleague, [Scopes.Mcp, Scopes.Read, Scopes.Write]));
-        foreach (var tool in new[] { "start_sprint", "complete_sprint", "get_sprint_report" })
+        foreach (var tool in new[] { "start_sprint", "complete_sprint", "reopen_sprint", "get_sprint_report" })
         {
             var text = Text(await CallAsync(outsider, tool, new() { ["id"] = hiddenSprint }));
             Assert.Contains("not found or no access", text, StringComparison.Ordinal);

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Aictiq.IntegrationTests.Storage;
 using Aictiq.IntegrationTests.WorkItems;
@@ -249,6 +250,75 @@ public sealed class SprintMetricsTests(PostgresFixture postgres, GarageFixture g
 
         Assert.Contains(reopened.Id, sampled);
         Assert.DoesNotContain(cancelled.Id, sampled);
+    }
+
+    [Fact]
+    public async Task a_reopened_sprint_completed_again_reports_burns_down_and_counts_velocity_on_its_second_outcome()
+    {
+        var team = await TeamAsync();
+        // Around today, so today's burndown point is read live and holds the carried-over work.
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var sprint = await CreateSprintAsync(team.Id, today.AddDays(-3), today.AddDays(4));
+        var next = await CreateSprintAsync(team.Id, today.AddDays(4), today.AddDays(11));
+        var done = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Done first time", points: 5), team.Id, sprint.Id);
+        var later = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Done after the reopen", points: 3), team.Id, sprint.Id);
+        var open = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Still open", points: 2), team.Id, sprint.Id);
+        var movedOn = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Moved on meanwhile", points: 1), team.Id, sprint.Id);
+        (await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
+        var completedState = (await WorkflowsAsync()).Single(x => x.IsDefault).States.First(x => x.Category == WorkflowStateCategory.Completed).Id;
+        await SetStateAsync("bulk", done.Key, completedState);
+
+        // Completed by mistake, three items carried over to the next sprint; one of them is
+        // then moved to the backlog, so it is no longer where the completion sent it.
+        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/complete", new CompleteSprintRequest(next.Id),
+            ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        var parked = await GetItemAsync(movedOn.Key);
+        (await Client.PostAsJsonAsync(ItemPath(parked.Key, "move"), new MoveItemRequest(null, null, null, null, null, parked.Version, RemoveSprint: true),
+            ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        Assert.Null((await GetItemAsync(movedOn.Key)).SprintId);
+
+        var reopened = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/reopen", new ReopenSprintRequest(true), ApiTestContext.Json, CancellationToken);
+        Assert.True(reopened.IsSuccessStatusCode, await reopened.Content.ReadAsStringAsync(CancellationToken));
+        var view = (await reopened.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(SprintState.Active, view.State);
+        // What it committed to at its start still holds; the outcome waits for the real completion.
+        Assert.Equal(new SprintOutcome(4, 11, null, null, null, null), view.Outcome);
+        Assert.Equal(sprint.Id, (await GetItemAsync(later.Key)).SprintId);
+        Assert.Equal(sprint.Id, (await GetItemAsync(open.Key)).SprintId);
+        Assert.Null((await GetItemAsync(movedOn.Key)).SprintId);
+        Assert.Equal(0, (await Client.GetFromJsonAsync<SprintView>($"/api/v1/orgs/work-items/sprints/{next.Id}", ApiTestContext.Json, CancellationToken))!.Progress.TotalItems);
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/reopen",
+            new ReopenSprintRequest(), ApiTestContext.Json, CancellationToken)).StatusCode);
+
+        await SetStateAsync("bulk", later.Key, completedState);
+        var completed = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/complete", new CompleteSprintRequest(null, MoveUnfinishedToBacklog: true),
+            ApiTestContext.Json, CancellationToken);
+        completed.EnsureSuccessStatusCode();
+        view = (await completed.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(new SprintOutcome(4, 11, 2, 8, 1, 2), view.Outcome);
+
+        // The first completion's carry-over and the pull-back are history inside the sprint now:
+        // the pulled-back work counts where it ended, and the item left behind was taken out mid-sprint.
+        var report = (await Client.GetFromJsonAsync<SprintReportView>($"/api/v1/orgs/work-items/sprints/{sprint.Id}/report", ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(view.Outcome, report.Outcome);
+        Assert.Equal(SprintItemOutcome.Completed, report.Items.Single(x => x.Key == done.Key).Outcome);
+        Assert.Equal(SprintItemOutcome.Completed, report.Items.Single(x => x.Key == later.Key).Outcome);
+        Assert.Equal(SprintItemOutcome.CarriedOver, report.Items.Single(x => x.Key == open.Key).Outcome);
+        Assert.Equal(SprintItemOutcome.RemovedMidSprint, report.Items.Single(x => x.Key == movedOn.Key).Outcome);
+        Assert.Equal((0, 1, 1m), (report.AddedAfterStartItems, report.RemovedAfterStartItems, report.RemovedAfterStartPoints));
+
+        var velocity = (await Client.GetFromJsonAsync<TeamVelocityView>($"/api/v1/orgs/work-items/teams/{team.Id}/velocity", ApiTestContext.Json, CancellationToken))!;
+        var counted = Assert.Single(velocity.Sprints, x => x.SprintId == sprint.Id);
+        Assert.Equal((11m, 8m), (counted.CommittedPoints, counted.CompletedPoints));
+        // Health stands on the second outcome: two done of the three that were left.
+        var health = (await Client.GetFromJsonAsync<SprintHealthView>($"/api/v1/orgs/work-items/sprints/{sprint.Id}/health", ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(66.7m, health.PercentDone);
+
+        // Scope: the three items that ended in the sprint (the carry-over out and the pull-back
+        // in net out); left: only the work carried over by the second completion.
+        await DeliverScopeEventsAsync(sprint.Id);
+        var point = Assert.Single((await BurndownAsync(sprint.Id)).Days, day => day.Remaining is not null);
+        Assert.Equal((10m, (decimal?)2m, (decimal?)8m), (point.Scope, point.Remaining, point.Completed));
     }
 
     private async Task<SprintBurndownView> BurndownAsync(Guid sprintId, string unit = "points") =>

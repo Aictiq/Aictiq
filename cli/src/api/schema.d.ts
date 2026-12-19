@@ -3608,6 +3608,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/sprints/{sprintId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/sprints/{sprintId:guid}/reopen
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugSprintsBySprintId:guidReopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/sprints/{sprintId}/report": {
         parameters: {
             query?: never;
@@ -4714,6 +4734,10 @@ export interface components {
         };
         RenamePasskeyRequest: {
             name: null | string;
+        };
+        ReopenSprintRequest: {
+            /** @default false */
+            pullBackCarriedOver: boolean;
         };
         ReorderStatesRequest: {
             stateIds: null | string[];
@@ -42952,6 +42976,175 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugSprintsBySprintId:guidReopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                sprintId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReopenSprintRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

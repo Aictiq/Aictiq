@@ -60,6 +60,11 @@ public sealed class SprintMcpTools(WorkItemsDbContext db, TenancyDbContext tenan
         return await McpHttpResults.RunAsync<SprintView>(() => SprintEndpoints.Complete(id, Http, request, db, tenancy, access, user, clock, cancellationToken), NotFound(id));
     }
 
+    [McpServerTool(Name = "reopen_sprint")]
+    [Description("Reopens a completed sprint completed by mistake, while the team has no other active sprint. Its recorded outcome is cleared; what it committed to at its start stands. Work the completion carried over stays where it went unless pullBackCarriedOver is true, which brings back the items still open and still where they were sent, with their tasks.")]
+    public async Task<SprintView> ReopenSprint(Guid id, bool pullBackCarriedOver = false, CancellationToken cancellationToken = default) =>
+        await McpHttpResults.RunAsync<SprintView>(() => SprintEndpoints.Reopen(id, Http, new ReopenSprintRequest(pullBackCarriedOver), db, tenancy, access, user, clock, cancellationToken), NotFound(id));
+
     [McpServerTool(Name = "get_sprint_report", ReadOnly = true)]
     [Description("The sprint report: what was committed, completed and carried over, scope added or removed after the start, and each item's outcome.")]
     public async Task<SprintReportView> GetSprintReport(Guid id, CancellationToken cancellationToken = default) =>

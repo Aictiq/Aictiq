@@ -72,6 +72,7 @@ aictiq sprint view <sprintId> [--taskboard]
 aictiq sprint create -t <teamKey> -p ACME -n "Sprint 8" --starts 2027-01-04 --ends 2027-01-18  # --ends is exclusive
 aictiq sprint start <sprintId>
 aictiq sprint complete <sprintId> [--to next|backlog|<sprintId>]
+aictiq sprint reopen <sprintId> [--pull-back]  # a sprint completed by mistake; --pull-back brings carried-over work back
 aictiq sprint report <sprintId>
 
 aictiq wiki tree -p ACME

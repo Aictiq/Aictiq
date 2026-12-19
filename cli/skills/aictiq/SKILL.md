@@ -33,6 +33,7 @@ searching for "aictiq"), call them directly. Do not guess URLs or scrape the web
 | `list_projects` / `get_project` | Find project keys and settings. |
 | `list_sprints` / `get_sprint` / `get_sprint_report` | Read sprints, their items and what a sprint committed, completed and carried over. |
 | `create_sprint` / `start_sprint` / `complete_sprint` | Plan a sprint for a team (`endsOn` is exclusive), start it, complete it (`moveUnfinishedTo`: `next`, `backlog` or a sprint id). |
+| `reopen_sprint` | Reopen a sprint completed by mistake (only while the team has no active sprint); `pullBackCarriedOver` brings back the work its completion carried over. |
 | `search_wiki` / `get_page` / `list_pages` / `create_page` / `update_page` | Read and write wiki pages. |
 | `whoami` | Check who you are signed in as and which organization the token is bound to. |
 
@@ -80,6 +81,7 @@ aictiq item move ACME-123 --sprint next       # current, next, backlog or a spri
 aictiq sprint create -t <teamKey> -p ACME -n "Sprint 8" --starts 2027-01-04 --ends 2027-01-18  # --ends is exclusive
 aictiq sprint start <sprintId>
 aictiq sprint complete <sprintId> [--to next|backlog|<sprintId>]
+aictiq sprint reopen <sprintId> [--pull-back]  # undo a mistaken completion
 aictiq sprint report <sprintId>
 aictiq wiki get ACME specs/login
 ```

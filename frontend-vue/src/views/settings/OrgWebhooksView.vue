@@ -47,6 +47,7 @@ const allEvents: WebhookEvent[] = [
   'item.commented',
   'sprint.started',
   'sprint.completed',
+  'sprint.reopened',
   'wiki.page.updated',
   'agent.claimed',
 ]

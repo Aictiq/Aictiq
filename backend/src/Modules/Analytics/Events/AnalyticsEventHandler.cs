@@ -49,3 +49,14 @@ internal sealed class ScopeAnalyticsEventHandler(AnalyticsDbContext db, AmbientC
         await cache.RemoveByTagAsync(SprintMetricsEndpoints.SprintCacheTag(@event.SprintId), cancellationToken);
     }
 }
+
+/// <summary>
+/// A sprint completed, reopened or re-dated reads differently at once (a completed sprint's
+/// burndown and health stand on its recorded outcome), so its cached metrics go. In-process,
+/// where the change was made: the scope events that also clear them arrive later, through Workers.
+/// </summary>
+internal sealed class SprintChangedAnalyticsCacheHandler(HybridCache cache) : IDomainEventHandler<SprintChanged>
+{
+    public async Task HandleAsync(SprintChanged @event, CancellationToken cancellationToken) =>
+        await cache.RemoveByTagAsync(SprintMetricsEndpoints.SprintCacheTag(@event.SprintId), cancellationToken);
+}

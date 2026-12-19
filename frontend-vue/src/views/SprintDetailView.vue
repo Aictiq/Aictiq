@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { CheckCircle2, Pencil, Play, Plus, Save } from '@lucide/vue'
+import { CheckCircle2, Pencil, Play, Plus, RotateCcw, Save } from '@lucide/vue'
 
 import { boardMove, getBoard } from '@/api/boards'
 import { createItem, editItem, getItem, type WorkItem } from '@/api/items'
@@ -12,6 +12,7 @@ import {
   getSprintReport,
   getSprintTaskboard,
   listSprints,
+  reopenSprint,
   updateSprintCapacity,
   type SprintCapacityMember,
   type Sprint,
@@ -62,6 +63,9 @@ const completing = ref(false)
 const carryTo = ref('next')
 const editingSprint = ref(false)
 const startOpen = ref(false)
+const reopening = ref(false)
+const pullBack = ref(true)
+const reopenBusy = ref(false)
 
 const sprintQuery = useQuery({
   queryKey: computed(() => [props.slug, props.teamId, 'sprint', 'sprints']),
@@ -327,6 +331,33 @@ async function complete() {
     toast.error(error, 'The sprint could not be completed.')
   }
 }
+// What the completion carried over, as it recorded it; the dialog says where it stays.
+const carriedOver = computed(() => ({
+  items: sprint.value?.outcome?.carriedOverItems ?? 0,
+  points: sprint.value?.outcome?.carriedOverPoints ?? 0,
+}))
+function openReopen() {
+  pullBack.value = carriedOver.value.items > 0
+  reopening.value = true
+}
+async function reopen() {
+  if (reopenBusy.value) return
+  reopenBusy.value = true
+  try {
+    await reopenSprint(props.slug, props.sprintId, pullBack.value && carriedOver.value.items > 0)
+    reopening.value = false
+    await Promise.all([
+      invalidate(),
+      client.invalidateQueries({ queryKey: ['burndown', props.slug, props.sprintId] }),
+      client.invalidateQueries({ queryKey: ['sprint-health', props.slug, props.sprintId] }),
+    ])
+    toast.success('Sprint reopened.')
+  } catch (error) {
+    toast.error(error, 'The sprint could not be reopened.')
+  } finally {
+    reopenBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -376,6 +407,13 @@ async function complete() {
                 @click="openComplete"
               >
                 <CheckCircle2 class="size-4" /> Complete sprint
+              </button>
+              <button
+                v-if="sprint.state === 'completed' && !activeSprintExists"
+                class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
+                @click="openReopen"
+              >
+                <RotateCcw class="size-4" /> Reopen
               </button>
             </div>
           </div>
@@ -831,6 +869,54 @@ async function complete() {
             Cancel</button
           ><button class="bg-primary text-primary-foreground rounded px-3 py-2 text-sm">
             Complete sprint
+          </button>
+        </div>
+      </form>
+    </div>
+    <div
+      v-if="reopening"
+      class="bg-background/80 fixed inset-0 z-50 grid place-items-center p-4"
+      @keydown.esc="reopening = false"
+    >
+      <form
+        class="bg-background border-border w-full max-w-md rounded-lg border p-5 shadow-xl"
+        aria-labelledby="reopen-sprint-title"
+        @submit.prevent="reopen"
+      >
+        <h2 id="reopen-sprint-title" class="font-semibold">Reopen sprint</h2>
+        <p class="text-muted-foreground mt-1 text-sm">
+          The sprint becomes active again and its recorded outcome is cleared until you complete it
+          again. What it committed to at its start stays.
+        </p>
+        <p class="text-muted-foreground mt-3 text-sm">
+          <template v-if="carriedOver.items"
+            >Its completion carried over {{ carriedOver.items }} unfinished item(s),
+            {{ carriedOver.points }} points. They stay where they went unless you bring them
+            back.</template
+          ><template v-else>Its completion carried no unfinished work over.</template>
+        </p>
+        <label v-if="carriedOver.items" class="mt-4 flex items-start gap-2 text-sm">
+          <input v-model="pullBack" type="checkbox" class="mt-0.5" />
+          <span
+            >Bring carried-over work back into this sprint
+            <span class="text-muted-foreground block text-xs"
+              >Only items still open and still where they were sent; their tasks come with
+              them.</span
+            ></span
+          >
+        </label>
+        <div class="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            class="border-input rounded border px-3 py-2 text-sm"
+            @click="reopening = false"
+          >
+            Cancel</button
+          ><button
+            class="bg-primary text-primary-foreground rounded px-3 py-2 text-sm"
+            :disabled="reopenBusy"
+          >
+            Reopen sprint
           </button>
         </div>
       </form>

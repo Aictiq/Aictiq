@@ -22,7 +22,7 @@ public static class WebhookEndpoints
     internal static readonly HashSet<string> SupportedEvents = new(StringComparer.Ordinal)
     {
         "item.created", "item.updated", "item.transitioned", "item.commented",
-        "sprint.started", "sprint.completed", "wiki.page.updated", "agent.claimed"
+        "sprint.started", "sprint.completed", "sprint.reopened", "wiki.page.updated", "agent.claimed"
     };
 
     public static IEndpointRouteBuilder MapWebhookEndpoints(this IEndpointRouteBuilder api)

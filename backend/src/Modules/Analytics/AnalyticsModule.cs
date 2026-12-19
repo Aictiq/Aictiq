@@ -21,6 +21,7 @@ public static class AnalyticsModule
         // the narrower of.
         services.Configure<AnalyticsOptions>(configuration.GetSection(AnalyticsOptions.SectionName));
         services.AddScoped<AnalyticsHistoryWindow>();
+        services.AddScoped<IDomainEventHandler<SprintChanged>, SprintChangedAnalyticsCacheHandler>();
         return services;
     }
 

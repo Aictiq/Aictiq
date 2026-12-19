@@ -181,6 +181,16 @@ export const startSprint = (
 export const completeSprint = (slug: string, sprintId: string, body: CompleteSprint) =>
   apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}/complete`, { method: 'POST', body })
 
+/**
+ * Undoes a mistaken completion while the team has no active sprint. Carried-over work stays
+ * where it went unless pullBackCarriedOver brings back what is still open and still there.
+ */
+export const reopenSprint = (slug: string, sprintId: string, pullBackCarriedOver: boolean) =>
+  apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}/reopen`, {
+    method: 'POST',
+    body: { pullBackCarriedOver },
+  })
+
 /** Only a planned sprint can be deleted; its items return to the backlog. */
 export const deleteSprint = (slug: string, sprintId: string) =>
   apiFetch<void>(`/orgs/${slug}/sprints/${sprintId}`, { method: 'DELETE' })

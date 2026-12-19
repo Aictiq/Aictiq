@@ -1,6 +1,6 @@
 import { apiFetch } from '@/utils/api'
 
-export type WebhookEvent = 'item.created' | 'item.updated' | 'item.transitioned' | 'item.commented' | 'sprint.started' | 'sprint.completed' | 'wiki.page.updated' | 'agent.claimed'
+export type WebhookEvent = 'item.created' | 'item.updated' | 'item.transitioned' | 'item.commented' | 'sprint.started' | 'sprint.completed' | 'sprint.reopened' | 'wiki.page.updated' | 'agent.claimed'
 export interface Webhook { id: string; projectId: string | null; url: string; events: WebhookEvent[]; active: boolean; consecutiveFailures: number; createdAt: string; updatedAt: string }
 export interface WebhookCreated { subscription: Webhook; secret: string }
 export interface WebhookDelivery { id: string; eventId: string; event: string; attempt: number; status: string; statusCode: number | null; responseExcerpt: string | null; lastError: string | null; createdAt: string; deliveredAt: string | null; nextAttemptAt: string }

@@ -205,6 +205,32 @@ export function sprintCommand(globals: () => GlobalOptions): Command {
     })
 
   sprint
+    .command('reopen')
+    .description(
+      'Reopen a sprint completed by mistake; the team must have no active sprint. Carried-over work stays where it went unless --pull-back',
+    )
+    .argument('<sprintId>', 'Sprint id')
+    .option(
+      '--pull-back',
+      'Bring back the work the completion carried over that is still open and still where it went',
+    )
+    .action(async (sprintId: string, options: { pullBack?: boolean }) => {
+      const ctx = createContext(globals())
+      const reopened = await ctx.client.request<
+        SprintView,
+        '/api/v1/orgs/{orgSlug}/sprints/{sprintId}/reopen',
+        'post'
+      >('post', '/api/v1/orgs/{orgSlug}/sprints/{sprintId}/reopen', {
+        path: { orgSlug: await ctx.org(), sprintId },
+        body: { pullBackCarriedOver: options.pullBack ?? false },
+      })
+      if (ctx.json) return printJson(reopened)
+      print(
+        `Sprint "${reopened.name}" reopened: ${reopened.progress.completedItems}/${reopened.progress.totalItems} items done.`,
+      )
+    })
+
+  sprint
     .command('report')
     .description('What a sprint committed, completed and carried over, item by item')
     .argument('<sprintId>', 'Sprint id')

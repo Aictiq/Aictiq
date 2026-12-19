@@ -129,6 +129,22 @@ public sealed record SprintCompleted(Guid OrganizationId, Guid SprintId, Guid Te
 }
 
 /// <summary>
+/// A completed sprint made active again: its recorded outcome is cleared and its commitment
+/// stands. Not a start, so it sends no "sprint started" notice. <inheritdoc cref="SprintStarted"/>
+/// </summary>
+public sealed record SprintReopened(Guid OrganizationId, Guid SprintId, Guid TeamId) : DomainEvent, IIntegrationEvent
+{
+    public string? Name { get; init; }
+    public Guid? ProjectId { get; init; }
+    public string? ActorId { get; init; }
+    public DateOnly? LastDay { get; init; }
+    public int? CommittedItems { get; init; }
+    public decimal? CommittedPoints { get; init; }
+    /// <summary>How many carried-over items the reopen brought back into the sprint.</summary>
+    public int PulledBackItems { get; init; }
+}
+
+/// <summary>
 /// An active sprint is about to end, raised once per sprint by the reminder sweep with the
 /// work still open at that moment. <see cref="DaysLeft"/> is 1 when the last day is
 /// tomorrow and 0 when it is today (a sweep that missed the day before).
