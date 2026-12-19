@@ -6,6 +6,7 @@ import { CheckCircle2, Pencil, Play, Plus, RotateCcw, Save } from '@lucide/vue'
 import { boardMove, getBoard } from '@/api/boards'
 import { createItem, editItem, getItem, type WorkItem } from '@/api/items'
 import { listWorkflows } from '@/api/workflows'
+import { itemHistory } from '@/api/history'
 import {
   completeSprint,
   getSprintCapacity,
@@ -32,7 +33,9 @@ import { useToast } from '@/composables/useToast'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
 import {
   moveTaskboardTask,
+  moveWithFreshVersion,
   readTaskboardColumns,
+  TaskChangedError,
   taskboardColumns,
   writeTaskboardColumns,
 } from '@/lib/taskboard'
@@ -214,18 +217,34 @@ async function move(task: WorkItem, cell: TaskboardCell) {
   client.setQueryData(key, moveTaskboardTask(snapshot, task, { cellKey: cell.key, stateId }))
   try {
     if (!boardQuery.data.value) await boardQuery.refetch()
-    await boardMove(
-      props.slug,
-      task.key,
-      columnId
-        ? { toColumnId: columnId, version: task.version }
-        : { toStateId: stateId!, version: task.version },
+    await moveWithFreshVersion(
+      task.version,
+      (version) =>
+        boardMove(
+          props.slug,
+          task.key,
+          columnId ? { toColumnId: columnId, version } : { toStateId: stateId!, version },
+        ),
+      async () => (await getItem(props.slug, task.key)).version,
     )
     await invalidate()
   } catch (error) {
     client.setQueryData(key, snapshot)
-    toast.error(error, 'The task could not be moved.')
+    if (!(error instanceof TaskChangedError)) toast.error(error, 'The task could not be moved.')
+    else {
+      await invalidate()
+      toast.info(`${await lastEditor(task.key)} changed it, the board is refreshed.`)
+    }
   }
+}
+// Who saved the task last, by its history; a name for the toast, never a reason to fail.
+async function lastEditor(key: string) {
+  const actor = await itemHistory(props.slug, key).then(
+    (page) => page.items[0]?.actor,
+    () => null,
+  )
+  if (!actor) return 'Someone else'
+  return actor.id === session.user?.id ? 'You' : actor.displayName
 }
 async function changeAssignee(task: WorkItem, assigneeId: string | null) {
   if (task.assigneeId === assigneeId || assigningIds.value.has(task.id)) return

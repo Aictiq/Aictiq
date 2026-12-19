@@ -76,4 +76,73 @@ public sealed class OutboxProcessorTests(PostgresFixture postgres) : IAsyncLifet
         Assert.Equal(projectId, envelope.ProjectId);
         Assert.Equal("RT-1", envelope.Payload.GetProperty("key").GetString());
     }
+
+    /// <summary>
+    /// A bulk edit's priority, assignee, sprint and label changes raise no ItemChanged per row;
+    /// the batch's one ItemsBulkUpdated is what reaches the other browsers.
+    /// </summary>
+    [Fact]
+    public async Task a_bulk_edit_handled_from_the_outbox_is_published_once_with_its_keys()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var projectId = Guid.NewGuid();
+        await using var listener = await _dataSource.OpenConnectionAsync(ct);
+        var envelopes = new System.Collections.Concurrent.ConcurrentQueue<RealtimeEnvelope>();
+        listener.Notification += (_, args) => envelopes.Enqueue(System.Text.Json.JsonSerializer.Deserialize<RealtimeEnvelope>(args.Payload, RealtimeBackplane.Json)!);
+        await using (var listen = new NpgsqlCommand($"LISTEN {RealtimeBackplane.Channel}", listener)) await listen.ExecuteNonQueryAsync(ct);
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorkItemsDbContext>();
+            db.Set<OutboxMessage>().Add(OutboxMessage.From(new ItemsBulkUpdated(Guid.NewGuid(), projectId, ["RT-1", "RT-2"], "ada")));
+            await db.SaveChangesAsync(ct);
+        }
+        await _provider.GetRequiredService<OutboxProcessor>().ProcessPendingAsync(ct);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!envelopes.Any(x => x.ProjectId == projectId)) await listener.WaitAsync(timeout.Token);
+        var envelope = Assert.Single(envelopes, x => x.ProjectId == projectId);
+        Assert.Equal("items.changed", envelope.EventName);
+        Assert.Equal(["RT-1", "RT-2"], envelope.Payload.GetProperty("keys").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal("ada", envelope.Payload.GetProperty("actorId").GetString());
+    }
+
+    /// <summary>
+    /// The processor sleeps between polls; the insert trigger wakes it. Its NOTIFY rides the
+    /// writing transaction, so a rolled-back or still-open write wakes nobody.
+    /// </summary>
+    [Fact]
+    public async Task an_outbox_insert_notifies_the_processor_when_its_transaction_commits()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var listener = await _dataSource.OpenConnectionAsync(ct);
+        var notified = 0;
+        listener.Notification += (_, args) => { if (args.Channel == OutboxProcessor.Channel) Interlocked.Increment(ref notified); };
+        await using (var listen = new NpgsqlCommand($"LISTEN {OutboxProcessor.Channel}", listener)) await listen.ExecuteNonQueryAsync(ct);
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkItemsDbContext>();
+        await using (var rolledBack = await db.Database.BeginTransactionAsync(ct))
+        {
+            db.Set<OutboxMessage>().Add(OutboxMessage.From(new TestExplodingEvent("never committed")));
+            await db.SaveChangesAsync(ct);
+            await rolledBack.RollbackAsync(ct);
+        }
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        db.Set<OutboxMessage>().Add(OutboxMessage.From(new TestExplodingEvent("committed")));
+        db.Set<OutboxMessage>().Add(OutboxMessage.From(new TestExplodingEvent("committed too")));
+        await db.SaveChangesAsync(ct);
+        await listener.WaitAsync(TimeSpan.FromMilliseconds(300), ct);
+        Assert.Equal(0, Volatile.Read(ref notified));
+
+        await transaction.CommitAsync(ct);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (Volatile.Read(ref notified) == 0) await listener.WaitAsync(timeout.Token);
+        // Postgres folds identical notifications of one transaction: one wake-up for the batch.
+        await listener.WaitAsync(TimeSpan.FromMilliseconds(300), ct);
+        Assert.Equal(1, Volatile.Read(ref notified));
+    }
 }

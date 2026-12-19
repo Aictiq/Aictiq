@@ -1,5 +1,6 @@
 import type { SprintTaskboard, TaskboardCell, TaskboardColumns } from '@/api/sprints'
 import type { WorkItem } from '@/api/items'
+import { ConflictError } from '@/utils/api'
 
 /** The taskboard API repeats the same columns for every story row. Keep the heading
  * source in one place so an empty sprint still has a useful grid. */
@@ -60,5 +61,39 @@ export function writeTaskboardColumns(userId: string | undefined, columns: Taskb
     else localStorage.setItem(COLUMNS_PREFIX + (userId ?? ''), columns)
   } catch {
     // The choice still applies until the page is left.
+  }
+}
+
+/** A drag whose task someone else changed meanwhile, and which the fresh version could not save either. */
+export class TaskChangedError extends Error {
+  constructor(readonly reason: unknown) {
+    super('The task was changed by someone else.')
+    this.name = 'TaskChangedError'
+  }
+}
+
+/**
+ * Moves a task with the version the board showed. A 409 with a newer version on the server
+ * means someone saved the task first (during stand-up, often a moment ago): the drag still
+ * says where it should go, so it is tried once more with the fresh version. A 409 with the
+ * same version is a refusal (a transition the workflow does not allow, a full column) and is
+ * thrown as it came. A retry that fails too throws {@link TaskChangedError}.
+ */
+export async function moveWithFreshVersion<T>(
+  version: number,
+  move: (version: number) => Promise<T>,
+  latestVersion: () => Promise<number>,
+): Promise<T> {
+  try {
+    return await move(version)
+  } catch (error) {
+    if (!(error instanceof ConflictError)) throw error
+    const fresh = await latestVersion()
+    if (fresh === version) throw error
+    try {
+      return await move(fresh)
+    } catch (retryError) {
+      throw new TaskChangedError(retryError)
+    }
   }
 }

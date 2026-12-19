@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorkItem } from '@/api/items'
 import BulkActionBar from '@/components/common/BulkActionBar.vue'
 import { useBulkEdit } from '@/composables/useBulkEdit'
-import { bulkEditTouches, pruneSelection, toggleSelection } from '@/lib/bulk-selection'
+import { pruneSelection, toggleSelection } from '@/lib/bulk-selection'
+import { touchesWorkData } from '@/lib/workQueries'
 
 const keys = ['A-1', 'A-2', 'A-3', 'A-4', 'A-5']
 const none = { selected: new Set<string>(), anchor: null }
@@ -53,9 +54,9 @@ describe('pruneSelection', () => {
   })
 })
 
-describe('bulkEditTouches', () => {
+describe('touchesWorkData', () => {
   it('matches the lists, boards, sprint screens and the edited items, nothing else', () => {
-    const touches = bulkEditTouches('acme', ['A-1'])
+    const touches = touchesWorkData('acme', ['A-1'])
     for (const key of [
       ['acme', 'PROJ', 'items', '', '', 'number:desc', 1],
       ['acme', 'team-1', 'items', 'backlog', '', '', {}],

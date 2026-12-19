@@ -10,11 +10,17 @@ import SprintVelocityChart from '@/components/sprints/SprintVelocityChart.vue'
 import { getTeam, type Team } from '@/api/teams'
 import AppShell from '@/components/shell/AppShell.vue'
 import { useToast } from '@/composables/useToast'
+import { useProjectRealtime } from '@/composables/useProjectRealtime'
 import { lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 
 const props = defineProps<{ slug: string; projectKey: string; teamId: string }>()
 const client = useQueryClient()
 const toast = useToast()
+// Someone else's sprint or item change refreshes the list, its progress and the velocity chart.
+useProjectRealtime(
+  () => props.slug,
+  () => props.projectKey,
+)
 const dialogOpen = ref(false)
 const editing = ref<Sprint | null>(null)
 const starting = ref<Sprint | null>(null)

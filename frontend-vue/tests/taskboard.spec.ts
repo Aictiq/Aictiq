@@ -1,13 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   moveTaskboardTask,
+  moveWithFreshVersion,
   readTaskboardColumns,
+  TaskChangedError,
   taskboardColumns,
   writeTaskboardColumns,
 } from '@/lib/taskboard'
 import type { SprintTaskboard } from '@/api/sprints'
 import type { WorkItem } from '@/api/items'
+import { ConflictError } from '@/utils/api'
 
 const task = (id: string, stateId = 'todo'): WorkItem => ({
   id,
@@ -92,5 +95,59 @@ describe('taskboard columns preference', () => {
     })
     expect(next.rows[0]!.cells[1]!.tasks[0]!.stateId).toBe('todo')
     expect(next.rows[0]!.cells[1]!.remainingHours).toBe(3)
+  })
+})
+
+describe('moveWithFreshVersion', () => {
+  const conflict = () =>
+    new ConflictError(409, 'Conflict', { detail: 'The item was modified by someone else.' })
+
+  it('moves with the version the board showed when nobody saved first', async () => {
+    const move = vi.fn(async (version: number) => version)
+    const latest = vi.fn(async () => 9)
+
+    await expect(moveWithFreshVersion(3, move, latest)).resolves.toBe(3)
+    expect(move).toHaveBeenCalledTimes(1)
+    expect(latest).not.toHaveBeenCalled()
+  })
+
+  it('retries once with the fresh version when someone saved the task first', async () => {
+    const move = vi.fn(async (version: number) => {
+      if (version === 3) throw conflict()
+      return version
+    })
+
+    await expect(moveWithFreshVersion(3, move, async () => 4)).resolves.toBe(4)
+    expect(move.mock.calls).toEqual([[3], [4]])
+  })
+
+  it('does not retry a refusal: same version, so not a stale board', async () => {
+    const refusal = conflict()
+    const move = vi.fn(async () => {
+      throw refusal
+    })
+
+    await expect(moveWithFreshVersion(3, move, async () => 3)).rejects.toBe(refusal)
+    expect(move).toHaveBeenCalledTimes(1)
+  })
+
+  it('says the task changed when the fresh version fails too', async () => {
+    const move = vi.fn(async () => {
+      throw conflict()
+    })
+
+    const error = await moveWithFreshVersion(3, move, async () => 4).catch((reason) => reason)
+    expect(error).toBeInstanceOf(TaskChangedError)
+    expect(move).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves other failures alone', async () => {
+    const offline = new Error('offline')
+    const latest = vi.fn(async () => 4)
+
+    await expect(moveWithFreshVersion(3, async () => Promise.reject(offline), latest)).rejects.toBe(
+      offline,
+    )
+    expect(latest).not.toHaveBeenCalled()
   })
 })

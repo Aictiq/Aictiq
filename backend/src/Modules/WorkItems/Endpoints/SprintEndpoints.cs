@@ -534,6 +534,8 @@ public static class SprintEndpoints
                 capacity.DaysOff = entry.DaysOff;
             }
         }
+        // Capacity is on the backlog's sprint headers and the sprint page: tell them to refetch.
+        sprint.Changed(team.ProjectId, user.UserId!);
         await db.SaveChangesAsync(ct);
         return Results.Ok(await CapacityViewAsync(db, tenancy, directory, sprint, team, ct));
     }

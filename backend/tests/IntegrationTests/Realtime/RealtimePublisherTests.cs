@@ -86,6 +86,23 @@ public sealed class RealtimePublisherTests
         Assert.False(payload.ContainsKey("descriptionMarkdown"));
     }
 
+    [Fact]
+    public async Task deleted_items_are_published_to_their_project_without_ids_or_attachments()
+    {
+        var publisher = new RecordingPublisher();
+        var projectId = Guid.CreateVersion7();
+
+        await new WorkItemsDeletedRealtimeHandler(publisher).HandleAsync(
+            new WorkItemsDeleted(Guid.NewGuid(), projectId, [Guid.NewGuid()], ["attachments/secret.png"], "ada"), CancellationToken.None);
+
+        Assert.Equal(projectId, publisher.ProjectId);
+        Assert.Equal("items.changed", publisher.EventName);
+        var payload = Assert.IsType<Dictionary<string, object>>(publisher.Payload);
+        Assert.Empty(Assert.IsType<string[]>(payload["keys"]));
+        Assert.Equal("ada", payload["actorId"]);
+        Assert.Equal(["keys", "actorId"], payload.Keys);
+    }
+
     private sealed class RecordingPublisher : IRealtimePublisher
     {
         public Guid ProjectId { get; private set; }

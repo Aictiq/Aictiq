@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Hybrid;
 using Aictiq.Modules.Analytics.Domain;
 using Aictiq.Modules.Tenancy;
 using Aictiq.Modules.Tenancy.Domain;
@@ -41,8 +40,6 @@ public sealed record SprintHealthView(Guid SprintId, decimal PercentDone, int Da
 /// operational state stay at the HTTP boundary; Analytics owns the historical facts.</summary>
 public static class SprintMetricsEndpoints
 {
-    private static readonly HybridCacheEntryOptions CacheForOneMinute = new() { Expiration = TimeSpan.FromSeconds(60) };
-
     public static IEndpointRouteBuilder MapSprintMetricsEndpoints(this IEndpointRouteBuilder api)
     {
         var teams = api.MapGroup("/orgs/{orgSlug}/teams").WithTags("Analytics").RequireAuthorization();
@@ -53,11 +50,15 @@ public static class SprintMetricsEndpoints
         return api;
     }
 
-    public static string SprintCacheTag(Guid sprintId) => $"analytics:sprint:{sprintId}";
+    // Burndown and health are built per request, not cached. Both read the sprint's items as
+    // they stand, and a team in stand-up refetches them on every realtime push: a cached copy
+    // answered with the minute-old sprint. A per-process cache was also never invalidated in
+    // the API, because the Analytics handlers that evicted it run in Workers. Each build is a
+    // handful of indexed queries over one sprint.
 
     private static async Task<IResult> Burndown(Guid sprintId, string? unit, AnalyticsDbContext analytics,
         WorkItemsDbContext work, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user,
-        ICurrentTenant tenant, HybridCache cache, TimeProvider clock, CancellationToken ct)
+        TimeProvider clock, CancellationToken ct)
     {
         if (!TryUnit(unit, out var selected))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["unit"] = ["Choose points or hours."] });
@@ -65,11 +66,7 @@ public static class SprintMetricsEndpoints
         if (visible is null) return Results.NotFound();
         var (sprint, team) = visible.Value;
         var zone = await TeamCalendar.ZoneAsync(tenancy, team, ct);
-        var key = $"analytics:burndown:{tenant.OrganizationId}:{sprintId}:{selected}";
-        var value = await cache.GetOrCreateAsync(key, (analytics, work, sprint, team, zone, selected, clock),
-            static (state, token) => new ValueTask<SprintBurndownView>(BuildBurndownAsync(state.analytics, state.work,
-                state.sprint, state.team, state.zone, state.selected, state.clock, token)), CacheForOneMinute, tags: [SprintCacheTag(sprintId)], cancellationToken: ct);
-        return Results.Ok(value);
+        return Results.Ok(await BuildBurndownAsync(analytics, work, sprint, team, zone, selected, clock, ct));
     }
 
     private static async Task<IResult> Velocity(Guid teamId, AnalyticsDbContext analytics, WorkItemsDbContext work,
@@ -124,19 +121,13 @@ public static class SprintMetricsEndpoints
     }
 
     private static async Task<IResult> Health(Guid sprintId, WorkItemsDbContext work, TenancyDbContext tenancy,
-        IProjectAccess access, ICurrentUser user, TimeProvider clock, HybridCache cache, ICurrentTenant tenant,
-        IUserDirectory directory, CancellationToken ct)
+        IProjectAccess access, ICurrentUser user, TimeProvider clock, IUserDirectory directory, CancellationToken ct)
     {
         var visible = await FindVisibleSprintAsync(sprintId, work, tenancy, access, user, ct);
         if (visible is null) return Results.NotFound();
         var (sprint, team) = visible.Value;
         var zone = await TeamCalendar.ZoneAsync(tenancy, team, ct);
-        var key = $"analytics:health:{tenant.OrganizationId}:{sprintId}";
-        var value = await cache.GetOrCreateAsync(key, (work, sprint, team, zone, clock, directory),
-            static (state, token) => new ValueTask<SprintHealthView>(BuildHealthAsync(state.work, state.sprint,
-                state.team, state.zone, state.clock, state.directory, token)), CacheForOneMinute,
-            tags: [SprintCacheTag(sprintId)], cancellationToken: ct);
-        return Results.Ok(value);
+        return Results.Ok(await BuildHealthAsync(work, sprint, team, zone, clock, directory, ct));
     }
 
     /// <param name="zone">The team's zone (<see cref="TeamCalendar.ZoneAsync"/>): its days are the sprint's days.</param>

@@ -4,9 +4,11 @@ import { useQueryClient } from '@tanstack/vue-query'
 
 import { useToast } from '@/composables/useToast'
 import { useSessionStore } from '@/stores/session'
+import { touchesWorkData } from '@/lib/workQueries'
 import { createHubConnection } from '@/utils/realtime'
 
 interface ItemChanged { id: string; key: string; actorId: string; changedFields: string[] }
+interface ItemsChanged { keys: string[]; actorId: string }
 interface CommentAdded { itemId: string; commentId: string; actorId: string }
 interface RunChanged {
   runId: string
@@ -17,6 +19,9 @@ interface RunChanged {
   agentId?: string
   cancelRequested?: boolean
 }
+
+/** How long a push waits for the rest of its burst before the screens refetch. */
+export const REALTIME_BATCH_MS = 100
 
 /**
  * Keeps a project view fresh without trusting pushes as a data source. Hub messages are
@@ -43,11 +48,19 @@ export function useProjectRealtime(
   const session = useSessionStore()
   let connection: HubConnection | null = null
 
-  function invalidate(kind: 'items' | 'item' | 'board' | 'sprint', itemKey?: string) {
-    void client.invalidateQueries({
-      predicate: (query) => query.queryKey.some((part) =>
-        typeof part === 'string' && (part === kind || part === 'items' || part === 'board' || part === 'sprint' || part === itemKey)),
-    })
+  // Pushes come in bursts: a bulk edit of fifty items is fifty item pushes and a summary, a
+  // sprint completion moves its unfinished work. Each invalidation cancels and restarts the
+  // refetches of the one before, so the pushes of one moment are folded into one.
+  const pendingKeys = new Set<string>()
+  let flush: ReturnType<typeof setTimeout> | null = null
+  function invalidate(...itemKeys: (string | null | undefined)[]) {
+    for (const key of itemKeys) if (key) pendingKeys.add(key)
+    flush ??= setTimeout(() => {
+      flush = null
+      const touches = touchesWorkData(toValue(organizationSlug), [...pendingKeys])
+      pendingKeys.clear()
+      void client.invalidateQueries({ predicate: (query) => touches(query.queryKey) })
+    }, REALTIME_BATCH_MS)
   }
 
   async function start() {
@@ -56,13 +69,13 @@ export function useProjectRealtime(
     connection = createHubConnection('/hubs/projects')
 
     connection.on('item.changed', (event: ItemChanged) => {
-      invalidate('items', event.key)
+      invalidate(event.key)
       // The viewer's own save comes back through the hub too; the save already said so.
       if (toValue(openItemKey) !== event.key || event.actorId === session.user?.id) return
       toast.activity(`${nameOf?.(event.actorId) ?? 'Someone else'} updated this item.`)
     })
     connection.on('comment.added', (event: CommentAdded) => {
-      invalidate('item', event.itemId)
+      invalidate(event.itemId)
       if (toValue(openItemKey)) void client.invalidateQueries({ queryKey: [toValue(organizationSlug), toValue(openItemKey), 'comments'] })
     })
     connection.on('comment.reactions.changed', (event: { itemKey: string }) => {
@@ -71,12 +84,15 @@ export function useProjectRealtime(
     connection.on('comment.changed', (event: { itemKey: string; commentId: string }) => {
       void client.invalidateQueries({ queryKey: [toValue(organizationSlug), event.itemKey, 'comments'] })
     })
-    connection.on('board.moved', (event: ItemChanged) => { onBoardMoved?.(event); invalidate('board', event.key) })
-    connection.on('sprint.changed', () => invalidate('sprint'))
+    // A bulk edit, or a deletion: one message for many items.
+    connection.on('items.changed', (event: ItemsChanged) => invalidate(...event.keys))
+    connection.on('board.moved', (event: ItemChanged) => { onBoardMoved?.(event); invalidate(event.key) })
+    // A sprint's dates, state or capacity: its lists, backlog headers and sprint page.
+    connection.on('sprint.changed', () => invalidate())
     // A dispatch claims the item for its agent and a finish releases it, so the item and
     // its lists go stale with every run change; the run's own screens refetch too.
     connection.on('run.changed', (event: RunChanged) => {
-      invalidate('items', event.itemKey ?? undefined)
+      invalidate(event.itemKey)
       void client.invalidateQueries({
         predicate: (query) => query.queryKey.includes('runs') || query.queryKey.includes(event.runId),
       })
@@ -96,6 +112,9 @@ export function useProjectRealtime(
   }
 
   async function stop() {
+    if (flush) clearTimeout(flush)
+    flush = null
+    pendingKeys.clear()
     const active = connection
     connection = null
     if (active && active.state !== HubConnectionState.Disconnected) await active.stop()

@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/vue-query'
 import type { WorkItem } from '@/api/items'
 import { bulkUpdateItems, type BulkItemSet } from '@/api/templates'
 import { useToast } from '@/composables/useToast'
-import { bulkEditTouches, pruneSelection, toggleSelection } from '@/lib/bulk-selection'
+import { pruneSelection, toggleSelection } from '@/lib/bulk-selection'
+import { touchesWorkData } from '@/lib/workQueries'
 import { replaceListedItem } from '@/lib/inline-edits'
 
 /**
@@ -109,7 +110,7 @@ export function useBulkEdit(options: {
             .map((result) => `${result.key}: ${result.detail ?? 'not changed'}`)
             .join(' ') + (failed.length > 3 ? ` And ${failed.length - 3} more.` : ''),
         )
-      const touches = bulkEditTouches(
+      const touches = touchesWorkData(
         options.slug(),
         targets.map((item) => item.key),
       )

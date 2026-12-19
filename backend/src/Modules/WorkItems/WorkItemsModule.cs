@@ -79,6 +79,8 @@ public static class WorkItemsModule
         services.AddScoped<IDomainEventHandler<RunFinished>, RunFinishedHandler>();
         services.AddScoped<IDomainEventHandler<RunMentionRefused>, RunMentionRefusedHandler>();
         services.AddScoped<IDomainEventHandler<ItemChanged>, ItemChangedRealtimeHandler>();
+        services.AddScoped<IDomainEventHandler<ItemsBulkUpdated>, ItemsBulkUpdatedRealtimeHandler>();
+        services.AddScoped<IDomainEventHandler<WorkItemsDeleted>, WorkItemsDeletedRealtimeHandler>();
         services.AddHostedService<AttachmentCleanupService>();
         services.AddHostedService<StaleClaimReleaseService>();
         services.AddHostedService<SprintEndingReminderService>();

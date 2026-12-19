@@ -34,11 +34,24 @@ public sealed class OutboxProcessor(
 {
     public const string MeterName = "Aictiq.Outbox";
 
+    /// <summary>
+    /// NOTIFYed by a statement trigger on shared.outbox_messages, so it is delivered when the
+    /// writing transaction commits. It wakes the processor at once: an item edit's realtime
+    /// push goes through here, and people watching a board should not wait for the next poll.
+    /// The poll stays as the fallback for a missed notification or a dropped LISTEN.
+    /// </summary>
+    public const string Channel = "aictiq_outbox";
+
     private const int BatchSize = 50;
     private const int MaxAttempts = 10;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
 
     private static readonly Meter Meter = new(MeterName);
+
+    private readonly SemaphoreSlim _wake = new(0, 1);
+    // A failed message is retried by the next batch. Wake-ups must not shorten that retry
+    // interval, or a busy instance would burn a transient failure's attempts in a second.
+    private bool _failedInLastBatch;
 
     private static readonly Counter<long> DeadLettered = Meter.CreateCounter<long>(
         "outbox.messages.dead_lettered",
@@ -57,6 +70,7 @@ public sealed class OutboxProcessor(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var listening = ListenAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             var processed = 0;
@@ -78,7 +92,8 @@ public sealed class OutboxProcessor(
             {
                 try
                 {
-                    await Task.Delay(PollInterval, stoppingToken);
+                    if (_failedInLastBatch) await Task.Delay(PollInterval, stoppingToken);
+                    else await _wake.WaitAsync(PollInterval, stoppingToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -86,6 +101,41 @@ public sealed class OutboxProcessor(
                 }
             }
         }
+        await listening;
+    }
+
+    /// <summary>
+    /// Holds a LISTEN connection and turns each notification into one wake-up. The semaphore
+    /// counts at most one, so a burst of commits during a batch wakes the loop once more.
+    /// </summary>
+    private async Task ListenAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await using var connection = await dataSource.OpenConnectionAsync(stoppingToken);
+                connection.Notification += (_, _) => Wake();
+                await using (var listen = new NpgsqlCommand($"LISTEN {Channel}", connection))
+                    await listen.ExecuteNonQueryAsync(stoppingToken);
+                // Rows committed before the LISTEN took hold are only seen by the poll otherwise.
+                Wake();
+                while (!stoppingToken.IsCancellationRequested) await connection.WaitAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "LISTEN {Channel} interrupted; polling every {Interval} until it reconnects in 5 s", Channel, PollInterval);
+                try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+    }
+
+    private void Wake()
+    {
+        try { _wake.Release(); }
+        catch (SemaphoreFullException) { }
     }
 
     public async Task<int> ProcessPendingAsync(CancellationToken cancellationToken)
@@ -94,6 +144,7 @@ public sealed class OutboxProcessor(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         var batch = new List<(Guid Id, string Type, string Payload)>();
+        _failedInLastBatch = false;
         await using (var select = new NpgsqlCommand(
             $"""
              SELECT id, type, payload FROM shared.outbox_messages
@@ -136,6 +187,7 @@ public sealed class OutboxProcessor(
             catch (Exception ex)
             {
                 Failed.Add(1, new KeyValuePair<string, object?>("event.type", typeName));
+                _failedInLastBatch = true;
 
                 // The attempt counter is incremented and evaluated in one statement, so
                 // dead-lettering can't be lost to a race between two processor instances.

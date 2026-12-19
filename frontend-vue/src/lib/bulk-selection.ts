@@ -1,5 +1,3 @@
-import type { QueryKey } from '@tanstack/vue-query'
-
 export interface BulkSelection {
   selected: Set<string>
   /** The row the last plain or shift click started from; a shift click extends from it. */
@@ -43,27 +41,4 @@ export function pruneSelection(state: BulkSelection, keys: readonly string[]): B
     selected: new Set(kept),
     anchor: state.anchor && listed.has(state.anchor) ? state.anchor : null,
   }
-}
-
-/**
- * Every cached query a bulk edit can make stale: the item lists, backlogs, boards, sprint
- * screens (lists, capacity, burndown, report, health, taskboard), velocity, children and the
- * edited items' own detail. Their keys grew up independently, so this matches on the parts
- * they share rather than on one prefix.
- */
-export function bulkEditTouches(slug: string, itemKeys: readonly string[]) {
-  const heads = new Set(['board', 'taskboard', 'burndown', 'sprint-report', 'sprint-health'])
-  const parts = new Set([
-    'items',
-    'sprint',
-    'capacity',
-    'velocity',
-    'children',
-    'item-board',
-    ...itemKeys,
-  ])
-  return (key: QueryKey) =>
-    key.includes(slug) &&
-    ((typeof key[0] === 'string' && heads.has(key[0])) ||
-      key.some((part) => typeof part === 'string' && parts.has(part)))
 }

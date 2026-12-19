@@ -3,14 +3,12 @@ using Aictiq.Modules.Analytics.Domain;
 using Aictiq.Modules.WorkItems.Contracts;
 using Aictiq.SharedKernel.Events;
 using Aictiq.SharedKernel.Tenancy;
-using Microsoft.Extensions.Caching.Hybrid;
-using Aictiq.Modules.Analytics.Endpoints;
 
 namespace Aictiq.Modules.Analytics.Events;
 
 /// <summary>Consumes WorkItems' durable stream.  The database keys, rather than in-memory
 /// de-duplication, make replay after an outbox retry safe.</summary>
-internal sealed class TransitionAnalyticsEventHandler(AnalyticsDbContext db, AmbientCurrentTenant tenant, HybridCache cache) : IDomainEventHandler<WorkItemTransitioned>
+internal sealed class TransitionAnalyticsEventHandler(AnalyticsDbContext db, AmbientCurrentTenant tenant) : IDomainEventHandler<WorkItemTransitioned>
 {
     public async Task HandleAsync(WorkItemTransitioned @event, CancellationToken cancellationToken)
     {
@@ -24,7 +22,6 @@ internal sealed class TransitionAnalyticsEventHandler(AnalyticsDbContext db, Amb
             SprintId = @event.SprintId, ActorId = @event.ActorId, At = @event.OccurredAt
         });
         await SaveIdempotentlyAsync(db, cancellationToken);
-        if (@event.SprintId is { } sprintId) await cache.RemoveByTagAsync(SprintMetricsEndpoints.SprintCacheTag(sprintId), cancellationToken);
     }
 
     internal static async Task SaveIdempotentlyAsync(AnalyticsDbContext db, CancellationToken cancellationToken)
@@ -34,7 +31,7 @@ internal sealed class TransitionAnalyticsEventHandler(AnalyticsDbContext db, Amb
     }
 }
 
-internal sealed class ScopeAnalyticsEventHandler(AnalyticsDbContext db, AmbientCurrentTenant tenant, HybridCache cache) : IDomainEventHandler<SprintScopeChanged>
+internal sealed class ScopeAnalyticsEventHandler(AnalyticsDbContext db, AmbientCurrentTenant tenant) : IDomainEventHandler<SprintScopeChanged>
 {
     public async Task HandleAsync(SprintScopeChanged @event, CancellationToken cancellationToken)
     {
@@ -46,17 +43,5 @@ internal sealed class ScopeAnalyticsEventHandler(AnalyticsDbContext db, AmbientC
             RemainingHours = @event.RemainingHours, At = @event.At ?? @event.OccurredAt
         });
         await TransitionAnalyticsEventHandler.SaveIdempotentlyAsync(db, cancellationToken);
-        await cache.RemoveByTagAsync(SprintMetricsEndpoints.SprintCacheTag(@event.SprintId), cancellationToken);
     }
-}
-
-/// <summary>
-/// A sprint completed, reopened or re-dated reads differently at once (a completed sprint's
-/// burndown and health stand on its recorded outcome), so its cached metrics go. In-process,
-/// where the change was made: the scope events that also clear them arrive later, through Workers.
-/// </summary>
-internal sealed class SprintChangedAnalyticsCacheHandler(HybridCache cache) : IDomainEventHandler<SprintChanged>
-{
-    public async Task HandleAsync(SprintChanged @event, CancellationToken cancellationToken) =>
-        await cache.RemoveByTagAsync(SprintMetricsEndpoints.SprintCacheTag(@event.SprintId), cancellationToken);
 }
