@@ -232,6 +232,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.HasIndex(x => new { x.TeamId, x.State }).HasDatabaseName("ix_sprints_team_state");
             b.HasIndex(x => new { x.TeamId, x.StartsOn }).HasDatabaseName("ix_sprints_team_starts_on");
             b.Property(x => x.ExternalRef).HasMaxLength(256);
+            b.Property(x => x.CommittedPoints).HasPrecision(10, 2); b.Property(x => x.CompletedPoints).HasPrecision(10, 2); b.Property(x => x.CarriedOverPoints).HasPrecision(10, 2);
             b.HasIndex(x => new { x.TeamId, x.ExternalRef }).IsUnique().HasFilter("external_ref IS NOT NULL").HasDatabaseName("ux_sprints_team_external_ref");
             b.ToTable(t => t.HasCheckConstraint("ck_sprints_dates", "ends_on > starts_on"));
         });

@@ -42,6 +42,7 @@ import {
   listItemAncestors,
   listItemChildren,
   listWatchers,
+  moveItem,
   releaseItem,
   reparentItem,
   transitionItem,
@@ -55,6 +56,7 @@ import {
 import { boardMove, getBoard } from '@/api/boards'
 import { listMembers } from '@/api/members'
 import { listTeams } from '@/api/teams'
+import { listSprints } from '@/api/sprints'
 import { avatarUrl } from '@/api/profile'
 import { addItemLabel, listLabels, removeItemLabel, type Label } from '@/api/labels'
 import { listItemRuns, listRuns, type Run } from '@/api/runs'
@@ -504,6 +506,30 @@ const changingAssignee = ref(false)
 const assigneeError = ref<string | null>(null)
 const changingTeam = ref(false)
 const teamError = ref<string | null>(null)
+// ── Sprint ──────────────────────────────────────────────────────────────────────────
+// Any open sprint of the item's team, not only the current and next one the backlog shows,
+// so work can be planned several sprints ahead from the item itself.
+const changingSprint = ref(false)
+const sprintError = ref<string | null>(null)
+const teamSprints = useQuery({
+  queryKey: computed(() => [props.slug, currentItem.value?.teamId, 'sprint', 'sprints']),
+  queryFn: () => listSprints(props.slug, currentItem.value!.teamId!),
+  enabled: computed(() => currentItem.value?.teamId != null),
+})
+const currentSprint = computed(() =>
+  (teamSprints.data.value ?? []).find((sprint) => sprint.id === currentItem.value?.sprintId),
+)
+const sprintOptions = computed(() =>
+  (teamSprints.data.value ?? [])
+    .filter((sprint) => sprint.state !== 'completed')
+    .sort((a, b) => a.startsOn.localeCompare(b.startsOn)),
+)
+// Finished work of a completed sprint is that sprint's history and stays in it.
+const sprintLocked = computed(
+  () =>
+    currentSprint.value?.state === 'completed' &&
+    (currentItem.value?.stateCategory === 'completed' || currentItem.value?.stateCategory === 'removed'),
+)
 // ── Labels ──────────────────────────────────────────────────────────────────────────
 // Applied one at a time through the item-scoped endpoints, which leave the item's version
 // alone, so labelling never races a pending title or description edit into a 409.
@@ -995,6 +1021,38 @@ async function changeTeam(event: Event) {
     select.value = currentItem.value?.teamId ?? ''
   } finally {
     changingTeam.value = false
+  }
+}
+async function changeSprint(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const current = currentItem.value
+  const sprintId = select.value || null
+  if (!current || current.sprintId === sprintId || changingSprint.value || !mayLabel.value) return
+  changingSprint.value = true
+  sprintError.value = null
+  try {
+    const updated = await moveItem(
+      props.slug,
+      current.key,
+      sprintId ? { sprintId, version: current.version } : { removeSprint: true, version: current.version },
+    )
+    client.setQueryData<WorkItem>([props.slug, props.itemKey], updated)
+    await Promise.all([
+      invalidateLists(current),
+      client.invalidateQueries({ queryKey: [props.slug, current.teamId, 'sprint'] }),
+      client.invalidateQueries({ queryKey: ['taskboard', props.slug] }),
+      client.invalidateQueries({
+        predicate: (query) => query.queryKey[0] === props.slug && query.queryKey[2] === 'children',
+      }),
+    ])
+  } catch (error) {
+    const problem = toApiError(error)
+    sprintError.value =
+      Object.values(problem.fieldErrors).flat()[0] ?? problem.problem?.detail ?? problem.title
+    if (problem.status === 409) await item.refetch()
+    select.value = currentItem.value?.sprintId ?? ''
+  } finally {
+    changingSprint.value = false
   }
 }
 async function changeAssignee(event: Event) {
@@ -2207,6 +2265,31 @@ function logged(updated: TimeTrackingItem) {
         <p v-if="changingTeam" class="text-muted-foreground mt-1 text-xs">Updating team…</p>
         <p v-else-if="teamError || teamsFailed" role="alert" class="text-destructive mt-1 text-xs">
           {{ teamError ?? 'Teams could not be loaded.' }}
+        </p>
+      </div>
+      <div v-if="currentItem.teamId" class="rounded-md border p-3">
+        <label for="item-sprint" class="font-label">Sprint</label>
+        <select
+          id="item-sprint"
+          :value="currentItem.sprintId ?? ''"
+          class="border-input bg-background mt-2 w-full rounded border px-2 py-1.5 text-sm disabled:opacity-50"
+          :disabled="!mayLabel || changingSprint || teamSprints.isPending.value || sprintLocked"
+          @change="changeSprint"
+        >
+          <option value="">Backlog (no sprint)</option>
+          <option v-if="currentSprint?.state === 'completed'" :value="currentSprint.id">
+            {{ currentSprint.name }} (completed)
+          </option>
+          <option v-for="sprint in sprintOptions" :key="sprint.id" :value="sprint.id">
+            {{ sprint.name }}{{ sprint.state === 'active' ? ' (active)' : '' }}
+          </option>
+        </select>
+        <p v-if="sprintLocked" class="text-muted-foreground mt-1 text-xs">
+          Finished in a completed sprint; it stays in that sprint's history.
+        </p>
+        <p v-if="changingSprint" class="text-muted-foreground mt-1 text-xs">Moving…</p>
+        <p v-else-if="sprintError" role="alert" class="text-destructive mt-1 text-xs">
+          {{ sprintError }}
         </p>
       </div>
       <div class="rounded-md border p-3">

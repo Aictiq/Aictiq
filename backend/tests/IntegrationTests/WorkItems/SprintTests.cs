@@ -160,6 +160,158 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
         Assert.Equal("Frozen", unchanged.Name);
     }
 
+    [Fact]
+    public async Task completing_carries_open_work_to_a_new_next_sprint_keeps_cancelled_work_and_records_the_outcome()
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, "Sprint 7", new DateOnly(2030, 3, 4), new DateOnly(2030, 3, 18));
+        var done = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Done", points: 5), team.Id, sprint.Id, UserId);
+        var open = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Open", points: 3), team.Id, sprint.Id, UserId);
+        var cancelled = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Cancelled", points: 2), team.Id, sprint.Id, UserId);
+        (await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
+        await SetStateAsync(done, WorkflowStateCategory.Completed);
+        await SetStateAsync(cancelled, WorkflowStateCategory.Removed);
+
+        var both = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/complete",
+            new CompleteSprintRequest(null, true, true), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
+        var completed = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/complete",
+            new CompleteSprintRequest(null, MoveUnfinishedToNextSprint: true), ApiTestContext.Json, CancellationToken);
+        completed.EnsureSuccessStatusCode();
+        var view = (await completed.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+
+        // Cancelled work is closed: it neither follows the team nor holds progress below 100%.
+        Assert.Equal(new SprintOutcome(3, 10, 1, 5, 1, 3), view.Outcome);
+        Assert.Equal(1, view.Progress.TotalItems);
+        var sprints = (await Client.GetFromJsonAsync<List<SprintView>>($"/api/v1/orgs/work-items/teams/{team.Id}/sprints", ApiTestContext.Json, CancellationToken))!;
+        var next = Assert.Single(sprints, x => x.State == SprintState.Planned);
+        Assert.Equal("Sprint 8", next.Name);
+        Assert.Equal(new DateOnly(2030, 3, 18), next.StartsOn);
+        Assert.Equal(next.Id, (await GetItemAsync(open.Key)).SprintId);
+        Assert.Equal(sprint.Id, (await GetItemAsync(cancelled.Key)).SprintId);
+
+        var report = (await Client.GetFromJsonAsync<SprintReportView>($"/api/v1/orgs/work-items/sprints/{sprint.Id}/report", ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(SprintItemOutcome.Completed, report.Items.Single(x => x.Key == done.Key).Outcome);
+        Assert.Equal(SprintItemOutcome.CarriedOver, report.Items.Single(x => x.Key == open.Key).Outcome);
+        Assert.Equal(SprintItemOutcome.Cancelled, report.Items.Single(x => x.Key == cancelled.Key).Outcome);
+        Assert.Equal(1, report.CancelledItems);
+        Assert.Equal(0, report.AddedAfterStartItems);
+    }
+
+    [Fact]
+    public async Task points_estimated_after_planning_are_what_the_sprint_committed_to()
+    {
+        // Teams drag work in first and estimate in planning; the commitment is the estimate at start.
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, "Estimate later", new DateOnly(2030, 4, 1), new DateOnly(2030, 4, 15));
+        var item = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Unestimated"), team.Id, sprint.Id, UserId);
+        await SetPointsAsync(item, 8);
+        var started = await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/start", null, CancellationToken);
+        started.EnsureSuccessStatusCode();
+        var view = (await started.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(1, view.Outcome!.CommittedItems);
+        Assert.Equal(8, view.Outcome.CommittedPoints);
+
+        var added = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Mid-sprint", points: 3), team.Id, sprint.Id, UserId);
+        var report = (await Client.GetFromJsonAsync<SprintReportView>($"/api/v1/orgs/work-items/sprints/{sprint.Id}/report", ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(1, report.AddedAfterStartItems);
+        Assert.True(report.Items.Single(x => x.Key == added.Key).AddedAfterStart);
+        Assert.False(report.Items.Single(x => x.Key == item.Key).AddedAfterStart);
+    }
+
+    [Fact]
+    public async Task an_active_sprint_can_be_renamed_and_extended_and_a_planned_one_deleted()
+    {
+        var team = await TeamAsync();
+        var active = await CreateSprintAsync(team.Id, "Running", new DateOnly(2030, 6, 3), new DateOnly(2030, 6, 17));
+        var planned = await CreateSprintAsync(team.Id, "Later", new DateOnly(2030, 6, 24), new DateOnly(2030, 7, 8));
+        var item = await AssignAsync(await CreateAsync(WorkItemType.Bug, "Planned work"), team.Id, planned.Id, UserId);
+        active = (await (await Client.PostAsync($"/api/v1/orgs/work-items/sprints/{active.Id}/start", null, CancellationToken)).Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+
+        var renamed = await Client.PatchAsJsonAsync($"/api/v1/orgs/work-items/sprints/{active.Id}",
+            new UpdateSprintRequest("Running late", "Ship the importer", null, new DateOnly(2030, 6, 21), null, active.Version), ApiTestContext.Json, CancellationToken);
+        renamed.EnsureSuccessStatusCode();
+        active = (await renamed.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(("Running late", "Ship the importer", new DateOnly(2030, 6, 21)), (active.Name, active.Goal, active.EndsOn));
+
+        var restart = await Client.PatchAsJsonAsync($"/api/v1/orgs/work-items/sprints/{active.Id}",
+            new UpdateSprintRequest(null, null, new DateOnly(2030, 6, 4), null, null, active.Version), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, restart.StatusCode);
+        var overlapping = await Client.PatchAsJsonAsync($"/api/v1/orgs/work-items/sprints/{active.Id}",
+            new UpdateSprintRequest(null, null, null, new DateOnly(2030, 6, 30), null, active.Version), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, overlapping.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.DeleteAsync($"/api/v1/orgs/work-items/sprints/{active.Id}", CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.DeleteAsync($"/api/v1/orgs/work-items/sprints/{planned.Id}", CancellationToken)).StatusCode);
+        Assert.Null((await GetItemAsync(item.Key)).SprintId);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync($"/api/v1/orgs/work-items/sprints/{planned.Id}", CancellationToken)).StatusCode);
+    }
+
+    [Fact]
+    public async Task tasks_follow_their_story_into_and_out_of_sprints()
+    {
+        var team = await TeamAsync();
+        var first = await CreateSprintAsync(team.Id, "Tasks one", new DateOnly(2030, 8, 5), new DateOnly(2030, 8, 19));
+        var second = await CreateSprintAsync(team.Id, "Tasks two", new DateOnly(2030, 8, 19), new DateOnly(2030, 9, 2));
+        var story = await AssignAsync(await CreateAsync(WorkItemType.Story, "Story"), team.Id, first.Id, UserId);
+        var task = await CreateAsync(WorkItemType.Task, "Task", story.Id);
+        Assert.Equal(first.Id, task.SprintId);
+        // The taskboard row carries the story itself, so it can be closed there.
+        var board = await Client.GetFromJsonAsync<TaskboardView>($"/api/v1/orgs/work-items/sprints/{first.Id}/taskboard", ApiTestContext.Json, CancellationToken);
+        var row = Assert.Single(board!.Rows);
+        Assert.Equal(story.Key, row.Parent!.Key);
+        Assert.Contains(row.Cells.SelectMany(x => x.Tasks), x => x.Key == task.Key);
+
+        story = await GetItemAsync(story.Key);
+        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/items/{story.Key}/move", new MoveItemRequest(null, null, second.Id, null, null, story.Version), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        Assert.Equal(second.Id, (await GetItemAsync(task.Key)).SprintId);
+
+        story = await GetItemAsync(story.Key);
+        var backlog = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/bulk",
+            new BulkUpdateItemsRequest([story.Key], new BulkItemSet(null, null, null, null, null, null, null, RemoveSprint: true), new Dictionary<string, uint> { [story.Key] = story.Version }), ApiTestContext.Json, CancellationToken);
+        backlog.EnsureSuccessStatusCode();
+        Assert.Null((await GetItemAsync(story.Key)).SprintId);
+        Assert.Null((await GetItemAsync(task.Key)).SprintId);
+    }
+
+    [Fact]
+    public async Task capacity_without_a_user_is_a_validation_error()
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, "No user", new DateOnly(2030, 10, 7), new DateOnly(2030, 10, 21));
+        var response = await Client.PutAsJsonAsync($"/api/v1/orgs/work-items/sprints/{sprint.Id}/capacity",
+            new UpdateSprintCapacityRequest([new SprintCapacityMemberRequest(null, 6, 0)]), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Sprint 7", "Sprint 8")]
+    [InlineData("Sprint 09", "Sprint 10")]
+    [InlineData("Q3 kickoff", "CORE 2030-01-01")]
+    public void the_next_sprint_counts_on_from_the_last_one(string name, string expected) =>
+        Assert.Equal(expected, SprintEndpoints.NextName(name, "CORE", new DateOnly(2030, 1, 1)));
+
+    private async Task<TeamView> TeamAsync() =>
+        (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
+
+    private async Task<WorkItemView> GetItemAsync(string key) =>
+        (await Client.GetFromJsonAsync<WorkItemView>(ItemPath(key), ApiTestContext.Json, CancellationToken))!;
+
+    private async Task SetStateAsync(WorkItemView item, WorkflowStateCategory category)
+    {
+        var state = (await WorkflowsAsync()).Single(x => x.IsDefault).States.First(x => x.Category == category);
+        item = await GetItemAsync(item.Key);
+        (await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/projects/{Project.Key}/items/bulk",
+            new BulkUpdateItemsRequest([item.Key], new BulkItemSet(state.Id, null, null, null, null, null, null), new Dictionary<string, uint> { [item.Key] = item.Version }), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+    }
+
+    private async Task SetPointsAsync(WorkItemView item, decimal points)
+    {
+        item = await GetItemAsync(item.Key);
+        (await Client.PatchAsJsonAsync(ItemPath(item.Key), new UpdateWorkItemRequest(item.Type, item.Title, item.DescriptionMarkdown, item.StateId, item.Priority,
+            item.AssigneeId, item.TeamId, item.ParentId, points, item.EstimateHours, item.RemainingHours, item.CompletedHours, item.DueDate, null, item.Version), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+    }
+
     private async Task<SprintView> CreateSprintAsync(Guid teamId, string name, DateOnly startsOn, DateOnly endsOn)
     {
         var response = await Client.PostAsJsonAsync($"/api/v1/orgs/work-items/teams/{teamId}/sprints", new CreateSprintRequest(name, null, startsOn, endsOn), ApiTestContext.Json, CancellationToken);

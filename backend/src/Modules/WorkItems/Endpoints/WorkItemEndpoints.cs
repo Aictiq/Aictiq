@@ -55,7 +55,7 @@ public sealed record BacklogNode(WorkItemView Item, IReadOnlyList<BacklogNode> C
 /// </summary>
 public sealed record TeamBacklogView(IReadOnlyList<WorkItemView> CurrentSprint, IReadOnlyList<WorkItemView> NextSprint, IReadOnlyList<WorkItemView> Backlog, int CurrentSprintCount, int NextSprintCount, int BacklogCount);
 public sealed record BulkItemSet(Guid? StateId, string? AssigneeId, WorkItemPriority? Priority, Guid? TeamId,
-    Guid? SprintId, IReadOnlyList<Guid>? AddLabels, IReadOnlyList<Guid>? RemoveLabels);
+    Guid? SprintId, IReadOnlyList<Guid>? AddLabels, IReadOnlyList<Guid>? RemoveLabels, bool RemoveSprint = false);
 public sealed record BulkUpdateItemsRequest(IReadOnlyList<string>? Keys, BulkItemSet? Set, IReadOnlyDictionary<string, uint>? Versions);
 public sealed record BulkItemResult(string Key, int Status, string? Detail, WorkItemView? Item);
 public sealed record BulkUpdateItemsResponse(IReadOnlyList<BulkItemResult> Results);
@@ -225,6 +225,12 @@ public static class WorkItemEndpoints
         var item = new WorkItem { OrganizationId = tenant.OrganizationId!.Value, ProjectId = project.Id, ProjectKey = project.Key, Number = number, Type = request.Type, Title = request.Title!.Trim(), DescriptionMarkdown = markdown, DescriptionHtml = Render(markdown), StateId = state, Priority = request.Priority ?? WorkItemPriority.None, TeamId = teamId, ParentId = request.ParentId, Rank = await ItemRanking.AfterLastAsync(db, project.Id, ct), Points = request.Points, EstimateHours = request.EstimateHours, RemainingHours = request.RemainingHours ?? (request.Type is WorkItemType.Task or WorkItemType.Bug ? request.EstimateHours : null), CompletedHours = request.CompletedHours, DueDate = request.DueDate, CreatedBy = user.UserId!, CreatedAt = now, UpdatedAt = now };
         item.Assign(request.AssigneeId, user.UserId!, now);
         db.Items.Add(item);
+        // A task created under a story that is in an open sprint is part of that sprint's
+        // work; left in the backlog it would be missing from the taskboard and capacity.
+        if (item.Type == WorkItemType.Task && item.ParentId is { } parentId
+            && await db.Items.Where(x => x.Id == parentId && x.TeamId == item.TeamId && x.SprintId != null).Select(x => x.SprintId).FirstOrDefaultAsync(ct) is { } parentSprint
+            && await db.Sprints.AnyAsync(x => x.Id == parentSprint && x.State != SprintState.Completed, ct))
+        { item.SprintId = parentSprint; await SprintEndpoints.LogScopeAsync(db, item, null, parentSprint, now, ct); }
         if (request.LabelIds is { Count: > 0 })
             foreach (var labelId in request.LabelIds.Distinct())
                 db.ItemLabels.Add(new ItemLabel { OrganizationId = tenant.OrganizationId!.Value, ItemId = item.Id, LabelId = labelId, AddedAt = now, AddedBy = user.UserId! });
@@ -344,6 +350,11 @@ public static class WorkItemEndpoints
                     results.Add(new BulkItemResult(key, StatusCodes.Status409Conflict, "The item was modified by someone else.", null));
                     continue;
                 }
+                if ((set.SprintId is { } s0 && s0 != item.SprintId || set.RemoveSprint || set.TeamId is { } t0 && t0 != item.TeamId) && await SprintEndpoints.IsSprintHistoryAsync(db, item, ct))
+                {
+                    results.Add(new BulkItemResult(key, StatusCodes.Status422UnprocessableEntity, SprintEndpoints.SprintHistoryMessage, null));
+                    continue;
+                }
                 if (set.SprintId is { } requestedSprintId && !await db.Sprints.AnyAsync(x => x.Id == requestedSprintId && x.TeamId == (set.TeamId ?? item.TeamId) && x.State != SprintState.Completed, ct))
                 {
                     results.Add(new BulkItemResult(key, StatusCodes.Status422UnprocessableEntity, "The sprint must be open and belong to the item's team.", null));
@@ -389,7 +400,7 @@ public static class WorkItemEndpoints
     }
 
     private static bool HasChanges(BulkItemSet set) => set.StateId is not null || set.AssigneeId is not null ||
-        set.Priority is not null || set.TeamId is not null || set.SprintId is not null || set.AddLabels is not null || set.RemoveLabels is not null;
+        set.Priority is not null || set.TeamId is not null || set.SprintId is not null || set.RemoveSprint || set.AddLabels is not null || set.RemoveLabels is not null;
 
     private static async Task<string?> ValidateBulkLabelsAsync(WorkItemsDbContext db, Guid projectId, BulkItemSet set, CancellationToken ct)
     {
@@ -411,7 +422,8 @@ public static class WorkItemEndpoints
         }
         if (set.Priority is { } priority && item.Priority != priority) { item.Priority = priority; changed = true; }
         if (set.TeamId is { } teamId && item.TeamId != teamId) { var oldSprintId = item.SprintId; item.TeamId = teamId; item.SprintId = null; await SprintEndpoints.LogScopeAsync(db, item, oldSprintId, null, now, ct); changed = true; }
-        if (set.SprintId is { } sprintId && item.SprintId != sprintId) { var oldSprintId = item.SprintId; item.SprintId = sprintId; await SprintEndpoints.LogScopeAsync(db, item, oldSprintId, sprintId, now, ct); changed = true; }
+        if (set.SprintId is { } sprintId && item.SprintId != sprintId) { var oldSprintId = item.SprintId; item.SprintId = sprintId; await SprintEndpoints.LogScopeAsync(db, item, oldSprintId, sprintId, now, ct); await SprintEndpoints.MoveChildrenAsync(db, item, oldSprintId, sprintId, now, ct); changed = true; }
+        else if (set.RemoveSprint && set.SprintId is null && item.SprintId is { } leaving) { item.SprintId = null; await SprintEndpoints.LogScopeAsync(db, item, leaving, null, now, ct); await SprintEndpoints.MoveChildrenAsync(db, item, leaving, null, now, ct); changed = true; }
 
         if (set.AddLabels is not null || set.RemoveLabels is not null)
         {
@@ -468,6 +480,7 @@ public static class WorkItemEndpoints
         var uploads = request.DescriptionMarkdown is null ? LinkedUploads.None
             : await linkedUploads.CheckAsync(item.ProjectId, user.UserId!, request.DescriptionMarkdown, item.DescriptionMarkdown, ct);
         if (uploads.Refusal("descriptionMarkdown") is { } refused) return refused;
+        if (request.TeamId != item.TeamId && await SprintEndpoints.IsSprintHistoryAsync(db, item, ct)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["teamId"] = [SprintEndpoints.SprintHistoryMessage] });
         var updatedAt = clock.GetUtcNow();
         item.Type = type; item.Title = request.Title?.Trim() ?? item.Title; if (request.DescriptionMarkdown is not null) { item.DescriptionMarkdown = request.DescriptionMarkdown; item.DescriptionHtml = Render(request.DescriptionMarkdown); }
         // A state change here must still go through Transition() - this endpoint sets the
@@ -479,7 +492,7 @@ public static class WorkItemEndpoints
             var targetState = await db.WorkflowStates.FirstAsync(x => x.Id == requestedStateId, ct);
             item.Transition(targetState.Id, targetState.Category, user.UserId!, updatedAt);
         }
-        item.Priority = request.Priority ?? item.Priority; var oldSprintId = item.SprintId; var oldTeamId = item.TeamId; item.TeamId = request.TeamId; if (oldSprintId is not null && oldTeamId != item.TeamId) { item.SprintId = null; await SprintEndpoints.LogScopeAsync(db, item, oldSprintId, null, updatedAt, ct); } item.ParentId = request.ParentId; item.Points = request.Points; item.EstimateHours = request.EstimateHours; item.RemainingHours = request.RemainingHours; item.CompletedHours = request.CompletedHours; item.DueDate = request.DueDate; item.UpdatedAt = updatedAt;
+        item.Priority = request.Priority ?? item.Priority; var oldSprintId = item.SprintId; var oldTeamId = item.TeamId; item.TeamId = request.TeamId; if (oldSprintId is not null && oldTeamId != item.TeamId) { item.SprintId = null; await SprintEndpoints.LogScopeAsync(db, item, oldSprintId, null, updatedAt, ct); } item.ParentId = request.ParentId; var oldPoints = item.Points; item.Points = request.Points; await SprintEndpoints.RescopePointsAsync(db, item, oldPoints, updatedAt, ct); item.EstimateHours = request.EstimateHours; item.RemainingHours = request.RemainingHours; item.CompletedHours = request.CompletedHours; item.DueDate = request.DueDate; item.UpdatedAt = updatedAt;
         item.Assign(request.AssigneeId, user.UserId!, updatedAt);
         await ItemWatcherRules.AddAsync(db, item, item.AssigneeId, ItemWatchReason.Assignee, updatedAt, ct);
         // null/absent leaves labels untouched; [] clears them. Diffed against the current
@@ -670,6 +683,8 @@ public static class WorkItemEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({item.ProjectId.ToString()}))", ct);
         db.ChangeTracker.Clear(); item = await FindWritable(db, access, user, itemKey, ct); if (item is null) return Results.NotFound(); if (item.Version != request.Version) return Conflict();
+        if ((request.TeamId is not null && request.TeamId != item.TeamId || (request.SprintId is not null || request.RemoveSprint) && request.SprintId != item.SprintId) && await SprintEndpoints.IsSprintHistoryAsync(db, item, ct))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["sprintId"] = [SprintEndpoints.SprintHistoryMessage] });
         if (request.AfterKey is not null && request.BeforeKey is not null && request.AfterKey.Equals(request.BeforeKey, StringComparison.OrdinalIgnoreCase)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["afterKey"] = ["The neighbours must be different."] });
         var after = request.AfterKey is null ? null : await FindVisible(db, access, user, request.AfterKey, ct);
         var before = request.BeforeKey is null ? null : await FindVisible(db, access, user, request.BeforeKey, ct);
@@ -679,7 +694,7 @@ public static class WorkItemEndpoints
         while (await db.Items.AnyAsync(x => x.ProjectId == item.ProjectId && x.Id != item.Id && x.Rank == rank, ct)) rank = ItemRanking.Between(rank, before?.Rank);
         db.Entry(item).Property(x => x.Version).OriginalValue = request.Version; item.Rank = rank; item.UpdatedAt = clock.GetUtcNow();
         if (request.TeamId is not null && item.TeamId != request.TeamId) { var oldSprint = item.SprintId; item.TeamId = request.TeamId; item.SprintId = request.SprintId; await SprintEndpoints.LogScopeAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct); }
-        else if ((request.SprintId is not null || request.RemoveSprint) && item.SprintId != request.SprintId) { var oldSprint = item.SprintId; item.SprintId = request.SprintId; await SprintEndpoints.LogScopeAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct); }
+        else if ((request.SprintId is not null || request.RemoveSprint) && item.SprintId != request.SprintId) { var oldSprint = item.SprintId; item.SprintId = request.SprintId; await SprintEndpoints.LogScopeAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct); await SprintEndpoints.MoveChildrenAsync(db, item, oldSprint, item.SprintId, item.UpdatedAt, ct); }
         if (request.ParentKey is not null) { var parent = await FindVisible(db, access, user, request.ParentKey, ct); if (parent is null) return Results.NotFound(); var error = await ValidateParentAsync(db, item.Id, item.Type, parent.Id, item.ProjectId, ct); if (error is not null) return InvalidParent(error); item.ParentId = parent.Id; }
         item.Moved(user.UserId!);
         try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); } catch (DbUpdateConcurrencyException) { return Conflict(); }

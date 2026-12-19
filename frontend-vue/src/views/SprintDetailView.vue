@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { CheckCircle2, Plus, Save } from '@lucide/vue'
+import { CheckCircle2, Pencil, Play, Plus, Save } from '@lucide/vue'
 
 import { boardMove, getBoard } from '@/api/boards'
 import { createItem, editItem, getItem, type WorkItem } from '@/api/items'
@@ -9,14 +9,21 @@ import { listWorkflows } from '@/api/workflows'
 import {
   completeSprint,
   getSprintCapacity,
+  getSprintReport,
   getSprintTaskboard,
   listSprints,
+  startSprint,
   updateSprintCapacity,
+  type SprintCapacityMember,
   type Sprint,
 } from '@/api/sprints'
 import AppShell from '@/components/shell/AppShell.vue'
+import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
+import { getTeam } from '@/api/teams'
+import { lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 import { useItemModal } from '@/composables/useItemModal'
 import { useToast } from '@/composables/useToast'
+import { useProjectRealtime } from '@/composables/useProjectRealtime'
 import { moveTaskboardTask, taskboardColumns } from '@/lib/taskboard'
 import ChartCard from '@/components/analytics/ChartCard.vue'
 import { getBurndown, getSprintHealth } from '@/api/analytics'
@@ -26,14 +33,17 @@ const props = defineProps<{ slug: string; projectKey: string; teamId: string; sp
 const client = useQueryClient()
 const toast = useToast()
 const itemModal = useItemModal()
-const tab = ref<'taskboard' | 'capacity' | 'insights'>('taskboard')
+const tab = ref<'taskboard' | 'capacity' | 'insights' | 'report'>('taskboard')
 const burndownUnit = ref<'points' | 'hours'>('points')
 const dragged = ref<WorkItem | null>(null)
 const creatingFor = ref<string | null>(null)
 const newTaskTitle = ref('')
 const creating = ref(false)
 const completing = ref(false)
-const carryTo = ref('backlog')
+// Where unfinished work goes on completion: 'next' (the next planned sprint, created when
+// there is none), 'backlog', or a specific open sprint's id.
+const carryTo = ref('next')
+const editingSprint = ref(false)
 
 const sprintQuery = useQuery({
   queryKey: computed(() => [props.slug, props.teamId, 'sprint', 'sprints']),
@@ -53,38 +63,102 @@ const boardQuery = useQuery({
   enabled: computed(() => Boolean(props.slug && props.teamId)),
   queryFn: () => getBoard(props.slug, props.teamId, { take: 0 }),
 })
-const taskboardKey = computed(() => ['taskboard', props.slug, props.sprintId])
+// Every sprint query key carries 'sprint': realtime pushes invalidate on that part.
+const taskboardKey = computed(() => ['taskboard', props.slug, props.sprintId, 'sprint'])
 const taskboard = useQuery({
   queryKey: taskboardKey,
   queryFn: () => getSprintTaskboard(props.slug, props.sprintId),
 })
-const capacityKey = computed(() => ['capacity', props.slug, props.sprintId])
+const capacityKey = computed(() => ['capacity', props.slug, props.sprintId, 'sprint'])
 const capacity = useQuery({
   queryKey: capacityKey,
   queryFn: () => getSprintCapacity(props.slug, props.sprintId),
 })
 const columns = computed(() => taskboardColumns(taskboard.data.value))
 const taskboardRows = computed(() => taskboard.data.value?.rows ?? [])
+// Edited in a local copy: query data is read-only, and writing into it silently did nothing.
+const capacityDraft = ref<SprintCapacityMember[]>([])
+watch(
+  () => capacity.data.value,
+  (data) => {
+    capacityDraft.value = (data?.members ?? []).map((member) => ({ ...member }))
+  },
+  { immediate: true },
+)
 const capacityData = computed(() => capacity.data.value)
-const burndown = useQuery({ queryKey: computed(() => ['burndown', props.slug, props.sprintId, burndownUnit.value]), queryFn: () => getBurndown(props.slug, props.sprintId, burndownUnit.value) })
-const health = useQuery({ queryKey: computed(() => ['sprint-health', props.slug, props.sprintId]), queryFn: () => getSprintHealth(props.slug, props.sprintId) })
+useProjectRealtime(
+  () => props.slug,
+  () => props.projectKey,
+)
+const activeSprintExists = computed(() =>
+  (sprintQuery.data.value ?? []).some((entry) => entry.state === 'active'),
+)
+const burndown = useQuery({
+  queryKey: computed(() => ['burndown', props.slug, props.sprintId, burndownUnit.value, 'sprint']),
+  queryFn: () => getBurndown(props.slug, props.sprintId, burndownUnit.value),
+})
+const health = useQuery({
+  queryKey: computed(() => ['sprint-health', props.slug, props.sprintId, 'sprint']),
+  queryFn: () => getSprintHealth(props.slug, props.sprintId),
+})
 const burndownData = computed(() => burndown.data.value?.days ?? [])
 const healthData = computed(() => health.data.value)
 const burndownLoading = computed(() => burndown.isLoading.value)
+const team = useQuery({
+  queryKey: computed(() => ['team', props.slug, props.projectKey, props.teamId]),
+  queryFn: () => getTeam(props.slug, props.projectKey, props.teamId),
+})
+const report = useQuery({
+  queryKey: computed(() => ['sprint-report', props.slug, props.sprintId, 'sprint']),
+  enabled: computed(() => tab.value === 'report'),
+  queryFn: () => getSprintReport(props.slug, props.sprintId),
+})
+const reportGroups = computed(() => {
+  const items = report.data.value?.items ?? []
+  return (
+    [
+      ['completed', 'Completed'],
+      ['open', 'Still open'],
+      ['carriedOver', 'Carried over'],
+      ['cancelled', 'Cancelled'],
+      ['removedMidSprint', 'Removed during the sprint'],
+    ] as const
+  )
+    .map(([outcome, label]) => ({
+      outcome,
+      label,
+      items: items.filter((x) => x.outcome === outcome),
+    }))
+    .filter((group) => group.items.length)
+})
+const unfinished = computed(() => {
+  const progress = sprint.value?.progress
+  return progress
+    ? {
+        items: progress.totalItems - progress.completedItems,
+        points: progress.pointsTotal - progress.pointsDone,
+      }
+    : { items: 0, points: 0 }
+})
+const timing = computed(() => {
+  const current = sprint.value
+  if (!current) return ''
+  if (current.state === 'completed') return 'Completed'
+  if (current.state === 'planned') return `Planned · ${current.daysLeft} days long`
+  return current.daysLeft === 1 ? 'Last day' : `${current.daysLeft} days left`
+})
 const openSprints = computed(() =>
   (sprintQuery.data.value ?? []).filter(
     (entry) => entry.id !== props.sprintId && entry.state !== 'completed',
   ),
 )
 
-function percent(done: number, total: number) {
-  return total ? Math.round((done / total) * 100) : 0
-}
 async function invalidate() {
   await Promise.all([
     client.invalidateQueries({ queryKey: taskboardKey.value }),
     client.invalidateQueries({ queryKey: capacityKey.value }),
     client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'sprint'] }),
+    client.invalidateQueries({ queryKey: ['sprint-report', props.slug, props.sprintId] }),
   ])
 }
 function targetState(cell: { category: string | null }) {
@@ -141,13 +215,12 @@ async function createTask(parentKey: string) {
   }
 }
 async function saveCapacity() {
-  const data = capacity.data.value
-  if (!data) return
+  if (!capacity.data.value) return
   try {
     await updateSprintCapacity(
       props.slug,
       props.sprintId,
-      data.members.map((member) => ({
+      capacityDraft.value.map((member) => ({
         userId: member.userId,
         hoursPerDay: Number(member.hoursPerDay),
         daysOff: Number(member.daysOff),
@@ -159,6 +232,31 @@ async function saveCapacity() {
     toast.saveFailed(error, 'Capacity could not be saved.')
   }
 }
+async function changeParentState(parent: WorkItem, event: Event) {
+  const select = event.target as HTMLSelectElement
+  if (!select.value || select.value === parent.stateId) return
+  try {
+    await editItem(props.slug, parent, { stateId: select.value })
+    await invalidate()
+  } catch (error) {
+    select.value = parent.stateId
+    toast.error(error, 'The state could not be changed.')
+    await invalidate()
+  }
+}
+async function start() {
+  try {
+    await startSprint(props.slug, props.sprintId)
+    await invalidate()
+    toast.success('Sprint started.')
+  } catch (error) {
+    toast.error(error, 'The sprint could not be started.')
+  }
+}
+function openComplete() {
+  carryTo.value = 'next'
+  completing.value = true
+}
 async function complete() {
   try {
     await completeSprint(
@@ -166,7 +264,9 @@ async function complete() {
       props.sprintId,
       carryTo.value === 'backlog'
         ? { moveUnfinishedToBacklog: true }
-        : { moveUnfinishedTo: carryTo.value },
+        : carryTo.value === 'next'
+          ? { moveUnfinishedToNextSprint: true }
+          : { moveUnfinishedTo: carryTo.value },
     )
     completing.value = false
     await invalidate()
@@ -192,34 +292,52 @@ async function complete() {
             <p class="text-muted-foreground mt-1 text-sm">
               {{ sprint.goal || 'No sprint goal set.' }}
             </p>
+            <p class="text-muted-foreground mt-1 text-xs">
+              {{ sprint.startsOn }} – {{ lastDayOf(sprint.endsOn) }}
+            </p>
           </div>
           <div class="text-right text-sm">
-            <strong>{{ sprint.daysLeft }} days left</strong>
+            <strong>{{ timing }}</strong>
             <p class="text-muted-foreground">
               {{ sprint.progress.remainingHours }}h remaining · {{ sprint.progress.pointsDone }}/{{
                 sprint.progress.pointsTotal
               }}
               points
             </p>
-            <button
-              v-if="sprint.state === 'active'"
-              class="border-input mt-2 inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
-              @click="completing = true"
-            >
-              <CheckCircle2 class="size-4" /> Complete sprint
-            </button>
+            <div class="mt-2 flex justify-end gap-2">
+              <button
+                class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
+                @click="editingSprint = true"
+              >
+                <Pencil class="size-4" /> Edit
+              </button>
+              <button
+                v-if="sprint.state === 'planned' && !activeSprintExists"
+                class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
+                @click="start"
+              >
+                <Play class="size-4" /> Start sprint
+              </button>
+              <button
+                v-if="sprint.state === 'active'"
+                class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
+                @click="openComplete"
+              >
+                <CheckCircle2 class="size-4" /> Complete sprint
+              </button>
+            </div>
           </div>
         </header>
         <div class="bg-muted mt-5 h-2 overflow-hidden rounded">
           <div
             class="bg-primary h-full"
             :style="{
-              width: `${percent(sprint.progress.completedItems, sprint.progress.totalItems)}%`,
+              width: `${sprintPercent(sprint)}%`,
             }"
           />
         </div>
         <p class="text-muted-foreground mt-1 text-right text-xs">
-          {{ sprint.progress.completedItems }}/{{ sprint.progress.totalItems }} items complete
+          {{ sprintDone(sprint).done }}/{{ sprintDone(sprint).total }} items complete
         </p>
         <nav class="border-border mt-6 flex gap-4 border-b" aria-label="Sprint detail tabs">
           <button
@@ -227,6 +345,7 @@ async function complete() {
               ['taskboard', 'Taskboard'],
               ['capacity', 'Capacity'],
               ['insights', 'Insights'],
+              ['report', 'Report'],
             ] as const"
             :key="entry[0]"
             class="border-b-2 px-1 py-2 text-sm"
@@ -266,9 +385,22 @@ async function complete() {
                     class="text-left hover:underline"
                     @click="itemModal.open(row.parentKey)"
                   >
-                    {{ row.name }}</button
-                  ><span v-else>{{ row.name }}</span
+                    {{ row.name }}</button><span v-else>{{ row.name }}</span
                   ><span class="text-muted-foreground ml-1 text-xs">{{ row.remainingHours }}h</span
+                  ><select
+                    v-if="row.parent && workflow.data.value"
+                    :value="row.parent.stateId"
+                    class="border-input bg-background mt-2 block w-full rounded border px-1.5 py-1 text-xs font-normal"
+                    :aria-label="`State of ${row.parent.key}`"
+                    @change="row.parent && changeParentState(row.parent, $event)"
+                  >
+                    <option
+                      v-for="state in workflow.data.value.states"
+                      :key="state.id"
+                      :value="state.id"
+                    >
+                      {{ state.name }}
+                    </option></select
                   ><button
                     v-if="row.parentKey"
                     class="text-primary mt-3 flex items-center gap-1 text-xs"
@@ -360,13 +492,16 @@ async function complete() {
           </div>
           <div class="border-border overflow-hidden rounded-lg border">
             <div
-              v-for="member in capacityData?.members"
+              v-for="member in capacityDraft"
               :key="member.userId"
               class="border-border grid gap-3 border-b p-4 last:border-b-0 md:grid-cols-[minmax(10rem,1fr)_7rem_7rem_minmax(12rem,1fr)] md:items-center"
             >
               <div>
-                <strong>{{ member.displayName }}</strong
-                ><span v-if="member.isAgent" class="text-muted-foreground ml-1 text-xs">Agent</span>
+                <strong>{{ member.displayName }}</strong><span
+                  v-if="member.isAgent"
+                  class="text-muted-foreground ml-1 text-xs"
+                  >Agent</span
+                >
               </div>
               <label class="text-sm"
                 >Hours/day<input
@@ -400,9 +535,150 @@ async function complete() {
             </div>
           </div>
         </section>
+        <section v-else-if="tab === 'report'" class="mt-5">
+          <p v-if="report.isError.value" class="text-destructive">
+            The report could not be loaded.
+          </p>
+          <p v-else-if="sprint.state === 'planned'" class="text-muted-foreground py-12 text-center">
+            The report starts when the sprint does.
+          </p>
+          <template v-else-if="report.data.value">
+            <dl class="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <div
+                v-for="tile in [
+                  [
+                    'Committed',
+                    report.data.value.outcome.committedItems,
+                    report.data.value.outcome.committedPoints,
+                  ],
+                  [
+                    'Added after start',
+                    report.data.value.addedAfterStartItems,
+                    report.data.value.addedAfterStartPoints,
+                  ],
+                  [
+                    'Removed after start',
+                    report.data.value.removedAfterStartItems,
+                    report.data.value.removedAfterStartPoints,
+                  ],
+                  [
+                    'Completed',
+                    sprint.state === 'completed'
+                      ? report.data.value.outcome.completedItems
+                      : sprint.progress.completedItems,
+                    sprint.state === 'completed'
+                      ? report.data.value.outcome.completedPoints
+                      : sprint.progress.pointsDone,
+                  ],
+                  [
+                    'Carried over',
+                    report.data.value.outcome.carriedOverItems,
+                    report.data.value.outcome.carriedOverPoints,
+                  ],
+                  ['Cancelled', report.data.value.cancelledItems, null],
+                ] as const"
+                :key="tile[0]"
+                class="border-border rounded-lg border p-3"
+              >
+                <dt class="text-muted-foreground text-xs">{{ tile[0] }}</dt>
+                <dd class="mt-1 text-lg font-semibold">
+                  {{ tile[1] ?? '–' }}
+                  <span v-if="tile[2] != null" class="text-muted-foreground text-sm font-normal"
+                    >· {{ tile[2] }} pts</span
+                  >
+                </dd>
+              </div>
+            </dl>
+            <div v-for="group in reportGroups" :key="group.outcome" class="mt-6">
+              <h2 class="text-sm font-medium">
+                {{ group.label }}
+                <span class="text-muted-foreground">({{ group.items.length }})</span>
+              </h2>
+              <ul class="border-border mt-2 divide-y rounded-lg border">
+                <li
+                  v-for="item in group.items"
+                  :key="item.id"
+                  class="flex items-center gap-3 px-3 py-2 text-sm"
+                >
+                  <button
+                    type="button"
+                    class="text-muted-foreground w-24 shrink-0 text-left hover:underline"
+                    @click="itemModal.open(item.key)"
+                  >
+                    {{ item.key }}
+                  </button>
+                  <span class="min-w-0 flex-1 truncate">{{ item.title }}</span>
+                  <span v-if="item.addedAfterStart" class="bg-muted rounded px-1.5 py-0.5 text-xs"
+                    >added mid-sprint</span
+                  >
+                  <span class="text-muted-foreground w-14 text-right">{{
+                    item.points != null ? `${item.points} pts` : ''
+                  }}</span>
+                </li>
+              </ul>
+            </div>
+          </template>
+          <p v-else class="text-muted-foreground py-12 text-center">Loading report…</p>
+        </section>
         <section v-else class="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
-          <div><div class="mb-3 flex justify-end gap-1"><button v-for="unit in ['points', 'hours'] as const" :key="unit" class="rounded px-3 py-1 text-sm capitalize" :class="burndownUnit === unit ? 'bg-primary text-primary-foreground' : 'bg-muted'" @click="burndownUnit = unit">{{ unit }}</button></div><ChartCard title="Burndown" :option="burndownOption(burndownData)" :loading="burndownLoading" :empty="!burndownData.length" :csv-rows="[['Date', 'Scope', 'Remaining', 'Completed', 'Ideal'], ...burndownData.map(day => [day.day, day.scope, day.remaining, day.completed, day.idealRemaining])]" /></div>
-          <aside class="border-border rounded-lg border p-4"><h2 class="font-medium">Sprint health</h2><dl class="mt-4 space-y-3 text-sm"><div class="flex justify-between"><dt>Done</dt><dd>{{ healthData?.percentDone ?? 0 }}%</dd></div><div class="flex justify-between"><dt>Blocked</dt><dd>{{ healthData?.blockedCount ?? 0 }}</dd></div><div class="flex justify-between"><dt>Unestimated</dt><dd>{{ healthData?.unestimatedCount ?? 0 }}</dd></div><div class="flex justify-between"><dt>Unassigned</dt><dd>{{ healthData?.unassignedCount ?? 0 }}</dd></div><div class="flex justify-between"><dt>Agent share</dt><dd>{{ healthData?.agentSharePercent ?? 0 }}%</dd></div><div v-if="healthData?.projectedCompletionOn" class="border-border border-t pt-3"><dt class="text-muted-foreground">Projected completion</dt><dd>{{ healthData.projectedCompletionOn }}</dd></div></dl></aside>
+          <div>
+            <div class="mb-3 flex justify-end gap-1">
+              <button
+                v-for="unit in ['points', 'hours'] as const"
+                :key="unit"
+                class="rounded px-3 py-1 text-sm capitalize"
+                :class="burndownUnit === unit ? 'bg-primary text-primary-foreground' : 'bg-muted'"
+                @click="burndownUnit = unit"
+              >
+                {{ unit }}
+              </button>
+            </div>
+            <ChartCard
+              title="Burndown"
+              :option="burndownOption(burndownData)"
+              :loading="burndownLoading"
+              :empty="!burndownData.length"
+              :csv-rows="[
+                ['Date', 'Scope', 'Remaining', 'Completed', 'Ideal'],
+                ...burndownData.map((day) => [
+                  day.day,
+                  day.scope,
+                  day.remaining,
+                  day.completed,
+                  day.idealRemaining,
+                ]),
+              ]"
+            />
+          </div>
+          <aside class="border-border rounded-lg border p-4">
+            <h2 class="font-medium">Sprint health</h2>
+            <dl class="mt-4 space-y-3 text-sm">
+              <div class="flex justify-between">
+                <dt>Done</dt>
+                <dd>{{ healthData?.percentDone ?? 0 }}%</dd>
+              </div>
+              <div class="flex justify-between">
+                <dt>Blocked</dt>
+                <dd>{{ healthData?.blockedCount ?? 0 }}</dd>
+              </div>
+              <div class="flex justify-between">
+                <dt>Unestimated</dt>
+                <dd>{{ healthData?.unestimatedCount ?? 0 }}</dd>
+              </div>
+              <div class="flex justify-between">
+                <dt>Unassigned</dt>
+                <dd>{{ healthData?.unassignedCount ?? 0 }}</dd>
+              </div>
+              <div class="flex justify-between">
+                <dt>Agent share</dt>
+                <dd>{{ healthData?.agentSharePercent ?? 0 }}%</dd>
+              </div>
+              <div v-if="healthData?.projectedCompletionOn" class="border-border border-t pt-3">
+                <dt class="text-muted-foreground">Projected completion</dt>
+                <dd>{{ healthData.projectedCompletionOn }}</dd>
+              </div>
+            </dl>
+          </aside>
         </section></template
       >
       <p v-else-if="sprintQuery.isError.value" class="text-destructive">
@@ -410,18 +686,34 @@ async function complete() {
       </p>
       <p v-else class="text-muted-foreground py-16 text-center">Loading sprint…</p>
     </main>
-    <div v-if="completing" class="bg-background/80 fixed inset-0 z-50 grid place-items-center p-4">
+    <div
+      v-if="completing"
+      class="bg-background/80 fixed inset-0 z-50 grid place-items-center p-4"
+      @keydown.esc="completing = false"
+    >
       <form
         class="bg-background border-border w-full max-w-md rounded-lg border p-5 shadow-xl"
         @submit.prevent="complete"
       >
         <h2 class="font-semibold">Complete sprint</h2>
-        <p class="text-muted-foreground mt-1 text-sm">Choose where unfinished work should go.</p>
+        <p class="text-muted-foreground mt-1 text-sm">
+          <template v-if="unfinished.items"
+            >{{ unfinished.items }} unfinished item(s), {{ unfinished.points }} points. Choose where
+            they go; finished and cancelled work stays in this sprint's report.</template
+          ><template v-else>All work in this sprint is finished.</template>
+        </p>
         <label class="mt-4 block text-sm font-medium"
           >Carry unfinished work to<select
             v-model="carryTo"
             class="border-input mt-1 w-full rounded border px-3 py-2"
           >
+            <option value="next">
+              {{
+                openSprints.some((x) => x.state === 'planned')
+                  ? 'The next sprint'
+                  : 'A new next sprint'
+              }}
+            </option>
             <option value="backlog">Backlog</option>
             <option v-for="target in openSprints" :key="target.id" :value="target.id">
               {{ target.name }}
@@ -441,5 +733,15 @@ async function complete() {
         </div>
       </form>
     </div>
+    <SprintFormDialog
+      v-if="sprint"
+      v-model:open="editingSprint"
+      :slug="slug"
+      :team-id="teamId"
+      :sprint="sprint"
+      :sprints="sprintQuery.data.value ?? []"
+      :sprint-length-days="team.data.value?.sprintLengthDays ?? 14"
+      @saved="invalidate"
+    />
   </AppShell>
 </template>

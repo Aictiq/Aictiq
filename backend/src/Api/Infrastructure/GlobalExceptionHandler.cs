@@ -61,6 +61,17 @@ public sealed class GlobalExceptionHandler(
                 (StatusCodes.Status409Conflict,
                  "A record with the same unique value already exists.", ProblemTypes.Conflict),
 
+            // Set-based writes (ExecuteUpdate) surface the same race without the EF wrapper.
+            PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } =>
+                (StatusCodes.Status409Conflict,
+                 "A record with the same unique value already exists.", ProblemTypes.Conflict),
+
+            // Exclusion constraints guard ranges, e.g. a team's sprints must not overlap.
+            DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation } }
+                or PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation } =>
+                (StatusCodes.Status409Conflict,
+                 "This overlaps an existing record, e.g. another sprint of the same team.", ProblemTypes.Conflict),
+
             // Referential-integrity races: the parent row was deleted between the
             // endpoint's lookup and the write, or a RESTRICT-ed lookup is still in use.
             // Both are "someone else changed the world under you" - a conflict, not a fault.

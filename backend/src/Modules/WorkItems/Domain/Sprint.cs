@@ -22,6 +22,16 @@ public sealed class Sprint : TenantEntity
     public DateTimeOffset? CompletedAt { get; set; }
     public uint Version { get; private set; }
 
+    // The sprint report's fixed points. Committed is taken when the sprint starts and the
+    // outcome when it completes: unfinished items leave a completed sprint, so its live
+    // contents can no longer say what was promised, done or carried over.
+    public int? CommittedItems { get; set; }
+    public decimal? CommittedPoints { get; set; }
+    public int? CompletedItems { get; set; }
+    public decimal? CompletedPoints { get; set; }
+    public int? CarriedOverItems { get; set; }
+    public decimal? CarriedOverPoints { get; set; }
+
     public void Complete(Guid? projectId = null) => Raise(new SprintCompleted(OrganizationId, Id, TeamId) { Name = Name, ProjectId = projectId });
     public void Started(Guid? projectId = null) => Raise(new SprintStarted(OrganizationId, Id, TeamId) { Name = Name, ProjectId = projectId });
     public void Changed(Guid projectId, string actorId) => Raise(new SprintChanged(projectId, Id, TeamId, actorId));

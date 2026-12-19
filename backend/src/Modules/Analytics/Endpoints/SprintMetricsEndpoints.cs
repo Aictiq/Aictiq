@@ -97,12 +97,19 @@ public static class SprintMetricsEndpoints
                 .Sum(x => x.Added ? x.Points ?? 0 : -(x.Points ?? 0));
             var completed = completions.Where(x => x.SprintId == sprint.Id).GroupBy(x => x.ItemId).Sum(group =>
                 LatestScopePoints(entries, group.Key, group.Min(x => x.At)) ?? 0);
-            return new SprintVelocity(sprint.Id, sprint.Name, sprint.StartsOn, sprint.EndsOn, committed, completed);
+            // Sprints completed since the outcome is recorded on the sprint use it: it holds the
+            // estimates as they were at start and at completion, not as first dragged in.
+            return new SprintVelocity(sprint.Id, sprint.Name, sprint.StartsOn, sprint.EndsOn,
+                sprint.CommittedPoints ?? committed, sprint.CompletedPoints ?? completed);
         }).ToList();
         var average = velocity.Count == 0 ? 0 : velocity.Average(x => x.CompletedPoints);
         var rolling = velocity.Take(3).ToList();
-        var next = await work.Sprints.AsNoTracking().Where(x => x.TeamId == teamId && x.State != SprintState.Completed)
-            .OrderBy(x => x.StartsOn).FirstOrDefaultAsync(ct);
+        // The forecast is for the sprint being planned; the active one only when nothing is.
+        // A stale planned sprint dated before the active one is leftover, not the next sprint.
+        var open = await work.Sprints.AsNoTracking().Where(x => x.TeamId == teamId && x.State != SprintState.Completed)
+            .OrderBy(x => x.StartsOn).ToListAsync(ct);
+        var active = open.FirstOrDefault(x => x.State == SprintState.Active);
+        var next = open.FirstOrDefault(x => x.State == SprintState.Planned && (active is null || x.StartsOn >= active.StartsOn)) ?? active ?? open.FirstOrDefault();
         VelocityForecast? forecast = null;
         if (next is not null)
         {

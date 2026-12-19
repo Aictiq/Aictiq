@@ -92,6 +92,8 @@ public sealed class WorkItem : TenantEntity, IAudited
     public void ClearLoggedHours() => LoggedHours = null;
 
     public void SprintScopeChanged(Guid sprintId, bool added) => Raise(new SprintScopeChanged(OrganizationId, sprintId, Id, added, Points, RemainingHours));
+    /// <summary>A scope entry with explicit values, for re-estimates of an item already in the sprint.</summary>
+    public void SprintScopeChanged(Guid sprintId, bool added, decimal? points, decimal? remainingHours) => Raise(new SprintScopeChanged(OrganizationId, sprintId, Id, added, points, remainingHours));
 
     public void Changed(string actorId, params string[] changedFields) =>
         Raise(new ItemChanged(OrganizationId, ProjectId, Id, Key, actorId, changedFields));

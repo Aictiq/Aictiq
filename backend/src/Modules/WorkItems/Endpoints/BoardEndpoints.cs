@@ -16,7 +16,9 @@ public sealed record BoardColumnView(Guid Id, string Name, IReadOnlyList<Guid> S
 public sealed record BoardView(Guid Id, Guid TeamId, BoardKind Kind, string Swimlane, IReadOnlyList<string> CardFields, IReadOnlyList<WorkItemType> Types, IReadOnlyList<BoardColumnView> Columns, uint Version);
 public sealed record UpdateBoardRequest(IReadOnlyList<BoardColumnConfig>? Columns, string? Swimlane, IReadOnlyList<string>? CardFields, IReadOnlyList<WorkItemType>? Types, uint Version);
 public sealed record TaskboardCellView(string Key, string Name, WorkflowStateCategory? Category, decimal RemainingHours, IReadOnlyList<WorkItemView> Tasks);
-public sealed record TaskboardRowView(string? ParentKey, string Name, decimal RemainingHours, IReadOnlyList<TaskboardCellView> Cells);
+/// <param name="Parent">The story or bug itself, so the taskboard can show and change its state: a team
+/// finishing a story's tasks must be able to close the story there too, or it is carried over.</param>
+public sealed record TaskboardRowView(string? ParentKey, string Name, decimal RemainingHours, IReadOnlyList<TaskboardCellView> Cells, WorkItemView? Parent = null);
 public sealed record TaskboardView(Guid SprintId, IReadOnlyList<TaskboardRowView> Rows, IReadOnlyList<TaskboardCellView> UnparentedTasks);
 
 public static class BoardEndpoints
@@ -145,7 +147,10 @@ public static class BoardEndpoints
         var parents = all.Where(x => x.Type is WorkItemType.Story or WorkItemType.Bug).ToList();
         var tasks = all.Where(x => x.Type == WorkItemType.Task).ToList();
         var grouped = tasks.Where(x => x.ParentId is not null).GroupBy(x => x.ParentId!.Value).ToDictionary(g => g.Key, g => g.ToList());
-        var rows = parents.Select(parent => new TaskboardRowView(parent.Key, parent.Title, grouped.GetValueOrDefault(parent.Id, []).Sum(x => x.RemainingHours ?? 0), Cells(grouped.GetValueOrDefault(parent.Id, []), views, states, requested))).ToList();
+        // A story or bug without tasks carries its own remaining hours.
+        var rows = parents.Select(parent => new TaskboardRowView(parent.Key, parent.Title,
+            grouped.TryGetValue(parent.Id, out var children) ? children.Sum(x => x.RemainingHours ?? 0) : parent.RemainingHours ?? 0,
+            Cells(grouped.GetValueOrDefault(parent.Id, []), views, states, requested), views[parent.Id])).ToList();
         var parentIds = parents.Select(x => x.Id).ToHashSet();
         var unparented = Cells(tasks.Where(x => x.ParentId is null || !parentIds.Contains(x.ParentId.Value)).ToList(), views, states, requested);
         return Results.Ok(new TaskboardView(sprint.Id, rows, unparented));

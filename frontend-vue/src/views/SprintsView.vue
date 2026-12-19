@@ -1,21 +1,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { CalendarPlus, Pencil, Play } from '@lucide/vue'
+import { CalendarPlus, Pencil, Play, Trash2 } from '@lucide/vue'
 
-import { createSprint, listSprints, startSprint, updateSprint, type Sprint } from '@/api/sprints'
+import { deleteSprint, listSprints, startSprint, type Sprint } from '@/api/sprints'
+import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
 import { getTeam, type Team } from '@/api/teams'
 import AppShell from '@/components/shell/AppShell.vue'
 import { useToast } from '@/composables/useToast'
+import { lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 
 const props = defineProps<{ slug: string; projectKey: string; teamId: string }>()
 const client = useQueryClient()
 const toast = useToast()
 const dialogOpen = ref(false)
-const saving = ref(false)
 const editing = ref<Sprint | null>(null)
-const form = ref({ name: '', goal: '', startsOn: '', endsOn: '', autoCreateNext: true })
-
 const team = useQuery<Team>({
   queryKey: computed(() => ['team', props.slug, props.projectKey, props.teamId]),
   queryFn: () => getTeam(props.slug, props.projectKey, props.teamId),
@@ -26,53 +25,16 @@ const sprints = useQuery({
 })
 const sprintList = computed(() => sprints.data.value ?? [])
 const teamName = computed(() => team.data.value?.name ?? 'Team')
+// Only one sprint per team runs at a time; offering Start on the others only leads to a 409.
+const activeSprintExists = computed(() => sprintList.value.some((x) => x.state === 'active'))
 
-function asDate(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
 function newForm() {
-  const starts = new Date()
-  const ends = new Date(starts)
-  ends.setDate(ends.getDate() + (team.data.value?.sprintLengthDays ?? 14))
-  form.value = {
-    name: '',
-    goal: '',
-    startsOn: asDate(starts),
-    endsOn: asDate(ends),
-    autoCreateNext: true,
-  }
   editing.value = null
   dialogOpen.value = true
 }
 function edit(sprint: Sprint) {
   editing.value = sprint
-  form.value = {
-    name: sprint.name,
-    goal: sprint.goal,
-    startsOn: sprint.startsOn,
-    endsOn: sprint.endsOn,
-    autoCreateNext: sprint.autoCreateNext,
-  }
   dialogOpen.value = true
-}
-async function save() {
-  if (!form.value.name.trim()) return
-  saving.value = true
-  try {
-    if (editing.value)
-      await updateSprint(props.slug, editing.value.id, {
-        ...form.value,
-        version: editing.value.version,
-      })
-    else await createSprint(props.slug, props.teamId, form.value)
-    dialogOpen.value = false
-    await client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'sprint'] })
-    toast.success(editing.value ? 'Sprint updated.' : 'Sprint created.')
-  } catch (error) {
-    toast.error(error, 'The sprint could not be saved.')
-  } finally {
-    saving.value = false
-  }
 }
 async function start(sprint: Sprint) {
   try {
@@ -83,10 +45,23 @@ async function start(sprint: Sprint) {
     toast.error(error, 'The sprint could not be started.')
   }
 }
-function progress(sprint: Sprint) {
-  return sprint.progress.totalItems
-    ? Math.round((sprint.progress.completedItems / sprint.progress.totalItems) * 100)
-    : 0
+async function remove(sprint: Sprint) {
+  const planned = sprint.progress.totalItems
+  if (
+    !window.confirm(
+      `Delete ${sprint.name}?` +
+        (planned ? ` Its ${planned} planned item(s) go back to the backlog.` : ''),
+    )
+  )
+    return
+  try {
+    await deleteSprint(props.slug, sprint.id)
+    await client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'sprint'] })
+    await client.invalidateQueries({ queryKey: [props.slug, props.teamId, 'items', 'backlog'] })
+    toast.success(`${sprint.name} deleted.`)
+  } catch (error) {
+    toast.error(error, 'The sprint could not be deleted.')
+  }
 }
 </script>
 
@@ -96,9 +71,7 @@ function progress(sprint: Sprint) {
       <header class="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 class="text-xl font-semibold">Sprints</h1>
-          <p class="text-muted-foreground text-sm">
-            {{ teamName }}’s planned and active iterations.
-          </p>
+          <p class="text-muted-foreground text-sm">{{ teamName }}’s sprints, newest first.</p>
         </div>
         <button
           class="bg-primary text-primary-foreground inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm"
@@ -126,16 +99,18 @@ function progress(sprint: Sprint) {
           </div>
           <div class="mt-4">
             <div class="text-muted-foreground flex justify-between text-xs">
-              <span>{{ sprint.progress.completedItems }}/{{ sprint.progress.totalItems }} done</span
-              ><span>{{ progress(sprint) }}%</span>
+              <span>{{ sprintDone(sprint).done }}/{{ sprintDone(sprint).total }} done</span
+              ><span>{{ sprintPercent(sprint) }}%</span>
             </div>
             <div class="bg-muted mt-1.5 h-2 overflow-hidden rounded">
-              <div class="bg-primary h-full" :style="{ width: `${progress(sprint)}%` }" />
+              <div class="bg-primary h-full" :style="{ width: `${sprintPercent(sprint)}%` }" />
             </div>
           </div>
           <p class="text-muted-foreground mt-3 text-xs">
-            {{ sprint.startsOn }} – {{ sprint.endsOn }} · {{ sprint.progress.remainingHours }}h
-            remaining
+            {{ sprint.startsOn }} – {{ lastDayOf(sprint.endsOn) }}
+            <template v-if="sprint.state !== 'completed'"
+              >· {{ sprint.progress.remainingHours }}h remaining</template
+            >
           </p>
           <div class="mt-4 flex gap-2">
             <RouterLink
@@ -143,18 +118,24 @@ function progress(sprint: Sprint) {
               :to="`/o/${slug}/p/${projectKey}/teams/${teamId}/sprints/${sprint.id}`"
               >Open</RouterLink
             ><button
-              v-if="sprint.state === 'planned'"
+              v-if="sprint.state === 'planned' && !activeSprintExists"
               class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-sm"
               @click="start(sprint)"
             >
               <Play class="size-3.5" /> Start</button
             ><button
-              v-if="sprint.state === 'planned'"
               class="text-muted-foreground ml-auto rounded p-1.5"
               :aria-label="`Edit ${sprint.name}`"
               @click="edit(sprint)"
             >
-              <Pencil class="size-4" />
+              <Pencil class="size-4" /></button
+            ><button
+              v-if="sprint.state === 'planned'"
+              class="text-muted-foreground hover:text-destructive rounded p-1.5"
+              :aria-label="`Delete ${sprint.name}`"
+              @click="remove(sprint)"
+            >
+              <Trash2 class="size-4" />
             </button>
           </div>
         </article>
@@ -166,71 +147,14 @@ function progress(sprint: Sprint) {
         </p>
       </div>
     </main>
-    <div v-if="dialogOpen" class="bg-background/80 fixed inset-0 z-50 grid place-items-center p-4">
-      <form
-        class="bg-background border-border w-full max-w-lg rounded-lg border p-5 shadow-xl"
-        @submit.prevent="save"
-      >
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <h2 class="font-semibold">{{ editing ? 'Edit sprint' : 'New sprint' }}</h2>
-            <p class="text-muted-foreground text-sm">Dates default to this team’s sprint length.</p>
-          </div>
-          <button
-            type="button"
-            class="text-muted-foreground"
-            aria-label="Close"
-            @click="dialogOpen = false"
-          >
-            ×
-          </button>
-        </div>
-        <label class="mt-5 block text-sm font-medium"
-          >Name<input
-            v-model="form.name"
-            required
-            maxlength="100"
-            class="border-input mt-1 w-full rounded border px-3 py-2 font-normal" /></label
-        ><label class="mt-3 block text-sm font-medium"
-          >Goal<textarea
-            v-model="form.goal"
-            class="border-input mt-1 min-h-20 w-full rounded border px-3 py-2 font-normal"
-          />
-        </label>
-        <div class="mt-3 grid grid-cols-2 gap-3">
-          <label class="text-sm font-medium"
-            >Starts<input
-              v-model="form.startsOn"
-              type="date"
-              required
-              class="border-input mt-1 w-full rounded border px-3 py-2 font-normal" /></label
-          ><label class="text-sm font-medium"
-            >Ends<input
-              v-model="form.endsOn"
-              type="date"
-              required
-              class="border-input mt-1 w-full rounded border px-3 py-2 font-normal"
-          /></label>
-        </div>
-        <label class="mt-3 flex items-center gap-2 text-sm"
-          ><input v-model="form.autoCreateNext" type="checkbox" /> Automatically create the next
-          sprint</label
-        >
-        <div class="mt-5 flex justify-end gap-2">
-          <button
-            type="button"
-            class="border-input rounded border px-3 py-2 text-sm"
-            @click="dialogOpen = false"
-          >
-            Cancel</button
-          ><button
-            class="bg-primary text-primary-foreground rounded px-3 py-2 text-sm"
-            :disabled="saving"
-          >
-            {{ saving ? 'Saving…' : 'Save sprint' }}
-          </button>
-        </div>
-      </form>
-    </div>
+    <SprintFormDialog
+      v-model:open="dialogOpen"
+      :slug="slug"
+      :team-id="teamId"
+      :sprint="editing"
+      :sprints="sprintList"
+      :sprint-length-days="team.data.value?.sprintLengthDays ?? 14"
+      @saved="client.invalidateQueries({ queryKey: [slug, teamId, 'sprint'] })"
+    />
   </AppShell>
 </template>

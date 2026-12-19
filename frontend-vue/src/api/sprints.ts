@@ -23,6 +23,51 @@ export interface Sprint {
   daysLeft: number
   progress: SprintProgress
   version: number
+  /** Fixed at start (committed) and completion (completed, carried over); null before. */
+  outcome: SprintOutcome | null
+}
+
+export interface SprintOutcome {
+  committedItems: number | null
+  committedPoints: number | null
+  completedItems: number | null
+  completedPoints: number | null
+  carriedOverItems: number | null
+  carriedOverPoints: number | null
+}
+
+export type SprintItemOutcome =
+  'completed' | 'carriedOver' | 'cancelled' | 'removedMidSprint' | 'open'
+
+export interface SprintReportItem {
+  id: string
+  key: string
+  title: string
+  type: string
+  points: number | null
+  stateCategory: string
+  outcome: SprintItemOutcome
+  addedAfterStart: boolean
+  nowInSprintId: string | null
+}
+
+export interface SprintReport {
+  sprintId: string
+  state: SprintState
+  outcome: SprintOutcome
+  addedAfterStartItems: number
+  addedAfterStartPoints: number
+  removedAfterStartItems: number
+  removedAfterStartPoints: number
+  cancelledItems: number
+  items: SprintReportItem[]
+}
+
+export interface CompleteSprint {
+  moveUnfinishedTo?: string
+  moveUnfinishedToBacklog?: boolean
+  /** The team's next planned sprint, created when there is none. */
+  moveUnfinishedToNextSprint?: boolean
 }
 
 export interface SprintCapacityMember {
@@ -50,6 +95,8 @@ export interface TaskboardRow {
   name: string
   remainingHours: number
   cells: TaskboardCell[]
+  /** The story or bug of the row, so its state can be changed on the taskboard. */
+  parent?: WorkItem | null
 }
 
 export interface SprintTaskboard {
@@ -118,11 +165,15 @@ export const updateSprint = (slug: string, sprintId: string, body: UpdateSprint)
 export const startSprint = (slug: string, sprintId: string) =>
   apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}/start`, { method: 'POST' })
 
-export const completeSprint = (
-  slug: string,
-  sprintId: string,
-  body: { moveUnfinishedTo?: string; moveUnfinishedToBacklog?: boolean },
-) => apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}/complete`, { method: 'POST', body })
+export const completeSprint = (slug: string, sprintId: string, body: CompleteSprint) =>
+  apiFetch<Sprint>(`/orgs/${slug}/sprints/${sprintId}/complete`, { method: 'POST', body })
+
+/** Only a planned sprint can be deleted; its items return to the backlog. */
+export const deleteSprint = (slug: string, sprintId: string) =>
+  apiFetch<void>(`/orgs/${slug}/sprints/${sprintId}`, { method: 'DELETE' })
+
+export const getSprintReport = (slug: string, sprintId: string) =>
+  apiFetch<SprintReport>(`/orgs/${slug}/sprints/${sprintId}/report`)
 
 export const getSprintCapacity = (slug: string, sprintId: string) =>
   apiFetch<SprintCapacity>(`/orgs/${slug}/sprints/${sprintId}/capacity`)
