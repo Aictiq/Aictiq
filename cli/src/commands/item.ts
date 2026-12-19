@@ -272,10 +272,10 @@ export function itemCommand(globals: () => GlobalOptions): Command {
         >('patch', '/api/v1/orgs/{orgSlug}/items/{itemKey}', {
           path: { orgSlug: await ctx.org(), itemKey },
           body: {
-            // PATCH is an absolute assignment for the nullable fields - an omitted
-            // `parentId` unparents the item, an omitted `assigneeId` unassigns it. So the
-            // body starts from what the item currently holds and the flags overwrite it;
-            // otherwise `--priority high` would quietly detach a story from its feature.
+            // The body starts from what the item currently holds and the flags overwrite
+            // it. PATCH is partial now, but an older server assigns every nullable field,
+            // so there an omitted `parentId` would unparent the item and `--priority high`
+            // would quietly detach a story from its feature.
             type: current.type,
             title: current.title,
             descriptionMarkdown: current.descriptionMarkdown,

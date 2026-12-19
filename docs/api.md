@@ -49,6 +49,14 @@ Mutable resources return a numeric `version`. Echo the most recently read versio
 `PATCH`, `PUT`, transition, and claim request. A `409 Conflict` means another writer won first:
 read the resource again, reconcile intentionally, then retry. Never retry a stale write blindly.
 
+`PATCH /api/v1/orgs/{slug}/items/{key}` is a partial update: a property left out of the body
+keeps its value, so `{ "points": 4, "version": 7 }` changes the points and nothing else. An
+explicit `null` clears `assigneeId`, `teamId`, `parentId`, `points`, `estimateHours`,
+`remainingHours`, `completedHours` or `dueDate`; on `type`, `title`, `descriptionMarkdown`,
+`stateId` and `priority` a `null` also means unchanged. `labelIds` replaces the labels when
+given, and `[]` removes them all. A new `teamId` takes the item out of its sprint; to change
+the sprint use `POST .../items/{key}/move`.
+
 ## Rate limits
 
 The default budget is 300 requests per minute per IP address, or per PAT when a bearer token is

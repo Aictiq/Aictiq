@@ -291,6 +291,96 @@ public sealed class SprintTests(PostgresFixture postgres, GarageFixture garage) 
     public void the_next_sprint_counts_on_from_the_last_one(string name, string expected) =>
         Assert.Equal(expected, SprintEndpoints.NextName(name, "CORE", new DateOnly(2030, 1, 1)));
 
+    [Fact]
+    public async Task a_partial_patch_changes_only_the_fields_it_names_and_rescopes_only_the_points()
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, "Partial", new DateOnly(2030, 3, 4), new DateOnly(2030, 3, 18));
+        var epic = await CreateAsync(WorkItemType.Epic, "Partial epic");
+        var bug = await CreateAsync(WorkItemType.Bug, "Partial bug", parentId: epic.Id, points: 2, remainingHours: 5, estimateHours: 6);
+        bug = await AssignAsync(bug, team.Id, sprint.Id, UserId);
+        bug = await PatchJsonAsync(bug.Key, $$"""{"dueDate":"2030-03-10","version":{{bug.Version}}}""");
+        var logged = await ScopeLogAsync(bug.Id);
+
+        var patched = await PatchJsonAsync(bug.Key, $$"""{"points":4,"version":{{bug.Version}}}""");
+
+        Assert.Equal(4, patched.Points);
+        Assert.Equal(team.Id, patched.TeamId);
+        Assert.Equal(sprint.Id, patched.SprintId);
+        Assert.Equal(epic.Id, patched.ParentId);
+        Assert.Equal(UserId, patched.AssigneeId);
+        Assert.Equal(6, patched.EstimateHours);
+        Assert.Equal(5, patched.RemainingHours);
+        Assert.Equal(new DateOnly(2030, 3, 10), patched.DueDate);
+        Assert.Equal(bug.Title, patched.Title);
+        Assert.Equal(bug.Priority, patched.Priority);
+        // Only the rescope: the old figure out, the new one in, and no removal from the sprint.
+        var rescoped = (await ScopeLogAsync(bug.Id)).Skip(logged.Count).ToList();
+        Assert.Equal([(SprintScopeChange.Added, (decimal?)4), (SprintScopeChange.Removed, 2)], rescoped.Select(x => (x.Change, x.Points)));
+        Assert.All(rescoped, x => Assert.Equal(sprint.Id, x.SprintId));
+    }
+
+    [Fact]
+    public async Task an_explicit_null_clears_a_field_and_a_whole_record_patch_still_assigns_every_field()
+    {
+        var team = await TeamAsync();
+        var sprint = await CreateSprintAsync(team.Id, "Clearing", new DateOnly(2030, 4, 1), new DateOnly(2030, 4, 15));
+        var epic = await CreateAsync(WorkItemType.Epic, "Clearing epic");
+        var bug = await CreateAsync(WorkItemType.Bug, "Clearing bug", parentId: epic.Id, points: 3, remainingHours: 4);
+        bug = await AssignAsync(bug, team.Id, sprint.Id, UserId);
+
+        var cleared = await PatchJsonAsync(bug.Key, $$"""{"assigneeId":null,"remainingHours":null,"parentId":null,"version":{{bug.Version}}}""");
+        Assert.Null(cleared.AssigneeId);
+        Assert.Null(cleared.RemainingHours);
+        Assert.Null(cleared.ParentId);
+        Assert.Equal(3, cleared.Points);
+        Assert.Equal(team.Id, cleared.TeamId);
+        Assert.Equal(sprint.Id, cleared.SprintId);
+        var logged = await ScopeLogAsync(bug.Id);
+
+        // Leaving the team still leaves its sprint, and the sprint logs the removal.
+        var teamless = await PatchJsonAsync(bug.Key, $$"""{"teamId":null,"version":{{cleared.Version}}}""");
+        Assert.Null(teamless.TeamId);
+        Assert.Null(teamless.SprintId);
+        var removed = Assert.Single((await ScopeLogAsync(bug.Id)).Skip(logged.Count));
+        Assert.Equal((SprintScopeChange.Removed, sprint.Id), (removed.Change, removed.SprintId));
+
+        // A null is validated like any other value: a Task cannot be cut loose from its parent.
+        var task = await CreateAsync(WorkItemType.Task, "Needs its parent", parentId: bug.Id);
+        var orphaned = await Client.PatchAsync(ItemPath(task.Key), Json($$"""{"parentId":null,"version":{{task.Version}}}"""), CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, orphaned.StatusCode);
+        Assert.Equal(bug.Id, (await GetItemAsync(task.Key)).ParentId);
+
+        // The SPA and CLI send the whole record: every field is assigned, nulls included.
+        var whole = await Client.PatchAsJsonAsync(ItemPath(bug.Key), new UpdateWorkItemRequest(teamless.Type, "Renamed", null, null, teamless.Priority,
+            UserId, team.Id, epic.Id, 5, null, 2, null, null, null, teamless.Version), ApiTestContext.Json, CancellationToken);
+        Assert.True(whole.IsSuccessStatusCode, await whole.Content.ReadAsStringAsync(CancellationToken));
+        var replaced = (await whole.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(("Renamed", UserId, team.Id, epic.Id, (decimal?)5, (decimal?)2), (replaced.Title, replaced.AssigneeId, replaced.TeamId, replaced.ParentId, replaced.Points, replaced.RemainingHours));
+        var nulls = await Client.PatchAsJsonAsync(ItemPath(bug.Key), new UpdateWorkItemRequest(replaced.Type, replaced.Title, null, null, replaced.Priority,
+            null, null, null, null, null, null, null, null, null, replaced.Version), ApiTestContext.Json, CancellationToken);
+        var emptied = (await nulls.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal((null, null, null, null, null), (emptied.AssigneeId, emptied.TeamId, emptied.ParentId, emptied.Points, emptied.RemainingHours));
+    }
+
+    private static StringContent Json(string body) => new(body, System.Text.Encoding.UTF8, "application/json");
+
+    private async Task<WorkItemView> PatchJsonAsync(string key, string body)
+    {
+        var response = await Client.PatchAsync(ItemPath(key), Json(body), CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(CancellationToken));
+        return (await response.Content.ReadFromJsonAsync<WorkItemView>(ApiTestContext.Json, CancellationToken))!;
+    }
+
+    private async Task<List<Aictiq.Modules.WorkItems.Domain.SprintScopeLog>> ScopeLogAsync(Guid itemId)
+    {
+        await using var scope = Context.Factory.Services.CreateAsyncScope();
+        using var tenant = scope.ServiceProvider.GetRequiredService<AmbientCurrentTenant>().Use(Organization.Id);
+        var db = scope.ServiceProvider.GetRequiredService<Aictiq.Modules.WorkItems.WorkItemsDbContext>();
+        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            db.SprintScopeLog.Where(x => x.ItemId == itemId).OrderBy(x => x.At).ThenBy(x => x.Change), CancellationToken);
+    }
+
     private async Task<TeamView> TeamAsync() =>
         (await Client.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/work-items/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))![0];
 

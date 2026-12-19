@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Markdig;
 using Microsoft.AspNetCore.Builder;
@@ -24,9 +25,8 @@ public sealed record WorkItemSummaryView(string Key, string Title, WorkflowState
 /// <summary>An item above another one, as a board groups by it.</summary>
 public sealed record ItemAncestorRef(string Key, string Title);
 /// <param name="DueDate">
-/// Read back so a client can echo it. <c>PATCH</c> assigns the nullable fields absolutely
-/// - an omitted <c>dueDate</c> clears the stored one - so a field the view withholds is a
-/// field every update silently erases.
+/// Read back so a client that sends the whole record can echo it; <c>PATCH</c> clears it
+/// only when the body says <c>"dueDate": null</c>.
 /// </param>
 /// <param name="ScheduledRunAt">
 /// When the item's run is booked to start, while it still waits for that time. Filled only
@@ -37,7 +37,53 @@ public sealed record ItemAncestorRef(string Key, string Title);
 /// <param name="Feature">The feature above this item. Filled only on board cards.</param>
 public sealed record WorkItemView(Guid Id, string Key, WorkItemType Type, string Title, string DescriptionMarkdown, string DescriptionHtml, Guid StateId, Guid? BoardColumnId, WorkflowStateCategory StateCategory, WorkItemPriority Priority, string? AssigneeId, Guid? TeamId, Guid? SprintId, Guid? ParentId, decimal? Points, decimal? EstimateHours, decimal? RemainingHours, decimal? CompletedHours, DateOnly? DueDate, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Version, ItemRollup Rollup, IReadOnlyList<ItemLabelView> Labels, bool Blocked, bool IsWatching, int WatcherCount, string? ClaimedBy, DateTimeOffset? ClaimedAt, DateTimeOffset? ClaimHeartbeatAt, DateTimeOffset? ScheduledRunAt = null, string? AssigneeName = null, ItemAncestorRef? Epic = null, ItemAncestorRef? Feature = null, IReadOnlyList<string>? AttachmentWarnings = null);
 public sealed record CreateWorkItemRequest(WorkItemType Type, string? Title, string? DescriptionMarkdown, Guid? StateId, WorkItemPriority? Priority, string? AssigneeId, Guid? TeamId, Guid? ParentId, decimal? Points, decimal? EstimateHours, decimal? RemainingHours, decimal? CompletedHours, DateOnly? DueDate, IReadOnlyList<Guid>? LabelIds);
-public sealed record UpdateWorkItemRequest(WorkItemType? Type, string? Title, string? DescriptionMarkdown, Guid? StateId, WorkItemPriority? Priority, string? AssigneeId, Guid? TeamId, Guid? ParentId, decimal? Points, decimal? EstimateHours, decimal? RemainingHours, decimal? CompletedHours, DateOnly? DueDate, IReadOnlyList<Guid>? LabelIds, uint Version);
+/// <summary>
+/// A partial update: a property left out of the body keeps the item's current value.
+/// The fields that can be emptied (assignee, team, parent, points, hours, due date) are
+/// cleared by an explicit <c>null</c>; on the others <c>null</c> means unchanged, as does
+/// a missing <c>labelIds</c> (<c>[]</c> removes every label). The <c>Has*</c> flags record
+/// which clearable fields the body named, since a <c>null</c> alone cannot say.
+/// </summary>
+public sealed record UpdateWorkItemRequest
+{
+    [JsonConstructor]
+    public UpdateWorkItemRequest() { }
+
+    /// <summary>Names every field, as a client sending the whole record does.</summary>
+    public UpdateWorkItemRequest(WorkItemType? type, string? title, string? descriptionMarkdown, Guid? stateId, WorkItemPriority? priority, string? assigneeId, Guid? teamId, Guid? parentId, decimal? points, decimal? estimateHours, decimal? remainingHours, decimal? completedHours, DateOnly? dueDate, IReadOnlyList<Guid>? labelIds, uint version)
+    {
+        Type = type; Title = title; DescriptionMarkdown = descriptionMarkdown; StateId = stateId; Priority = priority;
+        AssigneeId = assigneeId; TeamId = teamId; ParentId = parentId; Points = points; EstimateHours = estimateHours;
+        RemainingHours = remainingHours; CompletedHours = completedHours; DueDate = dueDate; LabelIds = labelIds; Version = version;
+    }
+
+    public WorkItemType? Type { get; init; }
+    public string? Title { get; init; }
+    public string? DescriptionMarkdown { get; init; }
+    public Guid? StateId { get; init; }
+    public WorkItemPriority? Priority { get; init; }
+    public IReadOnlyList<Guid>? LabelIds { get; init; }
+    public uint Version { get; init; }
+
+    // The serializer calls a setter only for a property the body contains, null or not.
+    public string? AssigneeId { get; init { field = value; HasAssigneeId = true; } }
+    public Guid? TeamId { get; init { field = value; HasTeamId = true; } }
+    public Guid? ParentId { get; init { field = value; HasParentId = true; } }
+    public decimal? Points { get; init { field = value; HasPoints = true; } }
+    public decimal? EstimateHours { get; init { field = value; HasEstimateHours = true; } }
+    public decimal? RemainingHours { get; init { field = value; HasRemainingHours = true; } }
+    public decimal? CompletedHours { get; init { field = value; HasCompletedHours = true; } }
+    public DateOnly? DueDate { get; init { field = value; HasDueDate = true; } }
+
+    [JsonIgnore] public bool HasAssigneeId { get; private init; }
+    [JsonIgnore] public bool HasTeamId { get; private init; }
+    [JsonIgnore] public bool HasParentId { get; private init; }
+    [JsonIgnore] public bool HasPoints { get; private init; }
+    [JsonIgnore] public bool HasEstimateHours { get; private init; }
+    [JsonIgnore] public bool HasRemainingHours { get; private init; }
+    [JsonIgnore] public bool HasCompletedHours { get; private init; }
+    [JsonIgnore] public bool HasDueDate { get; private init; }
+}
 public sealed record TransitionRequest(Guid ToStateId, uint Version);
 public sealed record ClaimRequest(uint Version);
 public sealed record LogTimeRequest(decimal Hours, uint Version);
@@ -85,7 +131,10 @@ public static class WorkItemEndpoints
         var items = api.MapGroup("/orgs/{orgSlug}/items").WithTags("Work items").RequireAuthorization();
         items.MapGet("/{itemKey}", Get).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         // No {projectKey} here, so RequireItemProjectWritable stands in for RequireProjectWritable.
-        items.MapPatch("/{itemKey}", Update).RequireOrgRole(OrgRole.Member).RequireItemProjectWritable().RequireScope(Scopes.Write);
+        items.MapPatch("/{itemKey}", Update)
+            .WithSummary("Updates the fields the body names; every other field keeps its value.")
+            .WithDescription("A partial update. A property left out of the body is unchanged. assigneeId, teamId, parentId, points, estimateHours, remainingHours, completedHours and dueDate are cleared by an explicit null. For type, title, descriptionMarkdown, stateId and priority null also means unchanged; labelIds replaces the item's labels when given ([] removes them all). version is required: echo the one last read, or get 409. A new teamId takes the item out of its sprint; a sprint is changed through /move, not here. Error responses use RFC 9457 problem details and include a traceId for support.")
+            .RequireOrgRole(OrgRole.Member).RequireItemProjectWritable().RequireScope(Scopes.Write);
         items.MapDelete("/{itemKey}", Delete).RequireOrgRole(OrgRole.Member).RequireItemProjectWritable().RequireScope(Scopes.Write);
         items.MapPost("/{itemKey}/duplicate", Duplicate).RequireOrgRole(OrgRole.Member).RequireItemProjectWritable().RequireScope(Scopes.Write);
         items.MapGet("/{itemKey}/delete-preview", DeletePreview).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Read);
@@ -473,18 +522,28 @@ public static class WorkItemEndpoints
     private static async Task<IResult> Update(string itemKey, UpdateWorkItemRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, TimeProvider clock, ILinkedUploads linkedUploads, CancellationToken ct)
     {
         var item = await FindWritable(db, access, user, itemKey, ct); if (item is null) return Results.NotFound(); if (item.Version != request.Version) return Conflict();
-        var type = request.Type ?? item.Type; var errors = await ValidateAsync(db, tenancy, access, type, request.Title ?? item.Title, request.StateId ?? item.StateId, request.AssigneeId ?? item.AssigneeId, request.TeamId ?? item.TeamId, request.ParentId ?? item.ParentId, request.Points ?? item.Points, request.EstimateHours ?? item.EstimateHours, request.RemainingHours ?? item.RemainingHours, request.CompletedHours ?? item.CompletedHours, item.ProjectId, ct, item.Id);
+        // What the item will hold: a field the body leaves out keeps its value, an explicit
+        // null clears it. Validated as resolved, so clearing a parent a Task needs is refused.
+        var type = request.Type ?? item.Type;
+        var assigneeId = request.HasAssigneeId ? request.AssigneeId : item.AssigneeId;
+        var teamId = request.HasTeamId ? request.TeamId : item.TeamId;
+        var parentId = request.HasParentId ? request.ParentId : item.ParentId;
+        var points = request.HasPoints ? request.Points : item.Points;
+        var estimateHours = request.HasEstimateHours ? request.EstimateHours : item.EstimateHours;
+        var remainingHours = request.HasRemainingHours ? request.RemainingHours : item.RemainingHours;
+        var completedHours = request.HasCompletedHours ? request.CompletedHours : item.CompletedHours;
+        var errors = await ValidateAsync(db, tenancy, access, type, request.Title ?? item.Title, request.StateId ?? item.StateId, assigneeId, teamId, parentId, points, estimateHours, remainingHours, completedHours, item.ProjectId, ct, item.Id);
         if (request.LabelIds is { Count: > 0 } && await ValidateLabelIdsAsync(db, item.ProjectId, request.LabelIds, ct) is { } labelIdsError) errors["labelIds"] = [labelIdsError];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         if (request.Type is not null && request.Type != item.Type && !await ChildrenCompatibleAsync(db, item.Id, request.Type.Value, ct)) return InvalidParent("Changing this type would invalidate one or more children.");
         var uploads = request.DescriptionMarkdown is null ? LinkedUploads.None
             : await linkedUploads.CheckAsync(item.ProjectId, user.UserId!, request.DescriptionMarkdown, item.DescriptionMarkdown, ct);
         if (uploads.Refusal("descriptionMarkdown") is { } refused) return refused;
-        if (request.TeamId != item.TeamId && await SprintEndpoints.IsSprintHistoryAsync(db, item, ct)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["teamId"] = [SprintEndpoints.SprintHistoryMessage] });
+        if (teamId != item.TeamId && await SprintEndpoints.IsSprintHistoryAsync(db, item, ct)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["teamId"] = [SprintEndpoints.SprintHistoryMessage] });
         var updatedAt = clock.GetUtcNow();
         item.Type = type; item.Title = request.Title?.Trim() ?? item.Title; if (request.DescriptionMarkdown is not null) { item.DescriptionMarkdown = request.DescriptionMarkdown; item.DescriptionHtml = Render(request.DescriptionMarkdown); }
         // A state change here must still go through Transition() - this endpoint sets the
-        // whole record, but the resolved/completed/removed timestamps, the item history and
+        // fields it is given, but the resolved/completed/removed timestamps, the item history and
         // automation rules watching this state all depend on WorkItemTransitioned
         // actually being raised, not just the column being written.
         if (request.StateId is { } requestedStateId && requestedStateId != item.StateId)
@@ -492,9 +551,12 @@ public static class WorkItemEndpoints
             var targetState = await db.WorkflowStates.FirstAsync(x => x.Id == requestedStateId, ct);
             item.Transition(targetState.Id, targetState.Category, user.UserId!, updatedAt);
         }
-        item.Priority = request.Priority ?? item.Priority; var oldSprintId = item.SprintId; var oldTeamId = item.TeamId; item.TeamId = request.TeamId; if (oldSprintId is not null && oldTeamId != item.TeamId) { item.SprintId = null; await SprintEndpoints.LogScopeAsync(db, item, oldSprintId, null, updatedAt, ct); } item.ParentId = request.ParentId; var oldPoints = item.Points; item.Points = request.Points; await SprintEndpoints.RescopePointsAsync(db, item, oldPoints, updatedAt, ct); item.EstimateHours = request.EstimateHours; item.RemainingHours = request.RemainingHours; item.CompletedHours = request.CompletedHours; item.DueDate = request.DueDate; item.UpdatedAt = updatedAt;
-        item.Assign(request.AssigneeId, user.UserId!, updatedAt);
-        await ItemWatcherRules.AddAsync(db, item, item.AssigneeId, ItemWatchReason.Assignee, updatedAt, ct);
+        item.Priority = request.Priority ?? item.Priority; var oldSprintId = item.SprintId; var oldTeamId = item.TeamId; item.TeamId = teamId; if (oldSprintId is not null && oldTeamId != item.TeamId) { item.SprintId = null; await SprintEndpoints.LogScopeAsync(db, item, oldSprintId, null, updatedAt, ct); } item.ParentId = parentId; var oldPoints = item.Points; item.Points = points; await SprintEndpoints.RescopePointsAsync(db, item, oldPoints, updatedAt, ct); item.EstimateHours = estimateHours; item.RemainingHours = remainingHours; item.CompletedHours = completedHours; if (request.HasDueDate) item.DueDate = request.DueDate; item.UpdatedAt = updatedAt;
+        if (request.HasAssigneeId)
+        {
+            item.Assign(assigneeId, user.UserId!, updatedAt);
+            await ItemWatcherRules.AddAsync(db, item, item.AssigneeId, ItemWatchReason.Assignee, updatedAt, ct);
+        }
         // null/absent leaves labels untouched; [] clears them. Diffed against the current
         // set rather than replaced wholesale so an unchanged label is never re-inserted.
         if (request.LabelIds is not null)

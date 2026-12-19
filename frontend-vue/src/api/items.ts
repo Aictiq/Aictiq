@@ -179,10 +179,10 @@ type EditableField =
 
 /** Edits an item without disturbing the fields the caller did not mention.
  *
- * PATCH is an absolute assignment for the nullable fields: an omitted `teamId` takes the
- * item off its team (and its board), an omitted `parentId` detaches it from its epic. So
- * the body always starts from the item as last read and `changes` overwrite it - the same
- * contract the CLI follows. The item's `version` makes a stale starting point a 409. */
+ * PATCH is partial: a field left out keeps its value and `null` clears it, so clear a
+ * field with `null`, never `undefined` (JSON drops it). The body still starts from the
+ * item as last read with `changes` on top, as it always has. The item's `version` makes
+ * a stale starting point a 409. */
 export function editItem(
   slug: string,
   current: WorkItem,
@@ -240,7 +240,12 @@ export const moveItem = (
 ) => apiFetch<WorkItem>(`/orgs/${slug}/items/${key}/move`, { method: 'POST', body })
 
 /** Sets or, with `null`, clears an item's parent. The server checks the hierarchy rules. */
-export const reparentItem = (slug: string, key: string, parentKey: string | null, version: number) =>
+export const reparentItem = (
+  slug: string,
+  key: string,
+  parentKey: string | null,
+  version: number,
+) =>
   apiFetch<WorkItem>(`/orgs/${slug}/items/${key}/reparent`, {
     method: 'POST',
     body: { parentKey, version },
