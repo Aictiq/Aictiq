@@ -239,6 +239,63 @@ public sealed class RetroTests(PostgresFixture postgres, GarageFixture garage) :
         Assert.True((bool)(await ScalarAsync("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'work.retros'::regclass", Guid.Empty))!);
     }
 
+    [Fact]
+    public async Task the_team_s_list_dates_each_retro_and_counts_a_done_retro_s_open_actions_live()
+    {
+        var team = await DefaultTeamAsync();
+        var older = await StartedSprintAsync(team.Id, new DateOnly(2040, 1, 1));
+        (await Client.PostAsJsonAsync($"{Org}/sprints/{older.Id}/complete",
+            new CompleteSprintRequest(null, MoveUnfinishedToBacklog: true), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        var done = await StartRetroAsync(Client, older.Id);
+        var running = await StartRetroAsync(Client, (await StartedSprintAsync(team.Id, new DateOnly(2040, 2, 1))).Id);
+
+        // A card, an action made from it in Discuss, then Done.
+        await MoveAsync(done.Id, RetroPhase.Write);
+        var written = (await (await Client.PostAsJsonAsync($"{Org}/retros/{done.Id}/cards", new AddRetroCardRequest(done.Columns[0].Id, "Keep pairing"),
+            ApiTestContext.Json, CancellationToken)).Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!;
+        await MoveAsync(done.Id, RetroPhase.Discuss);
+        var created = await Client.PostAsJsonAsync($"{Org}/retros/{done.Id}/actions",
+            new CreateRetroActionRequest(written.Columns[0].Cards.Single().Id, null, "Pair every day"), ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var action = (await created.Content.ReadFromJsonAsync<RetroActionView>(ApiTestContext.Json, CancellationToken))!;
+        var finished = await MoveAsync(done.Id, RetroPhase.Done);
+        Assert.Equal(RetroReadOnlyReason.Done, finished.Viewer.ReadOnlyReason);
+
+        var list = await ListAsync(team.Id);
+        Assert.Equal([running.Id, done.Id], list.Select(x => x.Id));
+        var past = list[1];
+        Assert.Equal((RetroPhase.Done, 1, 1, 1), (past.Phase, past.CardCount, past.ActionCount, past.OpenActionCount));
+        Assert.Equal(finished.CreatedAt, past.CreatedAt);
+        Assert.NotNull(past.CompletedAt);
+        Assert.True(past.CompletedAt >= past.CreatedAt);
+        Assert.Equal((RetroPhase.Setup, (DateTimeOffset?)null), (list[0].Phase, list[0].CompletedAt));
+
+        // Done is final for the retro, not for its actions' items: closing one shows in the list at once.
+        var completed = (await WorkflowsAsync()).Single().States.Single(x => x.Category == WorkflowStateCategory.Completed);
+        var item = (await Client.GetFromJsonAsync<WorkItemView>(ItemPath(action.ItemKey), ApiTestContext.Json, CancellationToken))!;
+        (await Client.PostAsJsonAsync(ItemPath(action.ItemKey, "transition"), new TransitionRequest(completed.Id, item.Version),
+            ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        var after = (await ListAsync(team.Id)).Single(x => x.Id == done.Id);
+        Assert.Equal((1, 0, past.CompletedAt), (after.ActionCount, after.OpenActionCount, after.CompletedAt));
+
+        // The read-only board opens from the list for anyone who can see the project, a Guest too.
+        using var guest = (await JoinWithIdAsync(OrgRole.Guest)).Client;
+        var seen = (await guest.GetFromJsonAsync<RetroBoardView>($"{Org}/retros/{done.Id}", ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal((RetroPhase.Done, RetroReadOnlyReason.Done), (seen.Phase, seen.Viewer.ReadOnlyReason));
+        Assert.Equal("Keep pairing", seen.Columns[0].Cards.Single().Text);
+    }
+
+    private async Task<List<RetroSummaryView>> ListAsync(Guid teamId) =>
+        (await Client.GetFromJsonAsync<List<RetroSummaryView>>($"{Org}/teams/{teamId}/retros", ApiTestContext.Json, CancellationToken))!;
+
+    private async Task<RetroBoardView> MoveAsync(Guid retroId, RetroPhase phase)
+    {
+        var current = (await Client.GetFromJsonAsync<RetroBoardView>($"{Org}/retros/{retroId}", ApiTestContext.Json, CancellationToken))!;
+        var response = await Client.PostAsJsonAsync($"{Org}/retros/{retroId}/phase", new MoveRetroPhaseRequest(phase, current.Version), ApiTestContext.Json, CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(CancellationToken));
+        return (await response.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!;
+    }
+
     private Task<HttpResponseMessage> HandOffAsync(HttpClient client, Guid retroId, string userId, uint version) =>
         client.PostAsJsonAsync($"{Org}/retros/{retroId}/facilitator", new HandOffRetroRequest(userId, version), ApiTestContext.Json, CancellationToken);
 

@@ -26,8 +26,11 @@ public sealed record RetroBoardView(Guid Id, string ProjectKey, Guid TeamId, Gui
     uint Version, DateTimeOffset CreatedAt);
 
 /// <summary>A team's retro in its list: counts only, never a card.</summary>
+/// <param name="OpenActionCount">Actions whose item is neither completed nor removed, counted when the list is read.</param>
+/// <param name="CompletedAt">When it moved to Done; null while it runs.</param>
 public sealed record RetroSummaryView(Guid Id, Guid SprintId, string SprintName, DateOnly SprintStartsOn, DateOnly SprintEndsOn,
-    RetroPhase Phase, UserSummary Facilitator, int CardCount, int ActionCount, int OpenActionCount);
+    RetroPhase Phase, UserSummary Facilitator, int CardCount, int ActionCount, int OpenActionCount, DateTimeOffset CreatedAt,
+    DateTimeOffset? CompletedAt);
 
 /// <summary>A retro's action as the retro shows it: the item's live key, title, state and assignee.</summary>
 /// <param name="CardId">The card it was made from; null for a group.</param>
@@ -208,6 +211,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
             .Select(x => new
             {
                 x.Retro.Id, x.Retro.SprintId, x.Sprint.Name, x.Sprint.StartsOn, x.Sprint.EndsOn, x.Retro.Phase, x.Retro.FacilitatorId,
+                x.Retro.CreatedAt, x.Retro.CompletedAt,
                 CardCount = db.RetroCards.Count(card => card.RetroId == x.Retro.Id),
                 ActionCount = db.RetroActions.Count(action => action.RetroId == x.Retro.Id),
                 OpenActionCount = db.RetroActions.Count(action => action.RetroId == x.Retro.Id && db.Items.Any(item => item.Id == action.ItemId
@@ -217,7 +221,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
             .ToListAsync(ct);
         var people = await PeopleAsync([.. rows.Select(x => x.FacilitatorId)], ct);
         return rows.Select(x => new RetroSummaryView(x.Id, x.SprintId, x.Name, x.StartsOn, x.EndsOn, x.Phase, people[x.FacilitatorId],
-            x.CardCount, x.ActionCount, x.OpenActionCount)).ToList();
+            x.CardCount, x.ActionCount, x.OpenActionCount, x.CreatedAt, x.CompletedAt)).ToList();
     }
 
     /// <summary>

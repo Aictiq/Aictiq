@@ -105,7 +105,11 @@ export interface RetroSummary {
   facilitator: RetroPerson
   cardCount: number
   actionCount: number
+  /** Actions whose item is not completed or removed, counted when the list is read. */
   openActionCount: number
+  createdAt: string
+  /** When it moved to Done; null while it runs. */
+  completedAt: string | null
 }
 
 export const retroPhaseLabels: Record<RetroPhase, string> = {

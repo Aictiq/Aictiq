@@ -117,6 +117,8 @@ const summary: RetroSummary = {
   cardCount: 0,
   actionCount: 0,
   openActionCount: 0,
+  createdAt: '2030-01-02T09:00:00Z',
+  completedAt: null,
 }
 
 let client: QueryClient
