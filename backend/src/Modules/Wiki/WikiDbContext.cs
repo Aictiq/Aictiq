@@ -34,8 +34,9 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options,
             b.Property(x => x.IsFactorySection).HasDefaultValue(false);
             b.HasIndex(x => x.ProjectId).IsUnique().HasFilter("is_factory_section").HasDatabaseName("ux_pages_project_id_factory_section");
             b.Property(x => x.IsRetrosSection).HasDefaultValue(false);
-            // Named, because the Factory section's index is on the same column.
-            b.HasIndex(x => x.ProjectId, "ux_pages_project_id_retros_section").IsUnique().HasFilter("is_retros_section");
+            // Named in the model too, because the Factory section's index is on the same column.
+            b.HasIndex(x => x.ProjectId, "ux_pages_project_id_retros_section").IsUnique().HasFilter("is_retros_section")
+                .HasDatabaseName("ux_pages_project_id_retros_section");
             b.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.SourceRetroId }).IsUnique()
                 .HasFilter("source_retro_id IS NOT NULL").HasDatabaseName("ux_pages_source_retro");
             // A subpage cannot outlive its parent: deleting a page deletes everything below it.

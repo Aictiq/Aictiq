@@ -133,7 +133,7 @@ partial class _20261220105203_WikiRetrosSection
 
                 b.HasIndex(new[] { "ProjectId" }, "ux_pages_project_id_retros_section")
                     .IsUnique()
-                    .HasDatabaseName("ix_pages_project_id")
+                    .HasDatabaseName("ux_pages_project_id_retros_section")
                     .HasFilter("is_retros_section");
 
                 b.ToTable("pages", "wiki");
