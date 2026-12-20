@@ -39,6 +39,10 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public DbSet<RetroGroup> RetroGroups => Set<RetroGroup>();
     public DbSet<RetroVote> RetroVotes => Set<RetroVote>();
     public DbSet<RetroAction> RetroActions => Set<RetroAction>();
+    public DbSet<RetroTemplate> RetroTemplates => Set<RetroTemplate>();
+    public DbSet<RetroMood> RetroMoods => Set<RetroMood>();
+    public DbSet<RetroComment> RetroComments => Set<RetroComment>();
+    public DbSet<RetroReaction> RetroReactions => Set<RetroReaction>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<CsvImportJob> CsvImportJobs => Set<CsvImportJob>();
@@ -264,6 +268,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.Property(x => x.Phase).HasConversion<short>().HasDefaultValue(RetroPhase.Setup);
             b.Property(x => x.IsAnonymous).HasDefaultValue(false);
             b.Property(x => x.HideCardsWhileWriting).HasDefaultValue(true).HasSentinel(true);
+            b.Property(x => x.MoodCheck).HasDefaultValue(false);
             b.Property(x => x.VotesPerPerson).HasDefaultValue((short)5); b.Property(x => x.MaxVotesPerTarget).HasDefaultValue((short)3);
             // One retro per sprint: a second start, even a concurrent one, opens the first.
             b.HasIndex(x => new { x.OrganizationId, x.SprintId }).IsUnique().HasDatabaseName("ux_retros_sprint");
@@ -353,6 +358,84 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.HasOne<RetroCard>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.SetNull);
             b.HasOne<RetroGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
             b.ToTable(t => t.HasCheckConstraint("ck_retro_actions_source", "num_nonnulls(card_id, group_id) <= 1"));
+        });
+        modelBuilder.Entity<RetroMood>(b =>
+        {
+            // When a score may be given (mood check on, Setup or Write) is a trigger in the
+            // RetroMood migration: it depends on the retro row.
+            b.ToTable("retro_moods", t => t.HasCheckConstraint("ck_retro_moods_score", "score BETWEEN 1 AND 5"));
+            b.Property(x => x.VoterId).HasMaxLength(64);
+            // One score per person; the mood endpoint's upsert names this as its arbiter, and the
+            // aggregates read a retro's rows through it.
+            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.VoterId }).IsUnique().HasDatabaseName("ux_retro_moods_voter");
+            b.HasIndex(x => x.RetroId).HasDatabaseName("ix_retro_moods_retro");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // A retro's discussion: comments and reactions on its groups and ungrouped cards. When
+        // they may be written (Discuss only) and on what (a group or an ungrouped card of the
+        // same retro) is a trigger in the RetroDiscussion migration, for both tables.
+        modelBuilder.Entity<RetroComment>(b =>
+        {
+            b.ToTable("retro_comments", t =>
+            {
+                t.HasCheckConstraint("ck_retro_comments_target", "num_nonnulls(card_id, group_id) = 1");
+                t.HasCheckConstraint("ck_retro_comments_text", "length(btrim(text)) BETWEEN 1 AND 1000");
+            });
+            b.Property(x => x.Version).IsRowVersion();
+            b.Property(x => x.AuthorId).HasMaxLength(64);
+            b.Property(x => x.Text).HasMaxLength(RetroComment.MaxTextLength);
+            // A retro's whole discussion is read at once, oldest first.
+            b.HasIndex(x => new { x.RetroId, x.CreatedAt }).HasDatabaseName("ix_retro_comments_retro");
+            b.HasIndex(x => x.CardId).HasDatabaseName("ix_retro_comments_card");
+            b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_comments_group");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroCard>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RetroReaction>(b =>
+        {
+            b.ToTable("retro_reactions", t =>
+            {
+                t.HasCheckConstraint("ck_retro_reactions_target", "num_nonnulls(card_id, group_id) = 1");
+                // The item comments' set, so the two pickers offer the same emoji.
+                t.HasCheckConstraint("ck_retro_reactions_emoji", $"emoji IN ({string.Join(", ", CommentReaction.AllowedEmoji.Select(x => $"'{x}'"))})");
+            });
+            b.Property(x => x.UserId).HasMaxLength(64);
+            b.Property(x => x.Emoji).HasMaxLength(32);
+            // One row per person, target and emoji; the reaction endpoint's insert names these as
+            // its arbiters, and the discussion reads a retro's reactions through them.
+            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.CardId, x.UserId, x.Emoji }).IsUnique()
+                .HasFilter("card_id IS NOT NULL").HasDatabaseName("ux_retro_reactions_card");
+            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.GroupId, x.UserId, x.Emoji }).IsUnique()
+                .HasFilter("group_id IS NOT NULL").HasDatabaseName("ux_retro_reactions_group");
+            b.HasIndex(x => x.RetroId).HasDatabaseName("ix_retro_reactions_retro");
+            b.HasIndex(x => x.CardId).HasDatabaseName("ix_retro_reactions_card");
+            b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_reactions_group");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroCard>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RetroTemplate>(b =>
+        {
+            // The same rules as a retro's own columns and limits, so a template always starts a
+            // valid retro. work.retro_column_names_ok(text[]) is created in the RetroTemplates
+            // migration, before the table. The name is unique per scope ignoring case:
+            // ux_retro_templates_scope_name, on (organization_id, project_id, team_id, lower(name))
+            // NULLS NOT DISTINCT, is raw SQL in that migration, since EF's HasIndex takes columns
+            // only. It also serves listing a project's or a team's templates.
+            b.ToTable("retro_templates", t =>
+            {
+                t.HasCheckConstraint("ck_retro_templates_name", "length(btrim(name)) BETWEEN 1 AND 80");
+                t.HasCheckConstraint("ck_retro_templates_columns", "cardinality(columns) BETWEEN 2 AND 6 AND work.retro_column_names_ok(columns)");
+                t.HasCheckConstraint("ck_retro_templates_votes_per_person", "votes_per_person BETWEEN 1 AND 20");
+                t.HasCheckConstraint("ck_retro_templates_max_votes_per_target", "max_votes_per_target BETWEEN 1 AND votes_per_person");
+            });
+            b.Property(x => x.Version).IsRowVersion();
+            b.Property(x => x.Name).HasMaxLength(RetroTemplate.MaxNameLength);
+            b.Property(x => x.CreatedBy).HasMaxLength(64);
+            b.PrimitiveCollection(x => x.Columns).HasColumnName("columns");
+            // For the project purge, which deletes by project alone.
+            b.HasIndex(x => x.ProjectId).HasDatabaseName("ix_retro_templates_project");
         });
         modelBuilder.Entity<Board>(b =>
         {

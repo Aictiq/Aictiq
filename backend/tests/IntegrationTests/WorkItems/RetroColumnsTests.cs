@@ -31,7 +31,7 @@ public sealed class RetroColumnsTests(PostgresFixture postgres, GarageFixture ga
     [Fact]
     public async Task the_built_in_templates_are_listed_with_the_default_first()
     {
-        var templates = (await Client.GetFromJsonAsync<List<RetroTemplate>>($"{Org}/retro-templates", ApiTestContext.Json, CancellationToken))!;
+        var templates = (await Client.GetFromJsonAsync<List<BuiltInRetroTemplate>>($"{Org}/retro-templates", ApiTestContext.Json, CancellationToken))!;
 
         Assert.Equal(["went-well", "start-stop-continue", "mad-sad-glad", "four-ls"], templates.Select(x => x.Key));
         Assert.Equal(["Liked", "Learned", "Lacked", "Longed for"], templates.Single(x => x.Key == "four-ls").Columns);

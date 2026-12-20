@@ -151,4 +151,10 @@ public static class ProblemTypes
     /// says the limits and how many votes the caller has left.
     /// </summary>
     public const string RetroVoteLimit = Base + "retro-vote-limit";
+
+    /// <summary>
+    /// 409 - the retrospective takes no mood score now: its mood check is off, or it closed when
+    /// grouping started. Refetch the board: its settings and phase say whether one is open.
+    /// </summary>
+    public const string RetroMoodClosed = Base + "retro-mood-closed";
 }

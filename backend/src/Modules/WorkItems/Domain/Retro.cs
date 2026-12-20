@@ -36,6 +36,11 @@ public sealed class Retro : TenantEntity
     public bool IsAnonymous { get; set; }
     /// <summary>While writing, each person sees only their own cards (and a count of everyone's); on by default.</summary>
     public bool HideCardsWhileWriting { get; set; } = true;
+    /// <summary>
+    /// Whether the retro opens with a mood check: each person scores the sprint 1 to 5 in Setup
+    /// or Write (<see cref="RetroMood"/>). Off by default.
+    /// </summary>
+    public bool MoodCheck { get; set; }
     public short VotesPerPerson { get; set; } = 5;
     public short MaxVotesPerTarget { get; set; } = 3;
     public DateTimeOffset? TimerEndsAt { get; set; }
@@ -179,15 +184,18 @@ public sealed class RetroAction : TenantEntity
     public required string CreatedBy { get; init; }
 }
 
-/// <summary>A built-in set of columns a retro can start from.</summary>
-public sealed record RetroTemplate(string Key, string Name, IReadOnlyList<string> Columns);
+/// <summary>
+/// A built-in set of columns a retro can start from. A team's or a project's own templates are
+/// rows (<see cref="RetroTemplate"/>).
+/// </summary>
+public sealed record BuiltInRetroTemplate(string Key, string Name, IReadOnlyList<string> Columns);
 
 /// <summary>The built-in templates. They live in code: a retro copies the columns when it starts.</summary>
-public static class RetroTemplates
+public static class BuiltInRetroTemplates
 {
     public const string DefaultKey = "went-well";
 
-    public static IReadOnlyList<RetroTemplate> All { get; } =
+    public static IReadOnlyList<BuiltInRetroTemplate> All { get; } =
     [
         new(DefaultKey, "Went well / To improve / Actions", ["Went well", "To improve", "Actions"]),
         new("start-stop-continue", "Start / Stop / Continue", ["Start", "Stop", "Continue"]),
@@ -196,6 +204,6 @@ public static class RetroTemplates
     ];
 
     /// <summary>The template with this key; a missing key means the default, an unknown one null.</summary>
-    public static RetroTemplate? Find(string? key) =>
+    public static BuiltInRetroTemplate? Find(string? key) =>
         string.IsNullOrWhiteSpace(key) ? All[0] : All.FirstOrDefault(x => x.Key == key.Trim());
 }

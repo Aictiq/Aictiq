@@ -13,7 +13,7 @@ using Aictiq.SharedKernel.Tenancy;
 
 namespace Aictiq.Modules.WorkItems.Endpoints;
 
-/// <param name="Template">The template whose columns the retro starts with; absent means <see cref="RetroTemplates.DefaultKey"/>.</param>
+/// <param name="Template">The template whose columns the retro starts with; absent means <see cref="BuiltInRetroTemplates.DefaultKey"/>.</param>
 public sealed record StartRetroRequest(string? Template = null);
 public sealed record HandOffRetroRequest(string? UserId, uint Version);
 /// <param name="Id">An existing column of this retro, kept (and renamed); absent for a new one.</param>
@@ -87,7 +87,7 @@ public static class RetroEndpoints
         retros.MapGet("/{retroId:guid}/actions", ListActions).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         retros.MapPost("/{retroId:guid}/actions", AddAction).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapDelete("/{retroId:guid}/actions/{actionId:guid}", RemoveAction).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
-        api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(RetroTemplates.All)).WithTags("Retrospectives")
+        api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(BuiltInRetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         return api;
     }
@@ -105,8 +105,8 @@ public static class RetroEndpoints
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.RoleAsync(team.ProjectId, ct) is not { } role) return Results.NotFound();
         if (await access.StartRefusalAsync(http, team.ProjectId, role, ct) is { } refusal) return refusal;
-        if (RetroTemplates.Find(request?.Template) is not { } template)
-            return Invalid("template", $"Choose one of: {string.Join(", ", RetroTemplates.All.Select(x => x.Key))}.");
+        if (BuiltInRetroTemplates.Find(request?.Template) is not { } template)
+            return Invalid("template", $"Choose one of: {string.Join(", ", BuiltInRetroTemplates.All.Select(x => x.Key))}.");
         if (await ExistingAsync(db, sprintId, ct) is { } existing) return Results.Ok(await board.BuildAsync(existing, user.UserId, ct));
         if (sprint.State is not (SprintState.Active or SprintState.Completed))
             return Results.Problem(title: "The sprint has not started.", detail: "A retrospective starts from an active or completed sprint.",
