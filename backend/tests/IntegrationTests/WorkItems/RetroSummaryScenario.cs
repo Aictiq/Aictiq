@@ -6,6 +6,7 @@ using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.Modules.WorkItems.Retros;
+using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Domain;
 using Aictiq.SharedKernel.Events;
@@ -26,7 +27,8 @@ public sealed record RetroScenario(Guid RetroId, Guid TeamId, Guid SprintId, Gui
 /// project's default team; in Write, Alice writes <see cref="RetroScenario.Marker"/> and the
 /// facilitator a card beside it and one on its own in the second column. They group the first
 /// two as <see cref="GroupTitle"/>, Alice puts 2 votes on the group and the facilitator 1 on the
-/// lone card, and the retro moves on to Discuss.
+/// lone card, and the retro moves on to Discuss. With a mood check, three people score 4, 5 and 3
+/// while writing.
 /// </summary>
 public static class RetroSummaryScenario
 {
@@ -35,7 +37,7 @@ public static class RetroSummaryScenario
     public const string FacilitatorCard = "Facilitator's grouped card";
 
     public static async Task<RetroScenario> DiscussAsync(ApiTestContext context, HttpClient facilitator, string org, string projectKey,
-        Guid organizationId, bool anonymous, DateOnly startsOn, CancellationToken ct)
+        Guid organizationId, bool anonymous, DateOnly startsOn, CancellationToken ct, bool mood = false)
     {
         var team = (await facilitator.GetFromJsonAsync<List<TeamView>>($"{org}/projects/{projectKey}/teams/", ApiTestContext.Json, ct))!.Single(x => x.IsDefault);
         var sprint = Parse<SprintView>(await BodyAsync(facilitator.PostAsJsonAsync($"{org}/teams/{team.Id}/sprints",
@@ -43,12 +45,19 @@ public static class RetroSummaryScenario
         (await facilitator.PostAsync($"{org}/sprints/{sprint.Id}/start", null, ct)).EnsureSuccessStatusCode();
         var retro = Parse<RetroBoardView>(await BodyAsync(facilitator.PostAsJsonAsync($"{org}/sprints/{sprint.Id}/retro", new StartRetroRequest(),
             ApiTestContext.Json, ct), ct));
-        if (anonymous)
+        if (anonymous || mood)
             retro = Parse<RetroBoardView>(await BodyAsync(facilitator.PatchAsJsonAsync($"{org}/retros/{retro.Id}",
-                new UpdateRetroSettingsRequest(true, null, null, null, retro.Version), ApiTestContext.Json, ct), ct));
+                new UpdateRetroSettingsRequest(anonymous, null, null, null, retro.Version, MoodCheck: mood), ApiTestContext.Json, ct), ct));
         await MoveAsync(facilitator, org, retro.Id, RetroPhase.Write, ct);
 
         var alice = await JoinAsync(context, organizationId, "Alice", ct);
+        if (mood)
+        {
+            // Three scores, the fewest whose result shows: 4, 5 and 3 average 4.0.
+            var bob = await JoinAsync(context, organizationId, "Bob", ct);
+            foreach (var (client, score) in new[] { (facilitator, 4), (alice.Client, 5), (bob.Client, 3) })
+                await BodyAsync(client.PutAsJsonAsync($"{org}/retros/{retro.Id}/mood", new SetRetroMoodRequest(score), ApiTestContext.Json, ct), ct);
+        }
         var marker = $"alice-point-{Guid.NewGuid():N}";
         var aliceCard = await AddCardAsync(alice.Client, org, retro.Id, retro.Columns[0].Id, marker, ct);
         var ownCard = await AddCardAsync(facilitator, org, retro.Id, retro.Columns[0].Id, FacilitatorCard, ct);

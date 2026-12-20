@@ -44,10 +44,10 @@ public sealed partial class RetroReadModel : IRetroSummarySource
     }
 
     /// <summary>
-    /// The mood check's result for the summary: null while there is none to show. The summary
-    /// shows the mood exactly when the retro does (the check closed, enough people scored), and
-    /// only its average and how many scored.
+    /// The mood check's result for the summary, exactly when the retro shows one
+    /// (<see cref="MoodResultsAsync"/>: the check closed and enough people scored), and only its
+    /// average and how many scored.
     /// </summary>
-    private Task<RetroSummaryMood?> SummaryMoodAsync(Retro retro, CancellationToken ct) =>
-        Task.FromResult<RetroSummaryMood?>(null);
+    private async Task<RetroSummaryMood?> SummaryMoodAsync(Retro retro, CancellationToken ct) =>
+        await MoodResultsAsync(retro, ct) is { } results ? new RetroSummaryMood(results.Voters, (decimal)results.Average) : null;
 }
