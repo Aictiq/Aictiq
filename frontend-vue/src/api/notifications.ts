@@ -18,6 +18,8 @@ export type NotificationKind =
   | 'runNeedsInput'
   | 'runRefined'
   | 'sprintEnding'
+  /** Shared chat channels only: a retro closed. Nobody gets it in their inbox or by email. */
+  | 'retroCompleted'
 export interface Notification {
   id: string
   organizationId: string

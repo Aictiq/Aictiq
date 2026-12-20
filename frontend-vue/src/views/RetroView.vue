@@ -21,6 +21,7 @@ import RetroCardsBoard from '@/components/retros/RetroBoard.vue'
 import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroDiscussList from '@/components/retros/RetroDiscussList.vue'
 import RetroExportLinks from '@/components/retros/RetroExportLinks.vue'
+import RetroSummaryLinks from '@/components/retros/RetroSummaryLinks.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
 import RetroMoodPrompt from '@/components/retros/RetroMoodPrompt.vue'
 import RetroMoodResults from '@/components/retros/RetroMoodResults.vue'
@@ -198,6 +199,14 @@ function changed(updated: RetroBoard) {
               v-if="retro.phase === 'discuss' || retro.phase === 'done'"
               :slug="slug"
               :retro-id="retro.id"
+            />
+            <!-- Written to the wiki once the retro is done; the facilitator may rewrite it. -->
+            <RetroSummaryLinks
+              v-if="retro.phase === 'done'"
+              :slug="slug"
+              :project-key="retro.projectKey"
+              :retro-id="retro.id"
+              :can-update="retro.viewer.isFacilitator && retro.viewer.readOnlyReason === 'done'"
             />
           </div>
         </header>
