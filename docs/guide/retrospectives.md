@@ -196,7 +196,8 @@ downloads:
 - **CSV**: one row per card, with the columns `column`, `group`, `card`, `card_votes`,
   `group_votes`, `rank` (the place of the card's group, or of the card on its own, in the
   Discuss list), `card_actions` and `group_actions` (item keys), and `author` when the retro is
-  not anonymous.
+  not anonymous. The file is comma-separated UTF-8; where a spreadsheet expects semicolons
+  (Excel in many European locales), open it with **Data > From Text** and choose comma.
 
 An export is your own board on paper: it holds exactly what the retro shows you and nothing
 more. In an anonymous retro it names nobody, not even to the author, and the CSV has no
