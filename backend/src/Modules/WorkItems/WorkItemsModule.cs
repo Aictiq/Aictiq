@@ -17,6 +17,7 @@ using Aictiq.Modules.WorkItems.Access;
 using Aictiq.Modules.WorkItems.Mcp;
 using Aictiq.Modules.WorkItems.Jira;
 using Aictiq.Modules.WorkItems.Archives;
+using Aictiq.Modules.WorkItems.Retros;
 
 namespace Aictiq.Modules.WorkItems;
 
@@ -64,6 +65,8 @@ public static class WorkItemsModule
         services.AddScoped<IWorkItemComments, WorkItemComments>();
         services.AddScoped<IItemWatchers, WorkItemWatchers>();
         services.AddScoped<IWorkItemSnapshotSource, WorkItemSnapshotSource>();
+        services.AddScoped<RetroAccess>();
+        services.AddScoped<RetroReadModel>();
         return services;
     }
     public static IServiceCollection AddWorkItemsWorkers(this IServiceCollection services)
@@ -92,7 +95,7 @@ public static class WorkItemsModule
         return services;
     }
     public static IEndpointRouteBuilder MapWorkItemsEndpoints(this IEndpointRouteBuilder api)
-    { api.MapWorkflowEndpoints(); api.MapItemWatchEndpoints(); api.MapSprintEndpoints(); api.MapBoardEndpoints(); api.MapWorkItemEndpoints(); api.MapCsvImportExportEndpoints(); api.MapJiraImportEndpoints(); api.MapArchiveEndpoints(); api.MapPortfolioEndpoints(); api.MapLabelEndpoints(); api.MapItemTemplateEndpoints(); api.MapSavedViewEndpoints(); api.MapCommentEndpoints(); api.MapAttachmentEndpoints(); api.MapItemRelationsEndpoints(); api.MapGitHubBranchEndpoints(); api.MapSearchEndpoints(); api.MapAgentActivityEndpoints(); return api; }
+    { api.MapWorkflowEndpoints(); api.MapItemWatchEndpoints(); api.MapSprintEndpoints(); api.MapRetroEndpoints(); api.MapBoardEndpoints(); api.MapWorkItemEndpoints(); api.MapCsvImportExportEndpoints(); api.MapJiraImportEndpoints(); api.MapArchiveEndpoints(); api.MapPortfolioEndpoints(); api.MapLabelEndpoints(); api.MapItemTemplateEndpoints(); api.MapSavedViewEndpoints(); api.MapCommentEndpoints(); api.MapAttachmentEndpoints(); api.MapItemRelationsEndpoints(); api.MapGitHubBranchEndpoints(); api.MapSearchEndpoints(); api.MapAgentActivityEndpoints(); return api; }
 }
 
 internal sealed class WorkItemsTeamUsage(WorkItemsDbContext db) : ITeamUsage

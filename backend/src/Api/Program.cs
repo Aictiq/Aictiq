@@ -129,6 +129,7 @@ switch (realtime.Backplane.ToLowerInvariant())
 builder.Services.AddScoped<IDomainEventHandler<RealtimeCommentAdded>, CommentAddedRealtimeHandler>();
 builder.Services.AddScoped<IDomainEventHandler<BoardMoved>, BoardMovedRealtimeHandler>();
 builder.Services.AddScoped<IDomainEventHandler<SprintChanged>, SprintChangedRealtimeHandler>();
+builder.Services.AddScoped<IDomainEventHandler<RetroChanged>, RetroChangedRealtimeHandler>();
 
 // JWT bearer authentication (ASP.NET Identity issues the credentials)
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()

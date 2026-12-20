@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { CalendarPlus, Pencil, Play, Trash2 } from '@lucide/vue'
+import { CalendarPlus, MessagesSquare, Pencil, Play, Trash2 } from '@lucide/vue'
 
 import { deleteSprint, listSprints, type Sprint } from '@/api/sprints'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
@@ -11,6 +11,7 @@ import { getTeam, type Team } from '@/api/teams'
 import AppShell from '@/components/shell/AppShell.vue'
 import { useToast } from '@/composables/useToast'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
+import { useSprintRetros } from '@/composables/useSprintRetros'
 import { lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 
 const props = defineProps<{ slug: string; projectKey: string; teamId: string }>()
@@ -20,6 +21,18 @@ const toast = useToast()
 useProjectRealtime(
   () => props.slug,
   () => props.projectKey,
+)
+// Each sprint's retro, or a start for an active or completed one that has none yet.
+const {
+  retroFor,
+  mayStart: mayStartRetro,
+  linkTo: retroLink,
+  start: startRetro,
+  starting: startingRetro,
+} = useSprintRetros(
+  () => props.slug,
+  () => props.projectKey,
+  () => props.teamId,
 )
 const dialogOpen = ref(false)
 const editing = ref<Sprint | null>(null)
@@ -130,6 +143,19 @@ async function remove(sprint: Sprint) {
               class="border-input rounded border px-2.5 py-1.5 text-sm"
               :to="`/o/${slug}/p/${projectKey}/teams/${teamId}/sprints/${sprint.id}`"
               >Open</RouterLink
+            ><RouterLink
+              v-if="retroFor(sprint.id)"
+              class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-sm"
+              :to="retroLink(retroFor(sprint.id)!.id)"
+              ><MessagesSquare class="size-3.5" /> Open retro</RouterLink
+            ><button
+              v-else-if="mayStartRetro(sprint)"
+              class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-sm"
+              :disabled="startingRetro !== null"
+              @click="startRetro(sprint)"
+            >
+              <MessagesSquare class="size-3.5" />
+              {{ startingRetro === sprint.id ? 'Starting…' : 'Start retro' }}</button
             ><button
               v-if="canManage && sprint.state === 'planned' && !activeSprintExists"
               class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-sm"

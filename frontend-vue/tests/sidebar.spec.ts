@@ -192,7 +192,7 @@ describe('AppSidebar project and team blocks', () => {
   const link = (wrapper: Awaited<ReturnType<typeof render>>, label: string) =>
     wrapper.findAll('a').find((a) => a.text() === label)!
 
-  it("puts a single team's backlog, board and sprints in the project block, under one heading", async () => {
+  it("puts a single team's backlog, board, sprints and retros in the project block, under one heading", async () => {
     const wrapper = await render('admin', true, [team('t1', 'Dog Show', true)])
 
     // The project name heads its block once; no second heading repeats it for the team.
@@ -206,6 +206,7 @@ describe('AppSidebar project and team blocks', () => {
       'Backlog',
       'Board',
       'Sprints',
+      'Retros',
       'Items',
       'Wiki',
       'Project settings',
@@ -230,7 +231,9 @@ describe('AppSidebar project and team blocks', () => {
     expect(
       project.slice(project.indexOf('Overview'), project.indexOf('Project settings') + 1),
     ).toEqual(['Overview', 'Items', 'Wiki', 'Project settings'])
-    expect(labels(wrapper)).toEqual(expect.arrayContaining(['Backlog', 'Board', 'Sprints']))
+    expect(labels(wrapper)).toEqual(
+      expect.arrayContaining(['Backlog', 'Board', 'Sprints', 'Retros']),
+    )
   })
 
   it('links the board to the selected team, like the backlog and sprints', async () => {
@@ -242,6 +245,7 @@ describe('AppSidebar project and team blocks', () => {
     expect(link(wrapper, 'Backlog').attributes('href')).toBe('/o/acme/p/DSO/teams/t1/backlog')
     expect(link(wrapper, 'Board').attributes('href')).toBe('/o/acme/p/DSO/teams/t1/board')
     expect(link(wrapper, 'Sprints').attributes('href')).toBe('/o/acme/p/DSO/teams/t1/sprints')
+    expect(link(wrapper, 'Retros').attributes('href')).toBe('/o/acme/p/DSO/teams/t1/retros')
 
     await wrapper
       .findAll('button')

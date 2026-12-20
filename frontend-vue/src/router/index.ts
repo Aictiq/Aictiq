@@ -227,6 +227,29 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, title: 'Sprint' },
   },
   {
+    path: '/o/:slug/p/:projectKey/teams/:teamId/retros',
+    name: 'team-retros',
+    component: () => import('@/views/RetrosView.vue'),
+    props: (route) => ({
+      slug: String(route.params.slug),
+      projectKey: String(route.params.projectKey),
+      teamId: String(route.params.teamId),
+    }),
+    meta: { requiresAuth: true, title: 'Retros', projectChat: true },
+  },
+  {
+    path: '/o/:slug/p/:projectKey/teams/:teamId/retros/:retroId',
+    name: 'retro-detail',
+    component: () => import('@/views/RetroView.vue'),
+    props: (route) => ({
+      slug: String(route.params.slug),
+      projectKey: String(route.params.projectKey),
+      teamId: String(route.params.teamId),
+      retroId: String(route.params.retroId),
+    }),
+    meta: { requiresAuth: true, title: 'Retro' },
+  },
+  {
     path: '/o/:slug/portfolio',
     name: 'organization-portfolio',
     component: () => import('@/views/PortfolioView.vue'),

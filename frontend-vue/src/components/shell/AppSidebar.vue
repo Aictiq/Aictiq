@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   ListChecks,
   LogOut,
+  MessagesSquare,
   NotebookText,
   Play,
   Settings,
@@ -213,19 +214,20 @@ function openAbout() {
 // footer, so the menu entry is where an update gets noticed.
 const release = useRelease()
 
-// A backlog, a board and a sprint belong to a *team*, not to a project - which is what
+// A backlog, a board, sprints and retros belong to a *team*, not to a project - which is what
 // teams are for. These act on the selected team the same way the project links act on the
-// selected project, and all three name it in their URL.
+// selected project, and all of them name it in their URL.
 const teamNav = computed<NavItem[]>(() => {
   const slug = organizations.currentSlug
   const projectKey = projects.currentKey
   const teamId = teams.currentId
-  const scoped = (view: 'backlog' | 'board' | 'sprints') =>
+  const scoped = (view: 'backlog' | 'board' | 'sprints' | 'retros') =>
     slug && projectKey && teamId ? teamPath(slug, projectKey, teamId, view) : `/${view}`
   return [
     { label: 'Backlog', icon: Layers, to: scoped('backlog') },
     { label: 'Board', icon: SquareKanban, to: scoped('board'), shortcut: 'g then b' },
     { label: 'Sprints', icon: CalendarRange, to: scoped('sprints') },
+    { label: 'Retros', icon: MessagesSquare, to: scoped('retros') },
   ]
 })
 

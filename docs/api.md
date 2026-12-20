@@ -208,6 +208,40 @@ Each notice can be turned off per team with `PATCH .../projects/{key}/teams/{tea
 default; an absent field is left alone). Turning one off silences it everywhere, shared
 channels included.
 
+## Retrospectives
+
+A sprint has at most one retrospective (retro). Its routes follow the sprints': reading needs
+the `read` scope and starting or changing one the `write` scope. Whoever can see the project
+can see its retros; anyone else gets `404`, as for sprints. An archived project's retros stay
+readable and refuse every change with `409 project-archived` (`409 org-read-only` while the
+organization is read-only).
+
+| Method | Path | |
+|---|---|---|
+| `POST` | `/api/v1/orgs/{slug}/sprints/{sprintId}/retro` | `{ template? }`, body optional. `201` with the new board, or `200` with the existing one: starting again, even concurrently, opens the sprint's retro. A planned sprint is a `409`. |
+| `GET` | `/api/v1/orgs/{slug}/teams/{teamId}/retros` | `[{ id, sprintId, sprintName, sprintStartsOn, sprintEndsOn, phase, facilitator, cardCount, actionCount, openActionCount }]`, newest sprint first. |
+| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}` | The board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/facilitator` | `{ userId, version }`: hands the facilitator role on. Returns the board. |
+
+**Who may do what.** Starting a retro needs a project Member, as creating an item does; a
+Guest gets `403`. The person who starts it is its facilitator. The facilitator, a project
+Admin or the team's lead can hand the role on, in any phase; anyone else gets `403`. The new
+facilitator must be a person (not an agent) who is a Member of the project, or the request is
+a `422`. A stale `version` is a `409`.
+
+**The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
+facilitator, isAnonymous, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },
+timer, serverNow, viewer: { canParticipate, isFacilitator, canHandOff, readOnlyReason },
+columns, groups, ranking, version, createdAt }`. `phase` is `setup`, `write`, `group`,
+`vote`, `discuss` or `done`, in that order. `viewer` is what the caller may do now, and
+`readOnlyReason` is `none`, `archived`, `orgReadOnly` or `done`. The board is built per
+viewer: every read and every write response comes from the same projection, so what one
+person sees never depends on which route answered.
+
+A change to a retro pushes `retro.changed` with `{ id, teamId, sprintId }` to the project's
+realtime subscribers. It names no actor. Retros are not delivered to webhooks, not written
+to the audit log, and not included in project archives yet.
+
 ## Comment mentions
 
 `@Name` in a comment tags a person who can see the project. The token is their display

@@ -3,11 +3,17 @@ import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import type { ProjectRole } from '@/api/projects'
 import { projectItemsPath } from '@/router/paths'
 
-/** The screens that work in one team: its backlog, board and sprints. */
+/** The screens that work in one team: its backlog, board, sprints and retros. */
 export function projectSwitchNeedsTeam(route: Pick<RouteLocationNormalized, 'name'>) {
-  return ['team-backlog', 'backlog', 'team-board', 'team-sprints', 'sprint-detail'].includes(
-    String(route.name),
-  )
+  return [
+    'team-backlog',
+    'backlog',
+    'team-board',
+    'team-sprints',
+    'sprint-detail',
+    'team-retros',
+    'retro-detail',
+  ].includes(String(route.name))
 }
 
 /** Carry the view across projects, without carrying resource ids from the old project. */
@@ -32,7 +38,9 @@ export function projectSwitchLocation(
           ? 'team-backlog'
           : name === 'team-board'
             ? 'team-board'
-            : 'team-sprints',
+            : name === 'team-retros' || name === 'retro-detail'
+              ? 'team-retros'
+              : 'team-sprints',
       params: { ...params, teamId },
     }
   }

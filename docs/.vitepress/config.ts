@@ -31,7 +31,8 @@ export default defineConfig({
         items: [
           { text: 'Install with compose', link: '/getting-started' },
           { text: 'Self-hosting', link: '/self-host' },
-          { text: 'FAQ', link: '/guide/faq' }
+          { text: 'FAQ', link: '/guide/faq' },
+          { text: 'Retrospectives', link: '/guide/retrospectives' }
         ]
       },
       {

@@ -17,7 +17,7 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219160618_SprintEndingReminder";
+    public override string LastMigrationId => "20261220051501_Retros";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1159,6 +1159,125 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("project_sequences", "work");
             });
 
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.Retro", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset?>("CompletedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("completed_at");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("created_by");
+
+                b.Property<string>("FacilitatorId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("facilitator_id");
+
+                b.Property<bool>("IsAnonymous")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_anonymous");
+
+                b.Property<short>("MaxVotesPerTarget")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)3)
+                    .HasColumnName("max_votes_per_target");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("organization_id");
+
+                b.Property<short>("Phase")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("phase");
+
+                b.Property<DateTimeOffset>("PhaseChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("phase_changed_at");
+
+                b.Property<Guid>("ProjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("project_id");
+
+                b.Property<Guid>("SprintId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("sprint_id");
+
+                b.Property<Guid>("TeamId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("team_id");
+
+                b.Property<DateTimeOffset?>("TimerEndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("timer_ends_at");
+
+                b.Property<int?>("TimerSeconds")
+                    .HasColumnType("integer")
+                    .HasColumnName("timer_seconds");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<short>("VotesPerPerson")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)5)
+                    .HasColumnName("votes_per_person");
+
+                b.HasKey("Id")
+                    .HasName("pk_retros");
+
+                b.HasIndex("ProjectId")
+                    .HasDatabaseName("ix_retros_project");
+
+                b.HasIndex("SprintId")
+                    .HasDatabaseName("ix_retros_sprint_id");
+
+                b.HasIndex("OrganizationId", "SprintId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_retros_sprint");
+
+                b.HasIndex("TeamId", "CreatedAt")
+                    .HasDatabaseName("ix_retros_team");
+
+                b.ToTable("retros", "work", t =>
+                    {
+                        t.HasCheckConstraint("ck_retros_completed", "(phase = 5) = (completed_at IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_retros_max_votes_per_target", "max_votes_per_target BETWEEN 1 AND votes_per_person");
+
+                        t.HasCheckConstraint("ck_retros_phase", "phase BETWEEN 0 AND 5");
+
+                        t.HasCheckConstraint("ck_retros_timer", "(timer_ends_at IS NULL AND timer_seconds IS NULL) OR (timer_ends_at IS NOT NULL AND timer_seconds BETWEEN 30 AND 3600)");
+
+                        t.HasCheckConstraint("ck_retros_votes_per_person", "votes_per_person BETWEEN 1 AND 20");
+                    });
+            });
+
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.SavedView", b =>
             {
                 b.Property<Guid>("Id")
@@ -2018,6 +2137,16 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_watchers_items_item_id");
+            });
+
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.Retro", b =>
+            {
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.Sprint", null)
+                    .WithMany()
+                    .HasForeignKey("SprintId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_retros_sprints_sprint_id");
             });
 
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.SprintCapacity", b =>

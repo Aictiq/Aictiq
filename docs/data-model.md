@@ -64,6 +64,7 @@ The tenant boundary: who exists, where they belong and what they may do.
 | `csv_import_jobs` | import runs and their per-row outcome |
 | `sprints`, `sprint_scope_log`, `sprint_capacity` | one active sprint per team, no overlapping date ranges (a GiST exclusion constraint) |
 | `boards` | column-to-state mapping, WIP limits, default grouping |
+| `retros` | one per sprint (`ux_retros_sprint`), cascading with it; team, project, facilitator, phase (forward only, Setup to Done), anonymity, vote limits, timer; not audited, so no audit row names who wrote what |
 
 Parent/child type compatibility is a trigger, not endpoint validation: an Epic takes no
 parent, a Feature belongs to an Epic, a Task to a Story or Bug.

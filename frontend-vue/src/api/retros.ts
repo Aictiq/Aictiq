@@ -1,0 +1,134 @@
+import { apiFetch } from '@/utils/api'
+import type { SprintState } from '@/api/sprints'
+
+/** Forward only. Setup comes before anyone writes; Done is final. */
+export type RetroPhase = 'setup' | 'write' | 'group' | 'vote' | 'discuss' | 'done'
+
+export type RetroReadOnlyReason = 'none' | 'archived' | 'orgReadOnly' | 'done'
+
+export interface RetroPerson {
+  id: string
+  displayName: string
+  avatarKey: string | null
+  isAgent: boolean
+}
+
+export interface RetroCard {
+  id: string
+  columnId: string
+  groupId: string | null
+  text: string
+  /** Null in an anonymous retro, for everyone, the author included. */
+  author: RetroPerson | null
+  mine: boolean
+  canEdit: boolean
+  /** Totals show from Discuss on; null before. */
+  votes: number | null
+  myVotes: number
+  version: number
+}
+
+export interface RetroColumn {
+  id: string
+  name: string
+  position: number
+  /** While writing, the only sign of other people's cards. */
+  cardCount: number
+  cards: RetroCard[]
+}
+
+export interface RetroGroup {
+  id: string
+  columnId: string
+  title: string
+  votes: number | null
+  myVotes: number
+  version: number
+}
+
+export interface RetroRank {
+  groupId: string | null
+  cardId: string | null
+  votes: number
+}
+
+/** What the viewer may do; every control on the retro page follows it. */
+export interface RetroViewer {
+  canParticipate: boolean
+  isFacilitator: boolean
+  canHandOff: boolean
+  readOnlyReason: RetroReadOnlyReason
+}
+
+export interface RetroBoard {
+  id: string
+  projectKey: string
+  teamId: string
+  sprintId: string
+  sprintName: string
+  sprintState: SprintState
+  phase: RetroPhase
+  facilitator: RetroPerson
+  isAnonymous: boolean
+  voting: {
+    votesPerPerson: number
+    maxPerTarget: number
+    remaining: number | null
+    totalsVisible: boolean
+  }
+  timer: { endsAt: string; seconds: number } | null
+  serverNow: string
+  viewer: RetroViewer
+  columns: RetroColumn[]
+  groups: RetroGroup[]
+  ranking: RetroRank[] | null
+  version: number
+  createdAt: string
+}
+
+export interface RetroSummary {
+  id: string
+  sprintId: string
+  sprintName: string
+  sprintStartsOn: string
+  sprintEndsOn: string
+  phase: RetroPhase
+  facilitator: RetroPerson
+  cardCount: number
+  actionCount: number
+  openActionCount: number
+}
+
+export const retroPhaseLabels: Record<RetroPhase, string> = {
+  setup: 'Prepare',
+  write: 'Write',
+  group: 'Group',
+  vote: 'Vote',
+  discuss: 'Discuss',
+  done: 'Done',
+}
+
+/** The team's retros, newest sprint first. */
+export const listRetros = (slug: string, teamId: string) =>
+  apiFetch<RetroSummary[]>(`/orgs/${slug}/teams/${teamId}/retros`)
+
+export const getRetro = (slug: string, retroId: string) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}`)
+
+/** Starts the sprint's retro, or opens the one it already has. */
+export const startRetro = (slug: string, sprintId: string, template?: string) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/sprints/${sprintId}/retro`, {
+    method: 'POST',
+    body: template ? { template } : {},
+  })
+
+export const handOffRetro = (slug: string, retroId: string, userId: string, version: number) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/facilitator`, {
+    method: 'POST',
+    body: { userId, version },
+  })
+
+/** The retro's own query key; realtime pushes invalidate it. */
+export const retroKey = (slug: string, retroId: string) => ['retro', slug, retroId]
+/** A team's retro list, which the sprint screens also read to map a sprint to its retro. */
+export const retrosKey = (slug: string, teamId: string) => ['retros', slug, teamId]

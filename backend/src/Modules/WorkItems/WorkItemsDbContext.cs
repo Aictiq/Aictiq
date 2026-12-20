@@ -33,6 +33,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public DbSet<Sprint> Sprints => Set<Sprint>();
     public DbSet<SprintScopeLog> SprintScopeLog => Set<SprintScopeLog>();
     public DbSet<SprintCapacity> SprintCapacities => Set<SprintCapacity>();
+    public DbSet<Retro> Retros => Set<Retro>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<CsvImportJob> CsvImportJobs => Set<CsvImportJob>();
@@ -250,6 +251,27 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.ToTable(t => t.HasCheckConstraint("ck_sprint_capacity_hours_per_day", "hours_per_day BETWEEN 0 AND 24"));
             b.ToTable(t => t.HasCheckConstraint("ck_sprint_capacity_days_off", "days_off >= 0"));
             b.HasOne<Sprint>().WithMany().HasForeignKey(x => x.SprintId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<Retro>(b =>
+        {
+            b.ToTable("retros"); b.Property(x => x.Version).IsRowVersion();
+            b.Property(x => x.FacilitatorId).HasMaxLength(64); b.Property(x => x.CreatedBy).HasMaxLength(64);
+            b.Property(x => x.Phase).HasConversion<short>().HasDefaultValue(RetroPhase.Setup);
+            b.Property(x => x.IsAnonymous).HasDefaultValue(false);
+            b.Property(x => x.VotesPerPerson).HasDefaultValue((short)5); b.Property(x => x.MaxVotesPerTarget).HasDefaultValue((short)3);
+            // One retro per sprint: a second start, even a concurrent one, opens the first.
+            b.HasIndex(x => new { x.OrganizationId, x.SprintId }).IsUnique().HasDatabaseName("ux_retros_sprint");
+            b.HasIndex(x => new { x.TeamId, x.CreatedAt }).HasDatabaseName("ix_retros_team");
+            b.HasIndex(x => x.ProjectId).HasDatabaseName("ix_retros_project");
+            b.HasOne<Sprint>().WithMany().HasForeignKey(x => x.SprintId).OnDelete(DeleteBehavior.Cascade);
+            b.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_retros_phase", "phase BETWEEN 0 AND 5");
+                t.HasCheckConstraint("ck_retros_votes_per_person", "votes_per_person BETWEEN 1 AND 20");
+                t.HasCheckConstraint("ck_retros_max_votes_per_target", "max_votes_per_target BETWEEN 1 AND votes_per_person");
+                t.HasCheckConstraint("ck_retros_timer", "(timer_ends_at IS NULL AND timer_seconds IS NULL) OR (timer_ends_at IS NOT NULL AND timer_seconds BETWEEN 30 AND 3600)");
+                t.HasCheckConstraint("ck_retros_completed", "(phase = 5) = (completed_at IS NOT NULL)");
+            });
         });
         modelBuilder.Entity<Board>(b =>
         {

@@ -27,3 +27,14 @@ public sealed class SprintChangedRealtimeHandler(IRealtimePublisher publisher) :
     public Task HandleAsync(SprintChanged e, CancellationToken ct) => publisher.PublishAsync(e.ProjectId, "sprint.changed",
         new { id = e.SprintId, teamId = e.TeamId, actorId = e.ActorId }, ct);
 }
+
+/// <summary>
+/// The retro's id, team and sprint, and nothing else: unlike <c>sprint.changed</c> there is no
+/// actor, because on a card write the actor is the card's author. The project's hub group is
+/// exactly the set of people who may see the retro.
+/// </summary>
+public sealed class RetroChangedRealtimeHandler(IRealtimePublisher publisher) : IDomainEventHandler<RetroChanged>
+{
+    public Task HandleAsync(RetroChanged e, CancellationToken ct) => publisher.PublishAsync(e.ProjectId, "retro.changed",
+        new { id = e.RetroId, teamId = e.TeamId, sprintId = e.SprintId }, ct);
+}
