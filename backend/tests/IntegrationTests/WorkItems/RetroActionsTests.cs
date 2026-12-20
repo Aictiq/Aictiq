@@ -5,6 +5,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Aictiq.IntegrationTests.Storage;
 using Aictiq.Modules.Identity.Endpoints;
+using Aictiq.Modules.Notifications.Delivery;
+using Aictiq.Modules.Notifications.Events;
+using Aictiq.Modules.Notifications.Templates;
 using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Contracts;
 using Aictiq.Modules.WorkItems.Domain;
@@ -12,11 +15,9 @@ using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.Modules.WorkItems.Retros;
 using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Contracts;
-using Aictiq.SharedKernel.Outbox;
 using Aictiq.SharedKernel.Paging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Npgsql;
@@ -43,8 +44,17 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
 
     private readonly RecordingPublisher _realtime = new();
 
-    protected override Action<IServiceCollection>? ConfigureServices =>
-        services => services.Replace(ServiceDescriptor.Singleton<IRealtimePublisher>(_realtime));
+    /// <summary>
+    /// The realtime recorder, and what the assignment handler needs besides the API's own
+    /// services: notification handlers and their email queue are the Workers', not the API's.
+    /// </summary>
+    protected override Action<IServiceCollection>? ConfigureServices => services =>
+    {
+        services.Replace(ServiceDescriptor.Singleton<IRealtimePublisher>(_realtime));
+        services.AddOptions<NotificationEmailOptions>();
+        services.AddSingleton<EmailTemplateRenderer>();
+        services.AddScoped<NotificationEmailService>();
+    };
 
     [Fact]
     public async Task an_action_is_a_labelled_story_in_the_team_backlog_found_by_filter_search_board_and_mcp()
@@ -230,7 +240,7 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
         var fromGroup = await AddActionAsync(s.RetroId, new CreateRetroActionRequest(null, s.GroupId, "Answer the group", AssigneeId: s.Bob.Id));
 
         // Run what the Workers process would: the assignment events become Bob's notifications.
-        await DrainAssignmentsAsync();
+        await NotifyAssigneesAsync([fromCard.ItemId, fromGroup.ItemId]);
 
         foreach (var action in new[] { fromCard, fromGroup })
         {
@@ -351,19 +361,33 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
     }
 
     /// <summary>
-    /// Processes the outbox the way the Workers process does, until every assignment event has
-    /// been handled. Other modules' events may fail here (this registry does not know them) and
-    /// are retried; only the assignments matter.
+    /// Hands each item's assignment event to the handler the Workers process runs for it, in a
+    /// scope of its own as the outbox does, under the row-level-security bound role. Draining
+    /// the outbox through the API's services would mark the events processed and notify nobody:
+    /// the API registers no notification handlers.
     /// </summary>
-    private async Task DrainAssignmentsAsync()
+    private async Task NotifyAssigneesAsync(Guid[] itemIds)
     {
-        var services = Context.Factory.Services;
-        var processor = new OutboxProcessor(services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<IServiceScopeFactory>(),
-            new IntegrationEventTypeRegistry([typeof(WorkItemAssigned).Assembly]), NullLogger<OutboxProcessor>.Instance);
-        const string pending = "SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%WorkItemAssigned%' AND processed_at IS NULL";
-        for (var round = 0; round < 200 && await CountAsync(pending + " AND dead_lettered_at IS NULL", Guid.Empty) > 0; round++)
-            await processor.ProcessPendingAsync(CancellationToken);
-        Assert.Equal(0L, await CountAsync(pending, Guid.Empty));
+        foreach (var itemId in itemIds)
+        {
+            await using var connection = new NpgsqlConnection(Context.ConnectionString);
+            await connection.OpenAsync(CancellationToken);
+            await using var command = new NpgsqlCommand(
+                "SELECT payload::text FROM shared.outbox_messages WHERE type LIKE '%WorkItemAssigned%' AND payload ->> 'ItemId' = @id::text", connection);
+            command.Parameters.AddWithValue("id", itemId);
+            var payload = (string)Assert.Single(await ReadAllAsync(command))!;
+            await using var scope = Context.Factory.Services.CreateAsyncScope();
+            await ActivatorUtilities.CreateInstance<AssignmentNotificationHandler>(scope.ServiceProvider)
+                .HandleAsync(JsonSerializer.Deserialize<WorkItemAssigned>(payload)!, CancellationToken);
+        }
+
+        async Task<List<object>> ReadAllAsync(NpgsqlCommand command)
+        {
+            await using var reader = await command.ExecuteReaderAsync(CancellationToken);
+            var rows = new List<object>();
+            while (await reader.ReadAsync(CancellationToken)) rows.Add(reader.GetValue(0));
+            return rows;
+        }
     }
 
     private void AssertPushed(Scenario s)
