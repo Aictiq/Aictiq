@@ -115,13 +115,14 @@ public sealed class RetroVotingTests(PostgresFixture postgres, GarageFixture gar
     }
 
     [Fact]
-    public async Task votes_on_one_target_at_once_stop_at_the_per_target_limit_and_a_count_is_set_not_added()
+    public async Task counts_sent_at_once_for_one_target_leave_one_row_within_the_per_target_limit_and_a_count_replaces_the_one_before()
     {
         var s = await ScenarioAsync([3], groups: [(0, [1, 2])]);
         var (lone, group) = (s.Cards[0][0], Assert.Single(s.Board.Groups).Id);
 
-        // Ten requests for one card, asking for 1 to 5 votes on it: those over 3 are refused, the
-        // rest leave one row holding one of the counts asked for.
+        // Ten requests at once for one card, each setting a count of 1 to 5 (a count replaces the
+        // last, it is not added): those over 3 are refused, and the rest leave a single row
+        // holding one of the counts asked for, never a second row for the same card.
         var counts = Enumerable.Range(0, 10).Select(n => n % 5 + 1).ToList();
         var responses = await Task.WhenAll(counts.Select(count => VoteAsync(Client, s.RetroId, lone, null, count)));
         foreach (var (count, response) in counts.Zip(responses))
@@ -310,24 +311,23 @@ public sealed class RetroVotingTests(PostgresFixture postgres, GarageFixture gar
     }
 
     [Fact]
-    public async Task voting_pushes_ids_only_once_the_vote_is_committed()
+    public async Task a_vote_pushes_nothing_and_moving_on_to_discuss_pushes_ids_only()
     {
+        // Nobody else's board changes while voting: totals are hidden and what is left is each
+        // person's own. A push would only tell everyone when someone voted.
         var s = await ScenarioAsync([2]);
-        var votesAtPush = new ConcurrentQueue<long>();
-        _realtime.OnPush = async retroId =>
-            votesAtPush.Enqueue(await CountAsync("SELECT coalesce(sum(count), 0) FROM work.retro_votes WHERE retro_id = @id", retroId));
         _realtime.Clear();
 
         await VotedAsync(s.Bob.Client, s.RetroId, s.Cards[0][0], null, 2);
-        AssertPushed(s);
         await VotedAsync(s.Bob.Client, s.RetroId, s.Cards[0][0], null, 0);
-        AssertPushed(s);
-        Assert.Equal([2L, 0L], votesAtPush);
-
-        // A refused vote, or one that changes nothing, pushes nothing.
+        await VotedAsync(s.Bob.Client, s.RetroId, s.Cards[0][1], null, 1);
         Assert.Equal(HttpStatusCode.Conflict, (await VoteAsync(s.Bob.Client, s.RetroId, s.Cards[0][0], null, 4)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await VoteAsync(s.Bob.Client, s.RetroId, s.Cards[0][0], null, 0)).StatusCode);
         Assert.Empty(_realtime.Drain());
+
+        // The move to Discuss, which shows the totals, is what everyone refetches on.
+        await MoveAsync(s.RetroId, RetroPhase.Discuss);
+        AssertPushed(s);
     }
 
     [Fact]
@@ -358,7 +358,7 @@ public sealed class RetroVotingTests(PostgresFixture postgres, GarageFixture gar
         var retro = await StartRetroAsync((await StartedSprintAsync((await DefaultTeamAsync()).Id)).Id);
         if (anonymous)
             retro = Parse<RetroBoardView>(await BodyAsync(Client.PatchAsJsonAsync($"{Org}/retros/{retro.Id}",
-                new UpdateRetroSettingsRequest(true, null, retro.Version), ApiTestContext.Json, CancellationToken)));
+                new UpdateRetroSettingsRequest(true, null, null, null, retro.Version), ApiTestContext.Json, CancellationToken)));
         retro = await MoveAsync(retro.Id, RetroPhase.Write);
         var ids = new List<Guid[]>();
         for (var column = 0; column < cardsPerColumn.Length; column++)
@@ -396,7 +396,7 @@ public sealed class RetroVotingTests(PostgresFixture postgres, GarageFixture gar
         Parse<RetroBoardView>(await BodyAsync(VoteAsync(client, retroId, cardId, groupId, count)));
 
     private Task<HttpResponseMessage> SettingsAsync(HttpClient client, Guid retroId, int? perPerson, int? perTarget, uint version) =>
-        client.PatchAsJsonAsync($"{Org}/retros/{retroId}", new UpdateRetroSettingsRequest(null, null, version, perPerson, perTarget),
+        client.PatchAsJsonAsync($"{Org}/retros/{retroId}", new UpdateRetroSettingsRequest(null, null, perPerson, perTarget, version),
             ApiTestContext.Json, CancellationToken);
 
     private async Task<RetroBoardView> LimitsAsync(RetroBoardView retro, int? perPerson, int? perTarget) =>

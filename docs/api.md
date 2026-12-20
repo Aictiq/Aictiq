@@ -335,7 +335,9 @@ viewer: every read and every write response comes from the same projection, so w
 person sees never depends on which route answered.
 
 A change to a retro pushes `retro.changed` with `{ id, teamId, sprintId }` to the project's
-realtime subscribers. It names no actor. Retros are not delivered to webhooks, not written
+realtime subscribers. It names no actor. A vote pushes nothing: while voting nobody else's
+board changes, and the voter's own board is the response; moving on to `discuss` pushes as any
+phase change does. Retros are not delivered to webhooks, not written
 to the audit log, and not included in project archives yet.
 
 ## Comment mentions

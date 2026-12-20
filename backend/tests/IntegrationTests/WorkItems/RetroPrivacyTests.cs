@@ -200,29 +200,29 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
         Assert.Equal((false, true), (retro.IsAnonymous, retro.HideCardsWhileWriting));
         var bob = await JoinAsync(OrgRole.Member, "Bob");
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await SettingsAsync(bob.Client, retro.Id, new(true, null, retro.Version))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await SettingsAsync(Client, retro.Id, new(true, null, retro.Version - 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SettingsAsync(bob.Client, retro.Id, new(true, null, null, null, retro.Version))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await SettingsAsync(Client, retro.Id, new(true, null, null, null, retro.Version - 1))).StatusCode);
 
-        var anonymous = await SettingsAsync(Client, retro.Id, new(true, null, retro.Version));
+        var anonymous = await SettingsAsync(Client, retro.Id, new(true, null, null, null, retro.Version));
         Assert.Equal(HttpStatusCode.OK, anonymous.StatusCode);
         retro = Parse<RetroBoardView>(await anonymous.Content.ReadAsStringAsync(CancellationToken));
         Assert.Equal((true, true), (retro.IsAnonymous, retro.HideCardsWhileWriting));
-        var shown = await SettingsAsync(Client, retro.Id, new(null, false, retro.Version));
+        var shown = await SettingsAsync(Client, retro.Id, new(null, false, null, null, retro.Version));
         retro = Parse<RetroBoardView>(await shown.Content.ReadAsStringAsync(CancellationToken));
         Assert.Equal((true, false), (retro.IsAnonymous, retro.HideCardsWhileWriting));
         Assert.Equal((true, false), ((bool)(await ScalarAsync("SELECT is_anonymous FROM work.retros WHERE id = @id", retro.Id))!,
             (bool)(await ScalarAsync("SELECT hide_cards_while_writing FROM work.retros WHERE id = @id", retro.Id))!));
 
         retro = await MoveAsync(retro.Id, RetroPhase.Write);
-        foreach (var change in new UpdateRetroSettingsRequest[] { new(false, null, retro.Version), new(null, true, retro.Version) })
+        foreach (var change in new UpdateRetroSettingsRequest[] { new(false, null, null, null, retro.Version), new(null, true, null, null, retro.Version) })
         {
             var late = await SettingsAsync(Client, retro.Id, change);
             Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
             Assert.Contains("retro-phase", await late.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
         }
         // Sending the settings as they are changes nothing and is no conflict.
-        Assert.Equal(HttpStatusCode.OK, (await SettingsAsync(Client, retro.Id, new(true, false, retro.Version))).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await SettingsAsync(bob.Client, retro.Id, new(true, false, retro.Version))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SettingsAsync(Client, retro.Id, new(true, false, null, null, retro.Version))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SettingsAsync(bob.Client, retro.Id, new(true, false, null, null, retro.Version))).StatusCode);
     }
 
     [Fact]
@@ -405,7 +405,7 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
         var team = await DefaultTeamAsync();
         var sprint = await StartedSprintAsync(team.Id);
         var retro = await StartRetroAsync(sprint.Id);
-        var settings = await SettingsAsync(Client, retro.Id, new(anonymous, hideWhileWriting, retro.Version));
+        var settings = await SettingsAsync(Client, retro.Id, new(anonymous, hideWhileWriting, null, null, retro.Version));
         Assert.True(settings.IsSuccessStatusCode, await settings.Content.ReadAsStringAsync(CancellationToken));
         retro = Parse<RetroBoardView>(await settings.Content.ReadAsStringAsync(CancellationToken));
         Assert.Equal((anonymous, hideWhileWriting), (retro.IsAnonymous, retro.HideCardsWhileWriting));

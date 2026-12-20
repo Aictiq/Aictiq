@@ -149,9 +149,6 @@ public sealed class RetroGroup : TenantEntity
 /// </remarks>
 public sealed class RetroVote : TenantEntity
 {
-    /// <summary>The highest count one row holds, as <c>ck_retro_votes_count</c> allows (the most votes a person can have).</summary>
-    public const int MaxCount = 20;
-
     public Guid RetroId { get; init; }
     public required string VoterId { get; init; }
     public Guid? CardId { get; init; }

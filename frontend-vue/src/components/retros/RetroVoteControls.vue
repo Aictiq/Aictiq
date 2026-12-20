@@ -1,48 +1,29 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { Minus, Plus } from '@lucide/vue'
 
-import { setRetroVote, type RetroBoard, type RetroVoteTarget } from '@/api/retros'
-import { useToast } from '@/composables/useToast'
+import type { RetroBoard } from '@/api/retros'
 import { canAddRetroVote } from '@/lib/retro'
-import { ConflictError } from '@/utils/api'
 
 /**
- * The votes on one ungrouped card or one group. While voting, the viewer's own dots and the
- * buttons to add or take back one; nobody's total shows yet. From Discuss on, the total.
+ * The viewer's own votes on one ungrouped card or one group, while voting: a dot per vote the
+ * target can take, and buttons to add or take back one. It asks for the new count; the board
+ * sends it, one request at a time. Nobody's total shows here.
  */
 const props = defineProps<{
-  slug: string
   retro: RetroBoard
-  target: RetroVoteTarget
-  /** What the votes are for, for screen readers: "this card", "the group Deploys". */
+  /** What the votes are for, for screen readers: "the card “…”", "the group Deploys". */
   label: string
   myVotes: number
-  votes: number | null
+  /** While any vote is saving. */
+  disabled: boolean
 }>()
-const emit = defineEmits<{ changed: [retro: RetroBoard]; stale: [] }>()
-const toast = useToast()
-const busy = ref(false)
-
-const voting = computed(() => props.retro.phase === 'vote' && props.retro.viewer.canParticipate)
+const emit = defineEmits<{ vote: [count: number] }>()
 const canAdd = computed(() => canAddRetroVote(props.retro, props.myVotes))
-
-async function vote(count: number) {
-  busy.value = true
-  try {
-    emit('changed', await setRetroVote(props.slug, props.retro.id, props.target, count))
-  } catch (error) {
-    if (error instanceof ConflictError) emit('stale')
-    toast.error(error, 'The vote could not be saved.')
-  } finally {
-    busy.value = false
-  }
-}
 </script>
 
 <template>
   <div
-    v-if="voting"
     class="inline-flex items-center gap-1"
     role="group"
     :aria-label="`Your votes on ${label}`"
@@ -52,8 +33,8 @@ async function vote(count: number) {
       type="button"
       class="hover:text-foreground rounded p-0.5 disabled:opacity-40"
       :aria-label="`Take a vote back from ${label}`"
-      :disabled="busy || myVotes === 0"
-      @click="vote(myVotes - 1)"
+      :disabled="disabled || myVotes === 0"
+      @click="emit('vote', myVotes - 1)"
     >
       <Minus class="size-3.5" />
     </button>
@@ -72,16 +53,10 @@ async function vote(count: number) {
       type="button"
       class="hover:text-foreground rounded p-0.5 disabled:opacity-40"
       :aria-label="`Vote for ${label}`"
-      :disabled="busy || !canAdd"
-      @click="vote(myVotes + 1)"
+      :disabled="disabled || !canAdd"
+      @click="emit('vote', myVotes + 1)"
     >
       <Plus class="size-3.5" />
     </button>
   </div>
-  <span
-    v-else-if="votes !== null"
-    class="bg-muted text-foreground inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium"
-    data-testid="retro-vote-total"
-    >{{ votes === 1 ? '1 vote' : `${votes} votes` }}</span
-  >
 </template>

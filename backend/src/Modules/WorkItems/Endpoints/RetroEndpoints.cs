@@ -27,8 +27,8 @@ public sealed record SetRetroTimerRequest(int? Seconds, uint Version);
 /// <param name="HideCardsWhileWriting">Whether each person sees only their own cards while writing. Setup phase only.</param>
 /// <param name="VotesPerPerson">How many votes each person has, 1 to 20. Before voting starts only.</param>
 /// <param name="MaxVotesPerTarget">The most votes one person puts on one card or group, 1 to <c>VotesPerPerson</c>. Before voting starts only.</param>
-public sealed record UpdateRetroSettingsRequest(bool? IsAnonymous, bool? HideCardsWhileWriting, uint Version,
-    int? VotesPerPerson = null, int? MaxVotesPerTarget = null);
+public sealed record UpdateRetroSettingsRequest(bool? IsAnonymous, bool? HideCardsWhileWriting, int? VotesPerPerson, int? MaxVotesPerTarget,
+    uint Version);
 public sealed record AddRetroCardRequest(Guid ColumnId, string? Text);
 public sealed record EditRetroCardRequest(string? Text, uint Version);
 /// <summary>
@@ -459,7 +459,8 @@ public static class RetroEndpoints
     /// arrive at once. The retro row is locked <c>FOR NO KEY UPDATE</c> first, the lock the trigger
     /// takes, so the votes of one retro queue up instead of deadlocking on an upgrade from a share
     /// lock, and the phase cannot move on until this vote is committed. No version: like a
-    /// reaction, the request says the result it wants, not a change to something seen.
+    /// reaction, the request says the result it wants, not a change to something seen. A vote
+    /// pushes no <c>retro.changed</c>.
     /// </remarks>
     private static async Task<IResult> SetVote(Guid retroId, HttpContext http, SetRetroVoteRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
@@ -470,7 +471,7 @@ public static class RetroEndpoints
         if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return refusal;
         if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Vote, "Votes are cast in the Vote phase.") is { } wrong) return wrong;
         if ((request.CardId is null) == (request.GroupId is null)) return Invalid("cardId", "Vote for exactly one card or one group.");
-        if (request.Count is < 0 or > RetroVote.MaxCount) return Invalid("count", $"A vote count is 0 to {RetroVote.MaxCount}.");
+        if (request.Count is < 0 or > Retro.MaxVotesPerPerson) return Invalid("count", $"A vote count is 0 to {Retro.MaxVotesPerPerson}.");
         if (request.CardId is { } cardId)
         {
             var card = await db.RetroCards.AsNoTracking().Where(x => x.Id == cardId && x.RetroId == retro.Id)
@@ -485,7 +486,7 @@ public static class RetroEndpoints
         var votes = db.RetroVotes.Where(x => x.RetroId == retro.Id && x.VoterId == userId
             && (request.CardId != null ? x.CardId == request.CardId : x.GroupId == request.GroupId));
         if ((await votes.Select(x => (int?)x.Count).FirstOrDefaultAsync(ct) ?? 0) == request.Count)
-            return Results.Ok(await board.BuildAsync(retro, userId, ct));
+            return await UnchangedAsync(transaction, board, retro, user, ct);
 
         if (request.Count == 0) await votes.ExecuteDeleteAsync(ct);
         else if (request.CardId is { } card)
@@ -502,7 +503,10 @@ public static class RetroEndpoints
                 ON CONFLICT (organization_id, retro_id, voter_id, group_id) WHERE group_id IS NOT NULL
                 DO UPDATE SET count = EXCLUDED.count
                 """, ct);
-        await CommitCardWriteAsync(db, transaction, retro, ct);
+        // No retro.changed: while voting nobody else's board changes (totals are hidden and
+        // what is left is each person's own), and a push would only tell everyone when someone
+        // voted. The caller's board is this response; moving on to Discuss pushes the totals.
+        await transaction.CommitAsync(ct);
         return Results.Ok(await board.BuildAsync(retro, userId, ct));
     }
 
@@ -529,8 +533,8 @@ public static class RetroEndpoints
     private sealed record ColumnCard(Guid Id, Guid? GroupId);
 
     /// <summary>
-    /// A grouping write that changes nothing: its locks (the retro's, the column's cards) are
-    /// released before the board is built, so other drops do not wait on a read.
+    /// A grouping write or a vote that changes nothing: its locks (the retro's, a column's cards)
+    /// are released before the board is built, so other writes do not wait on a read.
     /// </summary>
     private static async Task<IResult> UnchangedAsync(IDbContextTransaction transaction, RetroReadModel board, Retro retro, ICurrentUser user,
         CancellationToken ct)
@@ -590,7 +594,7 @@ public static class RetroEndpoints
     }
 
     /// <summary>
-    /// Commits a card, group or vote write, then pushes <c>retro.changed</c>. The order matters: the save
+    /// Commits a card or group write, then pushes <c>retro.changed</c>. The order matters: the save
     /// inside the transaction would dispatch the event before the commit, and a client that
     /// refetched on it could miss the very card it was told about.
     /// </summary>

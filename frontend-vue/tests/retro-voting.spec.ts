@@ -116,20 +116,22 @@ const voting = (
   createdAt: '2030-01-01T00:00:00Z',
   ...overrides,
 })
-/** Discuss: k4 has 3, the group 2, k3 none. */
-const discussing = () =>
+/** Discuss, not anonymous: k4 (by Alice) has 3, the group 2 (k1 by Bob), k3 none. */
+const discussing = (overrides: Partial<RetroBoard> = {}) =>
   voting(
     {
       phase: 'discuss',
+      isAnonymous: false,
       voting: { votesPerPerson: 5, maxPerTarget: 3, remaining: 4, totalsVisible: true },
       ranking: [
         { groupId: null, cardId: 'k4', votes: 3 },
         { groupId: 'g1', cardId: null, votes: 2 },
         { groupId: null, cardId: 'k3', votes: 0 },
       ],
+      ...overrides,
     },
     {
-      k1: { votes: 0 },
+      k1: { votes: 0, author: { ...person, id: 'u-bob', displayName: 'Bob' } },
       k2: { votes: 0 },
       k3: { votes: 0, myVotes: 0 },
       k4: { votes: 3, author: { ...person, displayName: 'Alice' } },
@@ -228,7 +230,6 @@ describe('voting', () => {
     expect(cardEl(wrapper, 'Card k1').find('[data-testid="retro-vote-controls"]').exists()).toBe(
       false,
     )
-    expect(wrapper.find('[data-testid="retro-vote-total"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="retro-discuss-list"]').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -245,8 +246,30 @@ describe('voting', () => {
     await wrapper.find('[aria-label="Vote for the group Deploys"]').trigger('click')
     expect(setRetroVote).toHaveBeenLastCalledWith('acme', 'r1', { groupId: 'g1' }, 1)
     await flushPromises()
+    expect(setRetroVote).toHaveBeenCalledTimes(2)
     await cardEl(wrapper, 'Card k3').find('[aria-label^="Take a vote back"]').trigger('click')
     expect(setRetroVote).toHaveBeenLastCalledWith('acme', 'r1', { cardId: 'k3' }, 1)
+    wrapper.unmount()
+  })
+
+  it('holds every vote control while one vote is saving, so answers cannot cross', async () => {
+    let answer: (board: RetroBoard) => void = () => {}
+    vi.mocked(setRetroVote).mockImplementation(
+      () => new Promise<RetroBoard>((resolve) => (answer = resolve)),
+    )
+    const wrapper = await render(voting())
+    const buttons = () => wrapper.findAll('[data-testid="retro-vote-controls"] button')
+
+    await wrapper.find('[aria-label="Vote for the group Deploys"]').trigger('click')
+    expect(buttons().every((x) => x.attributes('disabled') !== undefined)).toBe(true)
+    await cardEl(wrapper, 'Card k3').find('[aria-label^="Vote for the card"]').trigger('click')
+    expect(setRetroVote).toHaveBeenCalledTimes(1)
+
+    answer(voting({}, {}, { myVotes: 1 }))
+    await flushPromises()
+    expect(
+      cardEl(wrapper, 'Card k3').find('[aria-label^="Vote for the card"]').attributes('disabled'),
+    ).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -318,6 +341,20 @@ describe('discussing', () => {
     expect(wrapper.find('[data-testid="retro-vote-controls"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="retro-votes-left"]').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('names the author of every card, grouped or not, unless the retro is anonymous', async () => {
+    const named = await render(discussing())
+    expect(named.findAll('[data-testid="retro-ranked-author"]').map((x) => x.text())).toEqual([
+      'Alice',
+      '(Bob)',
+    ])
+    named.unmount()
+
+    const anonymous = await render(discussing({ isAnonymous: true }))
+    expect(anonymous.find('[data-testid="retro-ranked-author"]').exists()).toBe(false)
+    expect(anonymous.text()).not.toContain('Alice')
+    anonymous.unmount()
   })
 })
 

@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { RetroBoard } from '@/api/retros'
+import type { RetroBoard, RetroCard } from '@/api/retros'
 import { retroGroupTitle, retroRankedEntries } from '@/lib/retro'
 
 /**
  * What the team discusses, most votes first: each group with its cards, and every card on its
- * own, as the server ranked them. Only totals show, never who voted for what.
+ * own, as the server ranked them. Only totals show, never who voted for what. Every card
+ * names its author, grouped or not, unless the retro is anonymous.
  */
 const props = defineProps<{ retro: RetroBoard }>()
 const entries = computed(() => retroRankedEntries(props.retro))
 const votesText = (votes: number) => (votes === 1 ? '1 vote' : `${votes} votes`)
+const authorOf = (card: RetroCard) =>
+  props.retro.isAnonymous ? null : (card.author?.displayName ?? null)
 </script>
 
 <template>
@@ -43,15 +46,22 @@ const votesText = (votes: number) => (votes === 1 ? '1 vote' : `${votes} votes`)
                 class="break-words whitespace-pre-wrap"
               >
                 {{ card.text }}
+                <span
+                  v-if="authorOf(card)"
+                  class="text-xs whitespace-nowrap"
+                  data-testid="retro-ranked-author"
+                  >({{ authorOf(card) }})</span
+                >
               </li>
             </ul>
           </template>
           <p v-else class="mt-0.5 break-words whitespace-pre-wrap">{{ entry.card.text }}</p>
           <p
-            v-if="entry.kind === 'card' && entry.card.author"
+            v-if="entry.kind === 'card' && authorOf(entry.card)"
             class="text-muted-foreground mt-1 text-xs"
+            data-testid="retro-ranked-author"
           >
-            {{ entry.card.author.displayName }}
+            {{ authorOf(entry.card) }}
           </p>
         </div>
         <span
