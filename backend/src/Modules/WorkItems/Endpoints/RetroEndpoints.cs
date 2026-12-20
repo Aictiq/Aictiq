@@ -62,6 +62,11 @@ public sealed record CreateRetroActionRequest(Guid? CardId, Guid? GroupId, strin
 /// read scope, writes a Member and the write scope, and the project-level rules are
 /// <see cref="RetroAccess"/>'s. Every board a route returns comes from <see cref="RetroReadModel"/>.
 /// </summary>
+/// <remarks>
+/// The helpers other retro endpoint classes share (saving and committing a retro write, the
+/// usual refusals) and the handlers the MCP tools run are <c>internal</c>, so a feature adds
+/// its own endpoint class beside this one rather than growing it.
+/// </remarks>
 public static class RetroEndpoints
 {
     public static IEndpointRouteBuilder MapRetroEndpoints(this IEndpointRouteBuilder api)
@@ -140,7 +145,7 @@ public static class RetroEndpoints
         return Results.Ok(await board.ListAsync(teamId, ct));
     }
 
-    private static async Task<IResult> Get(Guid retroId, RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct) =>
+    internal static async Task<IResult> Get(Guid retroId, RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct) =>
         await access.FindAsync(retroId, track: false, ct) is { } visible
             ? Results.Ok(await board.BuildAsync(visible.Retro, user.UserId, ct))
             : Results.NotFound();
@@ -298,7 +303,7 @@ public static class RetroEndpoints
     /// Adds the caller's card to a column, in the Write phase. The response is the board as the
     /// caller sees it, so it shows other people's cards only when the retro shows them anyway.
     /// </summary>
-    private static async Task<IResult> AddCard(Guid retroId, HttpContext http, AddRetroCardRequest request, WorkItemsDbContext db,
+    internal static async Task<IResult> AddCard(Guid retroId, HttpContext http, AddRetroCardRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
@@ -532,7 +537,7 @@ public static class RetroEndpoints
     /// The retro's actions and, in every phase, the open actions of the team's previous retro, so a
     /// new retro starts from what the last one left unfinished. Anyone who can see the retro may read them.
     /// </summary>
-    private static async Task<IResult> ListActions(Guid retroId, RetroAccess access, RetroReadModel board, CancellationToken ct) =>
+    internal static async Task<IResult> ListActions(Guid retroId, RetroAccess access, RetroReadModel board, CancellationToken ct) =>
         await access.FindAsync(retroId, track: false, ct) is { } visible
             ? Results.Ok(await board.ActionsAsync(visible.Retro, ct))
             : Results.NotFound();
@@ -781,7 +786,7 @@ public static class RetroEndpoints
     /// inside the transaction would dispatch the event before the commit, and a client that
     /// refetched on it could miss the very card it was told about.
     /// </summary>
-    private static async Task CommitCardWriteAsync(WorkItemsDbContext db, IDbContextTransaction transaction, Retro retro, CancellationToken ct)
+    internal static async Task CommitCardWriteAsync(WorkItemsDbContext db, IDbContextTransaction transaction, Retro retro, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -804,7 +809,7 @@ public static class RetroEndpoints
     /// two facilitator writes based on the same board the second is a 409, never an overwrite.
     /// The retro row is always updated, even when only its columns changed.
     /// </summary>
-    private static async Task SaveRetroAsync(WorkItemsDbContext db, Retro retro, uint version, TimeProvider clock, CancellationToken ct)
+    internal static async Task SaveRetroAsync(WorkItemsDbContext db, Retro retro, uint version, TimeProvider clock, CancellationToken ct)
     {
         var entry = db.Entry(retro);
         entry.Property(x => x.Version).OriginalValue = version;
@@ -814,11 +819,11 @@ public static class RetroEndpoints
         await db.SaveChangesAsync(ct);
     }
 
-    private static IResult Invalid(string field, string message) =>
+    internal static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] },
             statusCode: StatusCodes.Status422UnprocessableEntity, type: ProblemTypes.Validation);
 
-    private static IResult Stale() =>
+    internal static IResult Stale() =>
         Results.Problem("The retrospective was changed by someone else.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
 
     private static Task<Retro?> ExistingAsync(WorkItemsDbContext db, Guid sprintId, CancellationToken ct) =>

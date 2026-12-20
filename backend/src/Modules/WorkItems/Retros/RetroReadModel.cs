@@ -69,8 +69,10 @@ public sealed record RetroActionSource(string? GroupTitle, IReadOnlyList<string>
 /// Discuss; from then on they are filled and <see cref="RetroBoardView.Ranking"/> lists the groups
 /// and ungrouped cards by them. No board says who voted for what: other people's votes only
 /// ever leave the database summed per target, and only once voting is over.</para>
+/// <para>Partial: a feature's projections (its own view of the same retro) live in files of
+/// their own beside this one, <c>RetroReadModel.&lt;Feature&gt;.cs</c>, under the same rules.</para>
 /// </remarks>
-public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenancy, IUserDirectory directory, RetroAccess access, TimeProvider clock)
+public sealed partial class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenancy, IUserDirectory directory, RetroAccess access, TimeProvider clock)
 {
     /// <param name="viewerId">Whose board this is; null for no person, who sees no card text and may do nothing.</param>
     public async Task<RetroBoardView> BuildAsync(Retro retro, string? viewerId, CancellationToken ct)
@@ -134,7 +136,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
     /// cards' writing order, or their random ids in an anonymous retro, so a tie never sorts
     /// anonymous cards by when they were written.
     /// </summary>
-    private static List<RetroRankView> Ranking(List<RetroCardView> cards, List<RetroGroupView> groups, Dictionary<Guid, int> columnPositions)
+    internal static List<RetroRankView> Ranking(List<RetroCardView> cards, List<RetroGroupView> groups, Dictionary<Guid, int> columnPositions)
     {
         var known = groups.ToDictionary(x => x.Id);
         var entries = new List<(RetroRankView Rank, int Column, int Place)>();
