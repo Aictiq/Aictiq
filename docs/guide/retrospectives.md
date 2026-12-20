@@ -180,8 +180,8 @@ and in the sprints list.
 Coding agents connected to Aictiq can read a retro's board and ranking (`get_retro`) and its
 actions (`list_retro_actions`), then pick the actions up like any other item. They can also
 write a card (`add_retro_card`), but only while the retro is in Write; they cannot start a
-retro or move it on. An agent sees only what its token's owner would see, and in an
-anonymous retro nothing it gets says who wrote a card. The CLI has the same reads:
+retro or move it on. An agent sees only what the identity it signs in as would see, and in
+an anonymous retro nothing it gets says who wrote anyone else's card. The CLI has the same reads:
 `aictiq retro list`, `aictiq retro view` and `aictiq retro actions`. See
 [Agents](../agents.md#retros) for the details.
 

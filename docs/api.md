@@ -353,11 +353,11 @@ item. Everyone who can see the retro reads its actions, and the team's list coun
 (`actionCount`, and `openActionCount` for those whose item is not completed or removed).
 
 **Agents.** The MCP tools `get_retro`, `list_retro_actions` and `add_retro_card` and the
-CLI's `aictiq retro` commands run these same handlers, so an agent sees exactly the board its
-token's owner would see and writes cards under the same rules (Write phase only, project
+CLI's `aictiq retro` commands run these same handlers, so an agent sees exactly the board the
+calling identity would see and writes cards under the same rules (Write phase only, project
 Member). They also leave out `mine`, `canEdit` and the card `version`s, which mark the
-caller's own cards, so in an anonymous retro an agent's answer says nothing about who wrote
-any card. See [agents.md](agents.md#retros).
+caller's own cards, so in an anonymous retro an agent's answer never says who wrote anyone
+else's card. See [agents.md](agents.md#retros).
 
 **Previous actions.** In every phase, `GET .../actions` also carries what the team's previous
 retro left open. `previousRetro` is `{ id, sprintId, sprintName }` of the team's most recent

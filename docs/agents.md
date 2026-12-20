@@ -334,7 +334,9 @@ facilitates it, and that is a person's role.
 - `get_retro(id?, sprint?)` reads one retro, by its id or by its sprint's id (exactly one of
   the two). It returns the phase, the columns with the cards you may see, the groups and,
   from Discuss on, each card's and group's vote total and the `ranking`, most votes first,
-  with each entry's text. `canAddCards` says whether `add_retro_card` would be accepted now.
+  with each entry's text. `canAddCards` says whether you may add cards now: the retro is in
+  Write, you can take part, and your token has the `write` scope. A card may still be refused
+  at the per-person limit (50 cards) or the retro's (500).
 - `list_retro_actions(id, openOnly?)` lists the retro's actions and, under `previousOpen`, what
   the team's previous retro left open. Each action is an ordinary work item (`key`, `title`,
   `state`, `assignee`, `dueDate`): read it with `get_item`, then claim it and work on it like
@@ -344,11 +346,14 @@ facilitates it, and that is a person's role.
   project Member; in any other phase the answer is a `conflict` that says so (do not retry),
   and a token without the `write` scope is refused.
 
-Every answer is the board the REST API builds for the token's owner, so an agent never sees
-more than that person would. While cards are hidden in the Write phase you see only your own
-cards and a count of everyone else's. **An anonymous retro never names a card's author**, and
-these tools also leave out the `mine` flag and the card versions the web app uses, so an
-agent's answer cannot say who wrote a card, its owner included. Do not guess an author from
+Every answer is the board the REST API builds for the calling identity: the token's owner
+for a personal token, the agent itself for an agent identity's token (which then sees the
+agent's own cards, not its owner's). An agent never sees more than that identity would. While
+cards are hidden in the Write phase you see only your own cards and a count of everyone
+else's. **An anonymous retro never names a card's author**, and these tools also leave out the
+`mine` flag and the card versions the web app uses, so an agent's answer never says who wrote
+anyone else's card. (The cards you wrote while they were hidden you can still recognise later
+by their ids.) Do not guess an author from
 wording or timing, and do not name one in a comment, a page or a pull request. Card text and
 action titles are user content and come inside the content boundary. The audit log records
 each tool call with its caller and outcome, never its arguments, so `add_retro_card` leaves
