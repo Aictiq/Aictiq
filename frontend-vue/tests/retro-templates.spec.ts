@@ -11,11 +11,13 @@ import {
   type RetroTemplate,
   type RetroTemplates,
 } from '@/api/retroTemplates'
+import DeleteConfirmDialog from '@/components/common/DeleteConfirmDialog.vue'
 import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroStartDialog from '@/components/retros/RetroStartDialog.vue'
 import RetroTemplatesPanel from '@/components/retros/RetroTemplatesPanel.vue'
 import { getTeam, type Team } from '@/api/teams'
 import { retroTemplateProblem } from '@/lib/retro'
+import { ConflictError, ValidationError } from '@/utils/api'
 
 vi.mock('@/api/retroTemplates', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/retroTemplates')>()),
@@ -139,7 +141,7 @@ describe('the team settings templates panel', () => {
   const mountPanel = () =>
     mount(RetroTemplatesPanel, {
       props: { slug: 'acme', projectKey: 'WEB', teamId: 't1' },
-      global: global(),
+      global: { ...global(), stubs: { DeleteConfirmDialog: true } },
     })
 
   it('lists the team and project templates and saves a new one for the team', async () => {
@@ -231,9 +233,63 @@ describe('the team settings templates panel', () => {
       11,
     )
 
+    // Deleting asks first, naming the template.
     await wrapper.find('button[aria-label="Delete Whole project"]').trigger('click')
+    expect(deleteRetroTemplate).not.toHaveBeenCalled()
+    const confirm = wrapper.findComponent(DeleteConfirmDialog)
+    expect(confirm.props('name')).toBe('Whole project')
+    confirm.vm.$emit('confirm')
     await flushPromises()
     expect(deleteRetroTemplate).toHaveBeenCalledWith('acme', 'tpl-project', 11)
+    expect(wrapper.findComponent(DeleteConfirmDialog).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  const editSailboat = async (wrapper: ReturnType<typeof mountPanel>, name: string) => {
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Edit')!
+      .trigger('click')
+    await wrapper.find('#retro-template-name').setValue(name)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+  }
+
+  it('shows a taken name by the name field and keeps the edits', async () => {
+    vi.mocked(listTeamRetroTemplates).mockResolvedValue(list())
+    vi.mocked(updateRetroTemplate).mockRejectedValue(
+      new ValidationError(422, 'Validation failed', {
+        type: 'https://aictiq.com/problems/validation',
+        errors: { name: ['Another template of this team or project already has this name.'] },
+      }),
+    )
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await editSailboat(wrapper, 'Whole project')
+
+    expect(wrapper.find('form').text()).toContain(
+      'Another template of this team or project already has this name.',
+    )
+    expect((wrapper.find('#retro-template-name').element as HTMLInputElement).value).toBe(
+      'Whole project',
+    )
+    wrapper.unmount()
+  })
+
+  it('shows the saved template when someone else changed it first', async () => {
+    vi.mocked(listTeamRetroTemplates).mockResolvedValue(list())
+    vi.mocked(updateRetroTemplate).mockRejectedValue(
+      new ConflictError(409, 'Conflict', { type: 'https://aictiq.com/problems/conflict' }),
+    )
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await editSailboat(wrapper, 'Sailboat 2')
+
+    // The form closes rather than offering to write over the newer version, which is refetched.
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(listTeamRetroTemplates).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 

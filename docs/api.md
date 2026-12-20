@@ -262,10 +262,12 @@ a `422`. A stale `version` is a `409`.
 manages the team, a project Admin or the team's lead; a project-wide one by a project Admin;
 anyone else gets `403`. A `teamId` that is not a team of the project is a `422`. A template
 has a name of 1 to 80 characters (trimmed), unique in its team or, without a team, in its
-project, ignoring case (`409` when taken), the column rules below and the vote limits of
+project, ignoring case (a `422` on `name` when taken), the column rules below and the vote limits of
 `PATCH .../retros/{retroId}` (5 and 3 when absent); anything else is a `422`. `PATCH` and
 `DELETE` need the `version` the caller read (`422` when `DELETE` has none, `409` when stale),
-and an archived project or a read-only organization refuses every change with `409`.
+and an archived project or a read-only organization refuses every change with `409` (the
+list's `canManage` and `canCreate...` flags are then all `false`). Starting a sprint's retro
+again opens it whatever template the request names, even one deleted since.
 
 **Columns and phases.** A retro starts with its own copy of a template's columns (and a saved
 template's vote limits), so changing a template never changes an existing retro. Only the facilitator changes the columns or the

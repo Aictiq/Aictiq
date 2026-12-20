@@ -119,9 +119,11 @@ public static class RetroEndpoints
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.RoleAsync(team.ProjectId, ct) is not { } role) return Results.NotFound();
         if (await access.StartRefusalAsync(http, team.ProjectId, role, ct) is { } refusal) return refusal;
+        // Starting again always opens the sprint's retro, whatever template is named: the one it
+        // started from may have been deleted since.
+        if (await ExistingAsync(db, sprintId, ct) is { } existing) return Results.Ok(await board.BuildAsync(existing, user.UserId, ct));
         var (template, invalid) = await RetroTemplateEndpoints.ForStartAsync(db, request, team.ProjectId, team.Id, ct);
         if (invalid is not null) return invalid;
-        if (await ExistingAsync(db, sprintId, ct) is { } existing) return Results.Ok(await board.BuildAsync(existing, user.UserId, ct));
         if (sprint.State is not (SprintState.Active or SprintState.Completed))
             return Results.Problem(title: "The sprint has not started.", detail: "A retrospective starts from an active or completed sprint.",
                 type: ProblemTypes.Conflict, statusCode: StatusCodes.Status409Conflict);

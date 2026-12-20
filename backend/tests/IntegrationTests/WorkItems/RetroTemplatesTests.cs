@@ -72,6 +72,11 @@ public sealed class RetroTemplatesTests(PostgresFixture postgres, GarageFixture 
         Assert.Equal(["Wind", "Anchors", "Rocks", "Island"], after.Columns.Select(x => x.Name));
         Assert.Equal((8, 2), (after.Voting.VotesPerPerson, after.Voting.MaxPerTarget));
 
+        // Starting again opens the sprint's retro, though the template it names is gone.
+        var again = await StartAsync(sprint.Id, new StartRetroRequest(TemplateId: template.Id));
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(retro.Id, (await again.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!.Id);
+
         // A project template starts any team's retro; a built-in one keeps the default limits.
         var whole = await CreatedAsync(Client, new CreateRetroTemplateRequest(null, "Whole project", ["Keep", "Change"], 4, 4));
         var platform = await CreateTeamAsync("Platform", "PLAT");
@@ -220,16 +225,30 @@ public sealed class RetroTemplatesTests(PostgresFixture postgres, GarageFixture 
 
         // A name is unique in its team or project, ignoring case; a team and its project may share one.
         await CreatedAsync(Client, new CreateRetroTemplateRequest(team.Id, "Sailboat", ["A", "B"]));
-        var taken = await PostAsync(Client, new CreateRetroTemplateRequest(team.Id, "SAILBOAT", ["A", "B"]));
-        Assert.Equal(HttpStatusCode.Conflict, taken.StatusCode);
+        // A taken name is said on the name field, unlike a stale version, so a form can keep its edits.
+        await AssertNameTakenAsync(PostAsync(Client, new CreateRetroTemplateRequest(team.Id, "SAILBOAT", ["A", "B"])));
         await CreatedAsync(Client, new CreateRetroTemplateRequest(null, "Sailboat", ["A", "B"]));
-        Assert.Equal(HttpStatusCode.Conflict, (await PostAsync(Client, new CreateRetroTemplateRequest(null, "sailboat", ["A", "B"]))).StatusCode);
+        await AssertNameTakenAsync(PostAsync(Client, new CreateRetroTemplateRequest(null, "sailboat", ["A", "B"])));
 
         // An edit is checked the same way, with the fields it leaves out as they are.
         Assert.Equal(HttpStatusCode.UnprocessableEntity,
             (await PatchAsync(Client, widest.Id, new UpdateRetroTemplateRequest(null, null, 2, null, widest.Version!.Value))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,
-            (await PatchAsync(Client, widest.Id, new UpdateRetroTemplateRequest("sailBOAT", null, null, null, widest.Version!.Value))).StatusCode);
+        await AssertNameTakenAsync(PatchAsync(Client, widest.Id, new UpdateRetroTemplateRequest("sailBOAT", null, null, null, widest.Version!.Value)));
+
+        // Names at the edges of case rules: whichever side decides they are alike, the answer is a
+        // 422 on columns (or the template is saved), never a database error.
+        foreach (var twins in new[] { new[] { "Straße", "STRASSE" }, ["ǅemal", "ǆemal"], ["Kelvin", "\u212Aelvin"] })
+        {
+            var response = await PostAsync(Client, new CreateRetroTemplateRequest(team.Id, $"Twins {Guid.NewGuid():N}", twins));
+            Assert.True(response.StatusCode is HttpStatusCode.Created or HttpStatusCode.UnprocessableEntity, $"{twins[1]}: {response.StatusCode}");
+        }
+    }
+
+    private async Task AssertNameTakenAsync(Task<HttpResponseMessage> request)
+    {
+        var response = await request;
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("\"name\"", await response.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -260,7 +279,10 @@ public sealed class RetroTemplatesTests(PostgresFixture postgres, GarageFixture 
         var template = await CreatedAsync(Client, new CreateRetroTemplateRequest(team.Id, "Sailboat", ["Wind", "Rocks"]));
         (await Client.PostAsync($"{Org}/projects/{Project.Key}/archive", null, CancellationToken)).EnsureSuccessStatusCode();
 
-        Assert.Single((await ListAsync(Client, team.Id)).Templates, x => x.Id == template.Id);
+        // Listed, and offered for no change, not even to a project Admin.
+        var listed = await ListAsync(Client, team.Id);
+        Assert.False(Assert.Single(listed.Templates, x => x.Id == template.Id).CanManage);
+        Assert.Equal((false, false), (listed.CanCreateTeamTemplate, listed.CanCreateProjectTemplate));
         foreach (var response in new[]
         {
             await PostAsync(Client, new CreateRetroTemplateRequest(team.Id, "New", ["A", "B"])),
