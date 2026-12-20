@@ -5,7 +5,8 @@ permissions:
 
 # A release is intentionally one tag and one workflow. It validates the tag before any
 # package is published, then stamps the same SemVer into the API, Workers, CLI, compose
-# bundle and GitHub Release. Create tags from the fully tested main commit only.
+# bundle and GitHub Release. Create tags from the fully tested main commit only: check
+# refuses a tag whose backend code has no green backend.yml run on main.
 on:
   push:
     tags: ["v*"]
@@ -48,8 +49,13 @@ jobs:
   check:
     needs: validate
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -67,10 +73,40 @@ jobs:
             frontend-vue/pnpm-lock.yaml
             cli/pnpm-lock.yaml
 
-      - name: Build and test backend
+      # The integration suite takes most of an hour and its latency tests can fail on a
+      # noisy runner, so a release does not run it again. It requires instead that
+      # backend.yml passed on main for a commit whose backend code is identical to the
+      # tag's (backend.yml is path-filtered, so the tagged commit itself may have no
+      # run). A run still in progress is waited for.
+      - name: Require a green backend suite on main for this code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          dotnet build Aictiq.slnx -warnaserror -p:Version='${{ needs.validate.outputs.version }}'
-          dotnet test backend/tests/IntegrationTests/Aictiq.IntegrationTests.csproj --no-build
+          set -euo pipefail
+          paths=(backend 'Directory.*.props' Aictiq.slnx .github/workflows/backend.yml)
+          for attempt in 1 2; do
+            pending=""
+            while read -r id sha status conclusion; do
+              git diff --quiet "$sha" "$GITHUB_SHA" -- "${paths[@]}" 2>/dev/null || continue
+              if [ "$status" != completed ]; then
+                pending="${pending:-$id}"
+              elif [ "$conclusion" = success ]; then
+                echo "backend.yml passed on $sha (run $id), same backend code as $GITHUB_SHA."
+                exit 0
+              fi
+            done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow backend.yml --branch main \
+              --event push --limit 100 --json databaseId,headSha,status,conclusion \
+              --jq '.[] | "\(.databaseId) \(.headSha) \(.status) \(.conclusion)"')
+            [ "$attempt" = 1 ] && [ -n "$pending" ] || break
+            echo "Waiting for backend.yml run $pending..."
+            gh run watch "$pending" --repo "$GITHUB_REPOSITORY" --interval 60 > /dev/null || true
+          done
+          echo "No green backend.yml run on main has the same backend code as $GITHUB_SHA. Tag a tested main commit, or re-run the failed backend run." >&2
+          exit 1
+
+      - name: Build backend
+        run: dotnet build Aictiq.slnx -warnaserror -p:Version='${{ needs.validate.outputs.version }}'
 
       - name: Check web
         working-directory: frontend-vue
