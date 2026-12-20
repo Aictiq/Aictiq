@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Aictiq.IntegrationTests.Storage;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
+using Aictiq.Modules.WorkItems.Retros;
 using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Tenancy;
@@ -33,7 +34,10 @@ public sealed class RetroSummaryTests(PostgresFixture postgres, GarageFixture ga
         await AddActionAsync(Client, Org, s.RetroId, new CreateRetroActionRequest(null, s.GroupId, "Fix the pipeline"), CancellationToken);
         Assert.Empty(await EventsAsync(Context, s.RetroId, CancellationToken));
 
+        Assert.Null((await Client.GetFromJsonAsync<RetroBoardView>($"{Org}/retros/{s.RetroId}", ApiTestContext.Json, CancellationToken))!.CompletedAt);
         await MoveAsync(Client, Org, s.RetroId, RetroPhase.Done, CancellationToken);
+        // The board says when, so the page knows whether the wiki summary is still on its way.
+        Assert.NotNull((await Client.GetFromJsonAsync<RetroBoardView>($"{Org}/retros/{s.RetroId}", ApiTestContext.Json, CancellationToken))!.CompletedAt);
 
         var (closed, payload) = Assert.Single(await EventsAsync(Context, s.RetroId, CancellationToken));
         Assert.True(closed.PostToChat);

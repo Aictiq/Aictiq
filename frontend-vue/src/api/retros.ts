@@ -96,6 +96,8 @@ export interface RetroBoard {
   ranking: RetroRank[] | null
   version: number
   createdAt: string
+  /** When the retro moved to Done; null before. */
+  completedAt?: string | null
 }
 
 export interface RetroSummary {

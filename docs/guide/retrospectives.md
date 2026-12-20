@@ -289,7 +289,9 @@ still go there). The page is called `Retro: {sprint} ({team})` and holds:
 - a link back to the retro.
 
 The page never says who wrote a card, in an anonymous retro or not. A **Wiki summary** link at
-the top of the done retro opens it; it appears a moment after the retro closes.
+the top of the done retro opens it; it appears a moment after the retro closes. If a done
+retro has no page (it was closed before summaries existed, or its page was deleted), the
+facilitator can write one with **Update summary**.
 
 There is one page per retro. Adding or unlinking an action after the retro is done rewrites it,
 as a new revision of the same page. When something else has changed, such as an action's owner

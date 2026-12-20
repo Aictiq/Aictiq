@@ -468,7 +468,7 @@ is `Cache-Control: no-store`.
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },
 timer, serverNow, viewer: { canParticipate, isFacilitator, canHandOff, readOnlyReason },
-columns, groups, ranking, version, createdAt }`. `phase` is `setup`, `write`, `group`,
+columns, groups, ranking, version, createdAt, completedAt }`; `completedAt` is null until `done`. `phase` is `setup`, `write`, `group`,
 `vote`, `discuss` or `done`, in that order. `viewer` is what the caller may do now, and
 `readOnlyReason` is `none`, `archived`, `orgReadOnly` or `done`. The board is built per
 viewer: every read and every write response comes from the same projection, so what one
