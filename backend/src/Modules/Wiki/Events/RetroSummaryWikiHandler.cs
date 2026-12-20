@@ -13,7 +13,8 @@ namespace Aictiq.Modules.Wiki.Events;
 public sealed class RetroSummaryWikiHandler(WikiDbContext db, WikiRetroPages pages, ICurrentTenant currentTenant)
     : IDomainEventHandler<RetroSummaryRequested>
 {
-    private const int Attempts = 3;
+    /// <summary>Enough for every publication of one project's first retros landing at once: each loses at most once to the section and once to its page.</summary>
+    private const int Attempts = 5;
 
     public async Task HandleAsync(RetroSummaryRequested @event, CancellationToken cancellationToken)
     {
