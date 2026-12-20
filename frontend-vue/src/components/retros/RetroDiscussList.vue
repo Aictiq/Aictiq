@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { RetroBoard, RetroCard } from '@/api/retros'
-import { retroGroupTitle, retroRankedEntries } from '@/lib/retro'
+import { ListPlus } from '@lucide/vue'
+
+import type { RetroAction, RetroBoard, RetroCard } from '@/api/retros'
+import {
+  retroActionsFor,
+  retroGroupTitle,
+  retroRankedEntries,
+  type RetroRankedEntry,
+} from '@/lib/retro'
 
 /**
  * What the team discusses, most votes first: each group with its cards, and every card on its
  * own, as the server ranked them. Only totals show, never who voted for what. Every card
- * names its author, grouped or not, unless the retro is anonymous.
+ * names its author, grouped or not, unless the retro is anonymous. Each line names the
+ * actions made from it; the facilitator makes new ones from here.
  */
-const props = defineProps<{ retro: RetroBoard }>()
+const props = withDefaults(
+  defineProps<{ retro: RetroBoard; actions?: RetroAction[]; canRecord?: boolean }>(),
+  { actions: () => [], canRecord: false },
+)
+const emit = defineEmits<{ action: [entry: RetroRankedEntry] }>()
 const entries = computed(() => retroRankedEntries(props.retro))
 const votesText = (votes: number) => (votes === 1 ? '1 vote' : `${votes} votes`)
 const authorOf = (card: RetroCard) =>
@@ -62,6 +74,27 @@ const authorOf = (card: RetroCard) =>
             data-testid="retro-ranked-author"
           >
             {{ authorOf(entry.card) }}
+          </p>
+          <p
+            v-if="retroActionsFor(actions, entry).length || canRecord"
+            class="mt-2 flex flex-wrap items-center gap-1.5"
+          >
+            <span
+              v-for="action in retroActionsFor(actions, entry)"
+              :key="action.id"
+              class="bg-muted rounded px-1.5 py-0.5 font-mono text-xs"
+              data-testid="retro-ranked-action"
+              >{{ action.itemKey }}</span
+            >
+            <button
+              v-if="canRecord"
+              type="button"
+              class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
+              data-testid="retro-make-action"
+              @click="emit('action', entry)"
+            >
+              <ListPlus class="size-3.5" /> Make an action
+            </button>
           </p>
         </div>
         <span

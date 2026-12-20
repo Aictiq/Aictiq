@@ -34,6 +34,7 @@ vi.mock('@/utils/realtime', () => ({
 vi.mock('@/api/retros', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/retros')>()),
   getRetro: vi.fn(),
+  listRetroActions: vi.fn(async () => ({ actions: [] })),
   setRetroVote: vi.fn(),
   updateRetroSettings: vi.fn(),
 }))

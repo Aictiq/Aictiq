@@ -1,5 +1,7 @@
 import { apiFetch } from '@/utils/api'
+import type { WorkItemType } from '@/api/items'
 import type { SprintState } from '@/api/sprints'
+import type { StateCategory } from '@/components/common/StateBadge.vue'
 
 /** Forward only. Setup comes before anyone writes; Done is final. */
 export type RetroPhase = 'setup' | 'write' | 'group' | 'vote' | 'discuss' | 'done'
@@ -290,9 +292,73 @@ export const setRetroVote = (
     body: { ...target, count },
   })
 
+/**
+ * A retro's action: a work item made from a card or a group, shown as the item is now (its
+ * state, owner and due date are read from the item, never copied).
+ */
+export interface RetroAction {
+  id: string
+  itemId: string
+  itemKey: string
+  type: WorkItemType
+  title: string
+  stateName: string
+  stateCategory: StateCategory
+  assignee: RetroPerson | null
+  dueDate: string | null
+  sprintId: string | null
+  /** The card it was made from; null for a group. */
+  cardId: string | null
+  /** The group it was made from; null for a card. */
+  groupId: string | null
+  createdAt: string
+}
+
+export interface RetroActions {
+  /** Oldest first. */
+  actions: RetroAction[]
+}
+
+/** A new action: from exactly one card or one group. */
+export interface NewRetroAction {
+  cardId?: string
+  groupId?: string
+  title: string
+  /** A story by default; a task needs `parentKey`. */
+  type: 'story' | 'task'
+  parentKey?: string
+  assigneeId?: string
+  /** yyyy-mm-dd. */
+  dueDate?: string
+  /** `next` plans it into the team's earliest planned sprint; absent leaves it in the backlog. */
+  sprint?: 'next'
+}
+
+export const listRetroActions = (slug: string, retroId: string) =>
+  apiFetch<RetroActions>(`/orgs/${slug}/retros/${retroId}/actions`)
+
+/** Makes the action's item and links it to the retro; the facilitator's, from Discuss on. */
+export const addRetroAction = (slug: string, retroId: string, action: NewRetroAction) =>
+  apiFetch<RetroAction>(`/orgs/${slug}/retros/${retroId}/actions`, { method: 'POST', body: action })
+
+/** Unlinks an action from the retro; its item stays as it is. */
+export const removeRetroAction = (slug: string, retroId: string, actionId: string) =>
+  apiFetch<void>(`/orgs/${slug}/retros/${retroId}/actions/${actionId}`, { method: 'DELETE' })
+
 /** The templates are built in and the same for every organization's retros. */
 export const retroTemplatesKey = (slug: string) => ['retro-templates', slug]
 /** The retro's own query key; realtime pushes invalidate it. */
 export const retroKey = (slug: string, retroId: string) => ['retro', slug, retroId]
 /** A team's retro list, which the sprint screens also read to map a sprint to its retro. */
 export const retrosKey = (slug: string, teamId: string) => ['retros', slug, teamId]
+/**
+ * A retro's actions. Under the retro's key, so a `retro.changed` push refreshes it, and carrying
+ * `items`, so a change to an action's item (a move, a new owner) refreshes it too.
+ */
+export const retroActionsKey = (slug: string, retroId: string) => [
+  'retro',
+  slug,
+  retroId,
+  'actions',
+  'items',
+]

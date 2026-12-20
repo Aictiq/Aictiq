@@ -1,4 +1,11 @@
-import type { RetroBoard, RetroCard, RetroColumn, RetroGroup, RetroPhase } from '@/api/retros'
+import type {
+  RetroAction,
+  RetroBoard,
+  RetroCard,
+  RetroColumn,
+  RetroGroup,
+  RetroPhase,
+} from '@/api/retros'
 
 /** The phases in the order a retro moves through them. */
 export const retroPhaseOrder: readonly RetroPhase[] = [
@@ -172,4 +179,54 @@ export function retroRankedEntries(board: RetroBoard): RetroRankedEntry[] {
     const column = card && columns.get(card.columnId)
     return card && column ? [{ kind: 'card', card, column, votes: rank.votes }] : []
   })
+}
+
+/**
+ * Whether the viewer records actions on this retro now: the facilitator, while discussing or
+ * once done, in a project and organization that can still change.
+ */
+export function canRecordRetroActions(board: RetroBoard): boolean {
+  const { isFacilitator, readOnlyReason } = board.viewer
+  return (
+    isFacilitator &&
+    (board.phase === 'discuss' || board.phase === 'done') &&
+    (readOnlyReason === 'none' || readOnlyReason === 'done')
+  )
+}
+
+export const RETRO_ACTION_TITLE_MAX = 500
+
+/** The title an action starts with: the group's title, or the (first) card's text, on one line. */
+export function retroActionTitle(entry: RetroRankedEntry): string {
+  const text =
+    entry.kind === 'group' ? entry.group.title || entry.cards[0]?.text || '' : entry.card.text
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > RETRO_ACTION_TITLE_MAX
+    ? `${line.slice(0, RETRO_ACTION_TITLE_MAX - 1)}…`
+    : line
+}
+
+/** The actions made from this line of the Discuss list. */
+export function retroActionsFor(actions: RetroAction[], entry: RetroRankedEntry): RetroAction[] {
+  return actions.filter((action) =>
+    entry.kind === 'group' ? action.groupId === entry.group.id : action.cardId === entry.card.id,
+  )
+}
+
+/**
+ * Why this action cannot be created yet, or null when it can: a title of 1 to 500 characters,
+ * and a parent for a task (a task never stands alone).
+ */
+export function retroActionProblem(action: {
+  title: string
+  type: 'story' | 'task'
+  parentKey: string | null
+}): string | null {
+  const title = action.title.trim()
+  if (!title) return 'Give the action a title.'
+  if (title.length > RETRO_ACTION_TITLE_MAX)
+    return `A title has at most ${RETRO_ACTION_TITLE_MAX} characters.`
+  if (action.type === 'task' && !action.parentKey)
+    return 'Choose the story or bug the task belongs to.'
+  return null
 }

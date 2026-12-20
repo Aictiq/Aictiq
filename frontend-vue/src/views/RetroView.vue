@@ -7,12 +7,16 @@ import { useRouter } from 'vue-router'
 import { avatarUrl } from '@/api/profile'
 import {
   getRetro,
+  listRetroActions,
+  retroActionsKey,
   retroKey,
   retrosKey,
   type RetroBoard,
   type RetroReadOnlyReason,
 } from '@/api/retros'
 import UserAvatar from '@/components/common/UserAvatar.vue'
+import RetroActionDialog from '@/components/retros/RetroActionDialog.vue'
+import RetroActionsPanel from '@/components/retros/RetroActionsPanel.vue'
 import RetroCardsBoard from '@/components/retros/RetroBoard.vue'
 import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroDiscussList from '@/components/retros/RetroDiscussList.vue'
@@ -26,7 +30,7 @@ import AppShell from '@/components/shell/AppShell.vue'
 import UiPageState from '@/components/UiPageState.vue'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
 import { useServerClock } from '@/composables/useServerClock'
-import { retroVotesLeftText } from '@/lib/retro'
+import { canRecordRetroActions, retroVotesLeftText, type RetroRankedEntry } from '@/lib/retro'
 import { retroPath, teamPath } from '@/router/paths'
 import { ApiError } from '@/utils/api'
 
@@ -62,6 +66,22 @@ watch(retro, (board) => {
   if (board && (board.teamId !== props.teamId || board.projectKey !== props.projectKey))
     void router.replace(retroPath(props.slug, board.projectKey, board.teamId, board.id))
 })
+// Actions exist from Discuss on. The key carries `items`, so a change to an action's item
+// elsewhere (its state, its owner) refreshes the list too.
+const discussing = computed(() => retro.value?.phase === 'discuss' || retro.value?.phase === 'done')
+const actions = useQuery({
+  queryKey: computed(() => retroActionsKey(props.slug, props.retroId)),
+  enabled: discussing,
+  queryFn: () => listRetroActions(props.slug, props.retroId),
+})
+const canRecord = computed(() => !!retro.value && canRecordRetroActions(retro.value))
+const actionSource = ref<RetroRankedEntry | null>(null)
+const actionOpen = ref(false)
+function makeAction(entry: RetroRankedEntry) {
+  actionSource.value = entry
+  actionOpen.value = true
+}
+
 const notFound = computed(
   () => query.error.value instanceof ApiError && query.error.value.status === 404,
 )
@@ -207,7 +227,22 @@ function changed(updated: RetroBoard) {
               @stale="query.refetch()"
             />
           </template>
-          <RetroDiscussList v-else-if="retro.ranking" :retro="retro" />
+          <template v-else-if="retro.ranking">
+            <RetroDiscussList
+              :retro="retro"
+              :actions="actions.data.value?.actions ?? []"
+              :can-record="canRecord"
+              @action="makeAction"
+            />
+            <RetroActionsPanel
+              :slug="slug"
+              :project-key="retro.projectKey"
+              :retro="retro"
+              :actions="actions.data.value?.actions ?? []"
+              :loading="actions.isPending.value"
+              :can-edit="canRecord"
+            />
+          </template>
           <template v-else>
             <UiPageState
               v-if="retro.phase === 'setup'"
@@ -250,6 +285,14 @@ function changed(updated: RetroBoard) {
         </section>
       </template>
     </main>
+    <RetroActionDialog
+      v-if="retro && canRecord"
+      v-model:open="actionOpen"
+      :slug="slug"
+      :project-key="retro.projectKey"
+      :retro="retro"
+      :source="actionSource"
+    />
     <RetroFacilitatorDialog
       v-if="retro?.viewer.canHandOff"
       v-model:open="handOffOpen"

@@ -156,6 +156,29 @@ public sealed class RetroVote : TenantEntity
     public short Count { get; set; }
 }
 
+/// <summary>
+/// A retro's action: a work item the facilitator made from a card or a group while discussing,
+/// linked back to what it came from. The item is a real one, in the team's backlog, and lives
+/// on its own: deleting it deletes this link (<c>ON DELETE CASCADE</c>), removing the link
+/// leaves the item.
+/// </summary>
+/// <remarks>
+/// Who wrote the card is not copied anywhere: the item names the facilitator as its creator,
+/// and its description holds the card's text and a link back to the retro. Not <c>IAudited</c>,
+/// for the reason <see cref="Retro"/> gives.
+/// </remarks>
+public sealed class RetroAction : TenantEntity
+{
+    public Guid RetroId { get; init; }
+    public Guid ItemId { get; init; }
+    /// <summary>The card it was made from; null when made from a group.</summary>
+    public Guid? CardId { get; init; }
+    /// <summary>The group it was made from; null when made from a card.</summary>
+    public Guid? GroupId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public required string CreatedBy { get; init; }
+}
+
 /// <summary>A built-in set of columns a retro can start from.</summary>
 public sealed record RetroTemplate(string Key, string Name, IReadOnlyList<string> Columns);
 

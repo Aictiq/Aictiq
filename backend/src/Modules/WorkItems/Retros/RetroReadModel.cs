@@ -29,6 +29,16 @@ public sealed record RetroBoardView(Guid Id, string ProjectKey, Guid TeamId, Gui
 public sealed record RetroSummaryView(Guid Id, Guid SprintId, string SprintName, DateOnly SprintStartsOn, DateOnly SprintEndsOn,
     RetroPhase Phase, UserSummary Facilitator, int CardCount, int ActionCount, int OpenActionCount);
 
+/// <summary>A retro's action as the retro shows it: the item's live key, title, state and assignee.</summary>
+/// <param name="CardId">The card it was made from; null for a group.</param>
+/// <param name="GroupId">The group it was made from; null for a card.</param>
+public sealed record RetroActionView(Guid Id, Guid ItemId, string ItemKey, WorkItemType Type, string Title, string StateName,
+    WorkflowStateCategory StateCategory, UserSummary? Assignee, DateOnly? DueDate, Guid? SprintId, Guid? CardId, Guid? GroupId, DateTimeOffset CreatedAt);
+/// <summary>A retro's actions, oldest first.</summary>
+public sealed record RetroActionsView(IReadOnlyList<RetroActionView> Actions);
+/// <summary>What an action is made from: a group's title and its cards' texts, or one card's text. Never an author.</summary>
+public sealed record RetroActionSource(string? GroupTitle, IReadOnlyList<string> Texts);
+
 /// <summary>
 /// The only code that projects a retro's cards, their authors and the votes on them. Every
 /// read and every write response is built here, per viewer, so the privacy rules (whose
@@ -161,6 +171,28 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
             anonymous && !x.Mine ? 0u : x.Version))];
     }
 
+    /// <summary>
+    /// The text an action carries into its item: the card's, or the group's title and its cards'
+    /// texts, in board order. Null when the retro holds no such card or group, and before Discuss:
+    /// only from then on is every card shown to everyone who can see the retro. Who wrote a card
+    /// is never read here.
+    /// </summary>
+    public async Task<RetroActionSource?> ActionSourceAsync(Retro retro, Guid? cardId, Guid? groupId, CancellationToken ct)
+    {
+        if (retro.Phase < RetroPhase.Discuss) return null;
+        if (cardId is { } card)
+        {
+            var text = await db.RetroCards.AsNoTracking().Where(x => x.Id == card && x.RetroId == retro.Id).Select(x => x.Text).FirstOrDefaultAsync(ct);
+            return text is null ? null : new RetroActionSource(null, [text]);
+        }
+        var group = await db.RetroGroups.AsNoTracking().Where(x => x.Id == groupId && x.RetroId == retro.Id).Select(x => new { x.Title }).FirstOrDefaultAsync(ct);
+        if (group is null) return null;
+        var cards = db.RetroCards.AsNoTracking().Where(x => x.RetroId == retro.Id && x.GroupId == groupId);
+        // The board's order: random ids when anonymous, so not the order they were written in.
+        cards = retro.IsAnonymous ? cards.OrderBy(x => x.Id) : cards.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id);
+        return new RetroActionSource(group.Title, await cards.Select(x => x.Text).ToListAsync(ct));
+    }
+
     /// <summary>A team's retros, newest sprint first.</summary>
     public async Task<List<RetroSummaryView>> ListAsync(Guid teamId, CancellationToken ct)
     {
@@ -171,10 +203,36 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
             {
                 x.Retro.Id, x.Retro.SprintId, x.Sprint.Name, x.Sprint.StartsOn, x.Sprint.EndsOn, x.Retro.Phase, x.Retro.FacilitatorId,
                 CardCount = db.RetroCards.Count(card => card.RetroId == x.Retro.Id),
+                ActionCount = db.RetroActions.Count(action => action.RetroId == x.Retro.Id),
+                OpenActionCount = db.RetroActions.Count(action => action.RetroId == x.Retro.Id && db.Items.Any(item => item.Id == action.ItemId
+                    && db.WorkflowStates.Any(state => state.Id == item.StateId
+                        && state.Category != WorkflowStateCategory.Completed && state.Category != WorkflowStateCategory.Removed))),
             })
             .ToListAsync(ct);
         var people = await PeopleAsync([.. rows.Select(x => x.FacilitatorId)], ct);
-        return rows.Select(x => new RetroSummaryView(x.Id, x.SprintId, x.Name, x.StartsOn, x.EndsOn, x.Phase, people[x.FacilitatorId], x.CardCount, 0, 0)).ToList();
+        return rows.Select(x => new RetroSummaryView(x.Id, x.SprintId, x.Name, x.StartsOn, x.EndsOn, x.Phase, people[x.FacilitatorId],
+            x.CardCount, x.ActionCount, x.OpenActionCount)).ToList();
+    }
+
+    /// <summary>
+    /// The retro's actions, oldest first, each as its item stands now: key, title, state,
+    /// assignee and due date are read from the item, never copied. Nothing here names who wrote
+    /// the card an action came from.
+    /// </summary>
+    public async Task<RetroActionsView> ActionsAsync(Retro retro, CancellationToken ct)
+    {
+        var rows = await db.RetroActions.AsNoTracking().Where(x => x.RetroId == retro.Id)
+            .Join(db.Items.AsNoTracking(), action => action.ItemId, item => item.Id, (action, item) => new { Action = action, Item = item })
+            .Join(db.WorkflowStates.AsNoTracking(), x => x.Item.StateId, state => state.Id, (x, state) => new
+            {
+                x.Action.Id, x.Action.ItemId, x.Item.ProjectKey, x.Item.Number, x.Item.Type, x.Item.Title, StateName = state.Name, state.Category,
+                x.Item.AssigneeId, x.Item.DueDate, x.Item.SprintId, x.Action.CardId, x.Action.GroupId, x.Action.CreatedAt,
+            })
+            .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
+            .ToListAsync(ct);
+        var people = await PeopleAsync([.. rows.Where(x => x.AssigneeId is not null).Select(x => x.AssigneeId!)], ct);
+        return new RetroActionsView([.. rows.Select(x => new RetroActionView(x.Id, x.ItemId, $"{x.ProjectKey}-{x.Number}", x.Type, x.Title, x.StateName,
+            x.Category, x.AssigneeId is null ? null : people[x.AssigneeId], x.DueDate, x.SprintId, x.CardId, x.GroupId, x.CreatedAt))]);
     }
 
     /// <summary>Every id resolved, falling back to a nameless entry for someone who has since left.</summary>

@@ -17,7 +17,7 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220061707_RetroVotes";
+    public override string LastMigrationId => "20261220063334_RetroActions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1284,6 +1284,68 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroAction", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("CardId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("card_id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("created_by");
+
+                b.Property<Guid?>("GroupId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("group_id");
+
+                b.Property<Guid>("ItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("item_id");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("organization_id");
+
+                b.Property<Guid>("RetroId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("retro_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_retro_actions");
+
+                b.HasIndex("CardId")
+                    .HasDatabaseName("ix_retro_actions_card");
+
+                b.HasIndex("GroupId")
+                    .HasDatabaseName("ix_retro_actions_group");
+
+                b.HasIndex("ItemId")
+                    .HasDatabaseName("ix_retro_actions_item");
+
+                b.HasIndex("RetroId")
+                    .HasDatabaseName("ix_retro_actions_retro_id");
+
+                b.HasIndex("OrganizationId", "RetroId", "ItemId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_retro_actions_item");
+
+                b.ToTable("retro_actions", "work", t =>
+                    {
+                        t.HasCheckConstraint("ck_retro_actions_source", "num_nonnulls(card_id, group_id) <= 1");
+                    });
+            });
+
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroCard", b =>
             {
                 b.Property<Guid>("Id")
@@ -2368,6 +2430,35 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_retros_sprints_sprint_id");
+            });
+
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroAction", b =>
+            {
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.RetroCard", null)
+                    .WithMany()
+                    .HasForeignKey("CardId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_retro_actions_retro_cards_card_id");
+
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.RetroGroup", null)
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_retro_actions_retro_groups_group_id");
+
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("ItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_retro_actions_items_item_id");
+
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.Retro", null)
+                    .WithMany()
+                    .HasForeignKey("RetroId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_retro_actions_retros_retro_id");
             });
 
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroCard", b =>

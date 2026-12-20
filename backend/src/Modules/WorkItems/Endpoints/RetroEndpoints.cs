@@ -8,6 +8,7 @@ using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Retros;
 using Aictiq.SharedKernel;
 using Aictiq.SharedKernel.Authorization;
+using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Tenancy;
 
 namespace Aictiq.Modules.WorkItems.Endpoints;
@@ -47,6 +48,14 @@ public sealed record RenameRetroGroupRequest(string? Title, uint Version);
 /// <summary>The caller's votes on one target: an ungrouped card or a group, exactly one of them.</summary>
 /// <param name="Count">How many of the caller's votes the target holds from now on; 0 takes them all back.</param>
 public sealed record SetRetroVoteRequest(Guid? CardId, Guid? GroupId, int Count);
+/// <summary>An action made from one card or one group (exactly one), as a new item of the retro's team.</summary>
+/// <param name="Title">The item's title, 1 to 500 characters.</param>
+/// <param name="Type">A story (the default) or a task; a task needs <paramref name="ParentKey"/>.</param>
+/// <param name="ParentKey">The item it goes under, in the same project: a story or bug for a task, an epic or feature for a story.</param>
+/// <param name="AssigneeId">Who owns it: someone who can see the project, or nobody.</param>
+/// <param name="Sprint"><c>next</c> puts it in the team's earliest planned sprint; absent leaves it in the backlog.</param>
+public sealed record CreateRetroActionRequest(Guid? CardId, Guid? GroupId, string? Title, WorkItemType? Type = null, string? ParentKey = null,
+    string? AssigneeId = null, DateOnly? DueDate = null, string? Sprint = null);
 
 /// <summary>
 /// Sprint retrospectives. Routes follow the sprints': reads need an organization Guest and the
@@ -75,6 +84,9 @@ public static class RetroEndpoints
         retros.MapPost("/{retroId:guid}/cards/{cardId:guid}/ungroup", UngroupCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPatch("/{retroId:guid}/groups/{groupId:guid}", RenameGroup).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPut("/{retroId:guid}/votes", SetVote).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapGet("/{retroId:guid}/actions", ListActions).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
+        retros.MapPost("/{retroId:guid}/actions", AddAction).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapDelete("/{retroId:guid}/actions/{actionId:guid}", RemoveAction).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(RetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         return api;
@@ -510,6 +522,153 @@ public static class RetroEndpoints
         return Results.Ok(await board.BuildAsync(retro, userId, ct));
     }
 
+    /// <summary>The label every action's item wears, so a filter (<c>label:retro-action</c>) finds them all.</summary>
+    internal const string ActionLabel = "retro-action";
+
+    private static async Task<IResult> ListActions(Guid retroId, RetroAccess access, RetroReadModel board, CancellationToken ct) =>
+        await access.FindAsync(retroId, track: false, ct) is { } visible
+            ? Results.Ok(await board.ActionsAsync(visible.Retro, ct))
+            : Results.NotFound();
+
+    /// <summary>
+    /// Turns a card or a group into an action, while discussing or once the retro is done: a new
+    /// item of the retro's team (a story in its backlog by default, or in its next planned sprint),
+    /// labelled <see cref="ActionLabel"/>, and the link back to what it came from, all in one
+    /// commit. The facilitator creates it, so the item, its history, its watchers and its
+    /// notifications name them; its description holds the card's text and a link to the retro,
+    /// never who wrote the card.
+    /// </summary>
+    private static async Task<IResult> AddAction(Guid retroId, HttpContext http, CreateRetroActionRequest request, WorkItemsDbContext db,
+        TenancyDbContext tenancy, IProjectAccess projects, RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    {
+        if (await access.FindAsync(retroId, track: true, ct) is not { } visible) return Results.NotFound();
+        if (await access.FacilitateRefusalAsync(http, visible, ct) is { } refusal) return refusal;
+        var retro = visible.Retro;
+        if (ActionPhaseRefusal(retro) is { } early) return early;
+        if ((request.CardId is null) == (request.GroupId is null)) return Invalid("cardId", "Make an action from exactly one card or one group.");
+        if (await board.ActionSourceAsync(retro, request.CardId, request.GroupId, ct) is not { } source)
+            return request.CardId is null
+                ? Invalid("groupId", "The group must be one of this retrospective's groups.")
+                : Invalid("cardId", "The card must be one of this retrospective's cards.");
+        var type = request.Type ?? WorkItemType.Story;
+        if (type is not (WorkItemType.Story or WorkItemType.Task)) return Invalid("type", "An action is a story or a task.");
+
+        Guid? parentId = null;
+        if (!string.IsNullOrWhiteSpace(request.ParentKey))
+        {
+            var (projectKey, number) = WorkItemEndpoints.ParseKey(request.ParentKey.Trim());
+            parentId = await db.Items.AsNoTracking().Where(x => x.ProjectId == retro.ProjectId && x.ProjectKey == projectKey && x.Number == number)
+                .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
+            if (parentId is null) return Invalid("parentKey", "The parent must be an item of this project.");
+        }
+        else if (type == WorkItemType.Task) return Invalid("parentKey", "A task needs a parent story or bug; without one, make it a story.");
+
+        Guid? sprintId = null;
+        if (!string.IsNullOrWhiteSpace(request.Sprint))
+        {
+            if (!request.Sprint.Trim().Equals("next", StringComparison.OrdinalIgnoreCase))
+                return Invalid("sprint", "sprint is \"next\", or absent for the backlog.");
+            // A task goes where its parent goes: one in an open sprint takes the task with it.
+            if (type == WorkItemType.Task) return Invalid("sprint", "A task follows its parent's sprint: plan the parent instead.");
+            var (next, error) = await SprintEndpoints.ResolveSprintAsync(db, retro.TeamId, "next", ct);
+            if (error is not null) return Invalid("sprint", "The team has no planned sprint; plan one first.");
+            sprintId = next;
+        }
+
+        var projectKeyOfRetro = await tenancy.Projects.AsNoTracking().Where(x => x.Id == retro.ProjectId).Select(x => x.Key).SingleAsync(ct);
+        var sprintName = await db.Sprints.AsNoTracking().Where(x => x.Id == retro.SprintId).Select(x => x.Name).SingleAsync(ct);
+        var link = $"/o/{http.Request.RouteValues["orgSlug"]}/p/{projectKeyOfRetro}/teams/{retro.TeamId}/retros/{retro.Id}";
+        var create = new CreateWorkItemRequest(type, request.Title, ActionDescription(source, sprintName, link), null, null,
+            string.IsNullOrWhiteSpace(request.AssigneeId) ? null : request.AssigneeId.Trim(), retro.TeamId, parentId,
+            null, null, null, null, request.DueDate, null);
+        var errors = await WorkItemCreation.ValidateAsync(db, tenancy, projects, retro.ProjectId, create, ct);
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors, statusCode: StatusCodes.Status422UnprocessableEntity, type: ProblemTypes.Validation);
+        if (await WorkItemCreation.InitialStateAsync(db, retro.OrganizationId, retro.ProjectId, null, ct) is not { } state)
+            return Results.Problem("The project workflow is still being initialized.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
+
+        var now = clock.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var labelId = await ActionLabelIdAsync(db, retro, ct);
+        var item = await WorkItemCreation.AddAsync(db, tenancy, retro.OrganizationId, retro.ProjectId, projectKeyOfRetro,
+            create with { LabelIds = [labelId] }, state, user.UserId!, now, ct);
+        if (sprintId is { } planned)
+        {
+            // Logged as the sprint's scope like any other planning, so its report counts the action.
+            item.SprintId = planned;
+            await SprintEndpoints.LogScopeAsync(db, item, null, planned, now, ct);
+        }
+        var action = new RetroAction
+        {
+            OrganizationId = retro.OrganizationId, RetroId = retro.Id, ItemId = item.Id, CardId = request.CardId, GroupId = request.GroupId,
+            CreatedAt = now, CreatedBy = user.UserId!,
+        };
+        db.RetroActions.Add(action);
+        await CommitCardWriteAsync(db, transaction, retro, ct);
+        var view = (await board.ActionsAsync(retro, ct)).Actions.Single(x => x.Id == action.Id);
+        return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/retros/{retro.Id}/actions/{action.Id}", view);
+    }
+
+    /// <summary>Unlinks an action from the retro, while discussing or once done. The item stays as it is.</summary>
+    private static async Task<IResult> RemoveAction(Guid retroId, Guid actionId, HttpContext http, WorkItemsDbContext db,
+        RetroAccess access, CancellationToken ct)
+    {
+        if (await access.FindAsync(retroId, track: true, ct) is not { } visible) return Results.NotFound();
+        if (await access.FacilitateRefusalAsync(http, visible, ct) is { } refusal) return refusal;
+        var retro = visible.Retro;
+        if (ActionPhaseRefusal(retro) is { } early) return early;
+        var action = await db.RetroActions.FirstOrDefaultAsync(x => x.Id == actionId && x.RetroId == retro.Id, ct);
+        if (action is null) return Results.NotFound();
+        db.RetroActions.Remove(action);
+        // One save and no transaction of its own: the push goes out once the unlink is committed.
+        retro.Changed();
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>Actions are recorded from Discuss on, Done included: following up is what a finished retro is for.</summary>
+    private static IResult? ActionPhaseRefusal(Retro retro) => retro.Phase >= RetroPhase.Discuss ? null
+        : Results.Problem(title: "Not in this phase.", detail: "Actions are recorded while discussing, and after the retrospective is done.",
+            type: ProblemTypes.RetroPhase, statusCode: StatusCodes.Status409Conflict);
+
+    /// <summary>
+    /// The project's <see cref="ActionLabel"/> label, created the first time. Two first actions
+    /// at once are safe: the insert waits on the other's row in the unique name index, then does
+    /// nothing, and the select that follows reads the committed label.
+    /// </summary>
+    private static async Task<Guid> ActionLabelIdAsync(WorkItemsDbContext db, Retro retro, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO work.labels (id, organization_id, project_id, name)
+            VALUES ({Guid.CreateVersion7()}, {retro.OrganizationId}, {retro.ProjectId}, {ActionLabel})
+            ON CONFLICT (organization_id, project_id, lower(name)) DO NOTHING
+            """, ct);
+        return await db.Labels.AsNoTracking().Where(x => x.ProjectId == retro.ProjectId && x.Name.ToLower() == ActionLabel)
+            .Select(x => x.Id).SingleAsync(ct);
+    }
+
+    /// <summary>
+    /// An action's description: where it came from and the text it was made from. No author, in
+    /// any retro: the item outlives the retro's own privacy rules, and its readers are not the
+    /// retro's.
+    /// </summary>
+    private static string ActionDescription(RetroActionSource source, string sprintName, string link)
+    {
+        var text = new System.Text.StringBuilder();
+        text.Append("Action from the [retrospective of ").Append(EscapeLinkText(sprintName)).Append("](").Append(link).Append(").\n\n");
+        if (source.GroupTitle is null)
+            foreach (var line in source.Texts[0].Split('\n')) text.Append("> ").Append(line.TrimEnd('\r')).Append('\n');
+        else
+        {
+            text.Append("> **").Append(string.IsNullOrWhiteSpace(source.GroupTitle) ? "Untitled group" : source.GroupTitle.Trim()).Append("**\n>\n");
+            foreach (var card in source.Texts) text.Append("> - ").Append(string.Join(' ', card.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))).Append('\n');
+        }
+        return text.ToString().TrimEnd();
+    }
+
+    private static string EscapeLinkText(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("[", "\\[", StringComparison.Ordinal).Replace("]", "\\]", StringComparison.Ordinal);
+
     /// <summary>
     /// The retro under its share lock, when the caller may group its cards now, or the refusal,
     /// in order: 404 when the retro is not visible, 403 or 409 for the caller or the project,
@@ -594,7 +753,7 @@ public static class RetroEndpoints
     }
 
     /// <summary>
-    /// Commits a card or group write, then pushes <c>retro.changed</c>. The order matters: the save
+    /// Commits a card, group or action write, then pushes <c>retro.changed</c>. The order matters: the save
     /// inside the transaction would dispatch the event before the commit, and a client that
     /// refetched on it could miss the very card it was told about.
     /// </summary>

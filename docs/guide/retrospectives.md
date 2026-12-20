@@ -100,6 +100,29 @@ In **Discuss** the board turns into a list of the groups and the cards on their 
 first, each with its total. Ties keep the board's order. The list shows how many votes each
 got, never who gave them.
 
+## Turn what you discussed into actions
+
+While discussing, and after the retro is done, the facilitator chooses **Make an action** on a
+card or group. The action is a real work item of the team:
+
+- **Title** starts as the card's text (or the group's title); change it as you like.
+- **Type** is a story by default. Choose **Task under a story or bug** to add it below existing
+  work, and pick that story or bug.
+- **Owner** and **Due date** are optional.
+- **Add to the next sprint** puts a story straight into the team's earliest planned sprint
+  instead of the backlog. A task follows its parent's sprint instead.
+
+Choose **Create action**. The item appears in the team's backlog (or the sprint), on the board
+and in search, labelled `retro-action`, so `label:retro-action` finds every action. Its
+description quotes the card and links back to the retro. It never says who wrote the card,
+also in an anonymous retro: the item shows the facilitator as the person who created it.
+
+Under the list, **Actions** shows each action with its key, its current state, its owner and its
+due date, as the item is now: closing or reassigning the item shows here too. The facilitator
+can unlink an action from the retro; the item itself stays. Deleting the item removes its
+action. The team's **Retros** list shows how many actions each retro has and how many are
+still open.
+
 ## Move through the phases
 
 A retro goes through **Prepare**, **Write**, **Group**, **Vote**, **Discuss** and **Done**, in
@@ -125,7 +148,7 @@ another phase stops it.
 ## Find a team's retros
 
 **Retros** in the sidebar lists the selected team's retros, newest sprint first, with each
-one's phase and facilitator. A sprint that has a retro also shows **Open retro** on its page
+one's phase, facilitator and open actions. A sprint that has a retro also shows **Open retro** on its page
 and in the sprints list.
 
 ## Hand off facilitation

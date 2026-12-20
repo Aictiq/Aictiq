@@ -234,6 +234,9 @@ organization is read-only).
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/ungroup` | `{ expectedGroupId }`: takes the card out of its group. Returns the board. |
 | `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/groups/{groupId}` | `{ title, version }`: retitles a group. Returns the board. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/votes` | `{ cardId?, groupId?, count }`: sets how many of the caller's votes one ungrouped card or one group holds; `0` takes them back. Returns the board. |
+| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ actions }`: the retro's actions, oldest first. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ cardId?, groupId?, title, type?, parentKey?, assigneeId?, dueDate?, sprint? }`: makes an action's item. `201` with the action. |
+| `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/actions/{actionId}` | Unlinks the action from the retro; the item stays. `204`. |
 
 **Who may do what.** Starting a retro needs a project Member, as creating an item does; a
 Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
@@ -324,6 +327,28 @@ then where the entry stands in its column, a group where its first card is; in a
 retro that is id order, never writing order). No response says who voted for what: other
 people's votes only ever appear summed, and only from `discuss` on. `remaining` is `null` for
 someone who cannot take part.
+
+**Actions.** From `discuss` on, and once `done`, the facilitator turns a card or a group into
+an action (`409 retro-phase` before `discuss`; `403` for anyone else; `409` in an archived
+project or a read-only organization). An action is a real work item of the retro's team,
+created exactly as `POST /projects/{key}/items` creates one (numbered, ranked, watched by the
+facilitator and the owner) and labelled `retro-action` (the label is created on first use),
+so it shows in the team's backlog and board, in search, in `filter=label:retro-action` and in
+the MCP `search_items` tool. The item, its label and the link to the retro are written in one
+transaction. Name exactly one source, `cardId` (any card of the retro) or `groupId`, else
+`422`. `type` is `story` (the default) or `task`; a task needs `parentKey`, a story or bug of
+the project, and a story may name an epic or feature; anything else is a `422`. `assigneeId`
+must be someone who can see the project (`422`), `dueDate` is optional, and `sprint: "next"`
+puts a story into the team's earliest planned sprint, logged in that sprint's scope like any
+other planning (`422` when the team has no planned sprint, and for a task, which follows its
+parent). The item's description is the card's text (or the group's title and its cards'
+texts) and a link back to the retro; it never names who wrote a card, in any retro, and the
+item's creator, history and notifications name the facilitator. An action is `{ id, itemId,
+itemKey, type, title, stateName, stateCategory, assignee, dueDate, sprintId, cardId, groupId,
+createdAt }`, read from the item each time, so it always shows the item's current state,
+owner and due date. Deleting the item deletes the action; unlinking an action leaves the
+item. Everyone who can see the retro reads its actions, and the team's list counts them
+(`actionCount`, and `openActionCount` for those whose item is not completed or removed).
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },

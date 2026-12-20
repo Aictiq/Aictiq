@@ -38,6 +38,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public DbSet<RetroCard> RetroCards => Set<RetroCard>();
     public DbSet<RetroGroup> RetroGroups => Set<RetroGroup>();
     public DbSet<RetroVote> RetroVotes => Set<RetroVote>();
+    public DbSet<RetroAction> RetroActions => Set<RetroAction>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<CsvImportJob> CsvImportJobs => Set<CsvImportJob>();
@@ -337,6 +338,21 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<RetroCard>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<RetroGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RetroAction>(b =>
+        {
+            b.ToTable("retro_actions");
+            b.Property(x => x.CreatedBy).HasMaxLength(64);
+            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.ItemId }).IsUnique().HasDatabaseName("ux_retro_actions_item");
+            b.HasIndex(x => x.ItemId).HasDatabaseName("ix_retro_actions_item");
+            b.HasIndex(x => x.CardId).HasDatabaseName("ix_retro_actions_card");
+            b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_actions_group");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+            // Deleting the item deletes the action; the card or group it came from only ever goes with the retro.
+            b.HasOne<WorkItem>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroCard>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.SetNull);
+            b.HasOne<RetroGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
+            b.ToTable(t => t.HasCheckConstraint("ck_retro_actions_source", "num_nonnulls(card_id, group_id) <= 1"));
         });
         modelBuilder.Entity<Board>(b =>
         {

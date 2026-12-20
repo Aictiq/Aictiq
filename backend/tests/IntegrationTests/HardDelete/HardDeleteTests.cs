@@ -80,7 +80,7 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
         var survivorKey = project.Survivor.Key;
 
         var preview = (await _client.GetFromJsonAsync<ItemDeletePreviewView>(ItemPath(project.Epic.Key, "delete-preview"), ApiTestContext.Json, Ct))!;
-        Assert.Equal(project.Story.Key, Assert.Single(preview.Descendants).Key);
+        Assert.Equal([project.Story.Key, project.Action.ItemKey], preview.Descendants.Select(x => x.Key));
         Assert.Equal(1, preview.Comments);
         Assert.Equal(1, preview.Attachments);
 
@@ -89,7 +89,8 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync(ItemPath(project.Story.Key), Ct)).StatusCode);
         await DrainOutboxAsync();
 
-        Guid[] doomed = [project.Epic.Id, project.Story.Id];
+        Guid[] doomed = [project.Epic.Id, project.Story.Id, project.Action.ItemId];
+        // The retro's action went with its item (work.retro_actions.item_id); the retro stays.
         Assert.Empty(await ReferencesAsync(["item_id", "source_id", "target_id", "parent_id"], doomed));
         Assert.Empty(await ReferencesAsync(["id"], doomed));
         Assert.Empty(await ReferencesAsync(["comment_id"], [project.CommentId]));
@@ -237,12 +238,12 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
 
     private sealed record SeededProject(
         Guid ProjectId, Guid[] TeamIds, WorkItemView Epic, WorkItemView Story, WorkItemView Survivor,
-        Guid CommentId, string ItemObjectKey, Guid PageId, string PageObjectKey, Guid SprintId, Guid WebhookId, Guid RetroId);
+        Guid CommentId, string ItemObjectKey, Guid PageId, string PageObjectKey, Guid SprintId, Guid WebhookId, Guid RetroId, RetroActionView Action);
 
     /// <summary>
     /// A project with something in every place a project keeps things: an epic with a story
     /// below it (comment and its revision, label, relation, watcher, attachment), a wiki page
-    /// that links the story and has its own attachment, a started sprint with its retro, three cards, a group of two and votes, and - written directly,
+    /// that links the story and has its own attachment, a started sprint with its retro, three cards, a group of two, votes and an action (a task under the story), and - written directly,
     /// because they are fed by background work - analytics, notifications and integrations rows.
     /// </summary>
     private async Task<SeededProject> SeedProjectAsync(string name, string key, bool seedModules = true)
@@ -303,6 +304,14 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
             var voted = await _client.PutAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/votes", vote, ApiTestContext.Json, Ct);
             Assert.True(voted.IsSuccessStatusCode, await voted.Content.ReadAsStringAsync(Ct));
         }
+        // An action from the lone card: a task under the story, so deleting the epic takes it, and its link, too.
+        var discussing = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/phase",
+            new MoveRetroPhaseRequest(RetroPhase.Discuss, (await voting.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!.Version), ApiTestContext.Json, Ct);
+        discussing.EnsureSuccessStatusCode();
+        var action = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/actions",
+            new CreateRetroActionRequest(groupedBoard.Columns[1].Cards[0].Id, null, $"{name} action", WorkItemType.Task, story.Key), ApiTestContext.Json, Ct);
+        Assert.True(action.IsSuccessStatusCode, await action.Content.ReadAsStringAsync(Ct));
+        var retroAction = (await action.Content.ReadFromJsonAsync<RetroActionView>(ApiTestContext.Json, Ct))!;
 
         var webhookId = Guid.NewGuid();
         await DrainOutboxAsync();
@@ -342,7 +351,7 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
         }
 
         return new SeededProject(project.Id, [.. teams.Select(t => t.Id)], epic, story, survivor, commentId,
-            itemObject, pageId, pageObject, sprintId, webhookId, retroId);
+            itemObject, pageId, pageObject, sprintId, webhookId, retroId, retroAction);
     }
 
     private async Task<WorkItemView> CreateItemAsync(string projectKey, WorkItemType type, string title, Guid? parentId)
