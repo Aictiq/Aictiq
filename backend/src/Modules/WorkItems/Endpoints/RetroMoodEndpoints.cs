@@ -66,10 +66,12 @@ public static class RetroMoodEndpoints
         if (request.Score is < RetroMood.MinScore or > RetroMood.MaxScore)
             return RetroEndpoints.Invalid("score", $"A score is {RetroMood.MinScore} to {RetroMood.MaxScore}.");
 
-        // A random id, like the row's: a v7 id would say when someone scored.
+        // A random (v4) id, as RetroMood.Create gives one: a v7 id would say when someone scored.
+        // The retro row is not updated here: the trigger holds its share lock, and two voters
+        // upgrading it would deadlock.
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO work.retro_moods (id, organization_id, retro_id, voter_id, score)
-            VALUES ({Guid.NewGuid()}, {retro.OrganizationId}, {retro.Id}, {userId}, {(short)request.Score})
+            VALUES (gen_random_uuid(), {retro.OrganizationId}, {retro.Id}, {userId}, {(short)request.Score})
             ON CONFLICT (organization_id, retro_id, voter_id) DO UPDATE SET score = EXCLUDED.score
             """, ct);
         await transaction.CommitAsync(ct);
