@@ -68,6 +68,7 @@ const board = (overrides: Partial<RetroBoard> = {}): RetroBoard => ({
   isAnonymous: false,
   // Off, so leaving Write reads as an ordinary step (hiding turns it into "Reveal cards").
   hideCardsWhileWriting: false,
+  moodCheck: false,
   voting: { votesPerPerson: 5, maxPerTarget: 3, remaining: 5, totalsVisible: false },
   timer: null,
   serverNow: SERVER_NOW,

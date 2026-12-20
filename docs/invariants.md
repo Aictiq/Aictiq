@@ -76,7 +76,7 @@ and `MigrationRunner`, and mirror the integration tests under `tests/Integration
   organization; these checks keep it inside the project.
 - **Retro cards are projected per viewer in one place.** `RetroReadModel` is the only code
   that projects a retro card's text or author or the votes on it into a response, and every
-  retro response is built there. (The card endpoints load the caller's own card to change it,
+  retro response is built there. The same goes for mood scores, which leave it only summed. (The card endpoints load the caller's own card to change it,
   and return the read model's board; an action reads the text of the card or group it is made
   from there too, never its author. An export, Markdown or CSV, is rendered from the
   read model's board for the caller and nothing else, so it cannot show more than their
