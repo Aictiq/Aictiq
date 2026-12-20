@@ -205,6 +205,16 @@ rules: while cards are hidden it holds only your own cards and how many others t
 before Discuss it has no vote totals. A cell that starts like a spreadsheet formula (`=`, `+`,
 `-`, `@`) is written with a leading apostrophe, so it opens as text.
 
+## Let agents read the outcome
+
+Coding agents connected to Aictiq can read a retro's board and ranking (`get_retro`) and its
+actions (`list_retro_actions`), then pick the actions up like any other item. They can also
+write a card (`add_retro_card`), but only while the retro is in Write; they cannot start a
+retro or move it on. An agent sees only what the identity it signs in as would see, and in
+an anonymous retro nothing it gets says who wrote anyone else's card. The CLI has the same reads:
+`aictiq retro list`, `aictiq retro view` and `aictiq retro actions`. See
+[Agents](../agents.md#retros) for the details.
+
 ## Hand off facilitation
 
 If the facilitator is away, the retro does not have to wait. The facilitator, a project Admin

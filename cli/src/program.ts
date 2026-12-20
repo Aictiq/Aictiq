@@ -5,6 +5,7 @@ import { boardCommand } from './commands/board.js'
 import { itemCommand } from './commands/item.js'
 import { mcpCommand } from './commands/mcp.js'
 import { projectCommand } from './commands/project.js'
+import { retroCommand } from './commands/retro.js'
 import { runCommand } from './commands/run.js'
 import { runnerCommand } from './commands/runner.js'
 import { skillsCommand } from './commands/skills.js'
@@ -33,6 +34,7 @@ export function createProgram(): Command {
   program.addCommand(itemCommand(globals))
   program.addCommand(boardCommand(globals))
   program.addCommand(sprintCommand(globals))
+  program.addCommand(retroCommand(globals))
   program.addCommand(wikiCommand(globals))
   program.addCommand(runCommand(globals))
   program.addCommand(mcpCommand(globals))

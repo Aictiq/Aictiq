@@ -220,6 +220,7 @@ organization is read-only).
 |---|---|---|
 | `GET` | `/api/v1/orgs/{slug}/retro-templates` | `[{ key, name, columns }]`: the built-in templates, `went-well` (the default) first, then `start-stop-continue`, `mad-sad-glad` and `four-ls`. |
 | `POST` | `/api/v1/orgs/{slug}/sprints/{sprintId}/retro` | `{ template? }`, body optional. `201` with the new board, or `200` with the existing one: starting again, even concurrently, opens the sprint's retro. A planned sprint is a `409`; an unknown template a `422`. |
+| `GET` | `/api/v1/orgs/{slug}/sprints/{sprintId}/retro` | The sprint's retro, as `GET .../retros/{retroId}` returns it; `404` when the sprint has none or the caller cannot see it. |
 | `GET` | `/api/v1/orgs/{slug}/teams/{teamId}/retros` | `[{ id, sprintId, sprintName, sprintStartsOn, sprintEndsOn, phase, facilitator, cardCount, actionCount, openActionCount, createdAt, completedAt }]`, newest sprint first. `openActionCount` counts the actions whose item is not completed or removed, when the list is read; `completedAt` is null until `done`. |
 | `GET` | `/api/v1/orgs/{slug}/retros/{retroId}` | The board. |
 | `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/export?format=md\|csv` | The caller's board as a file to download (`Content-Disposition: attachment`), Markdown (`text/markdown`, the default) or CSV (`text/csv`, UTF-8 with a byte order mark). Another `format` is a `422`. |
@@ -351,6 +352,13 @@ createdAt }`, read from the item each time, so it always shows the item's curren
 owner and due date. Deleting the item deletes the action; unlinking an action leaves the
 item. Everyone who can see the retro reads its actions, and the team's list counts them
 (`actionCount`, and `openActionCount` for those whose item is not completed or removed).
+
+**Agents.** The MCP tools `get_retro`, `list_retro_actions` and `add_retro_card` and the
+CLI's `aictiq retro` commands run these same handlers, so an agent sees exactly the board the
+calling identity would see and writes cards under the same rules (Write phase only, project
+Member). They also leave out `mine`, `canEdit` and the card `version`s, which mark the
+caller's own cards, so in an anonymous retro an agent's answer never says who wrote anyone
+else's card. See [agents.md](agents.md#retros).
 
 **Previous actions.** In every phase, `GET .../actions` also carries what the team's previous
 retro left open. `previousRetro` is `{ id, sprintId, sprintName }` of the team's most recent
