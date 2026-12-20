@@ -89,6 +89,12 @@ public sealed class RetroDiscussionTests(PostgresFixture postgres, GarageFixture
         var fays = Parse<RetroDiscussionView>(bodies[3]);
         Assert.All(fays.Threads.SelectMany(x => x.Comments), x => Assert.Equal((false, false), (x.Mine, x.CanDelete)));
         Assert.False(Assert.Single(fays.Threads.Single(x => x.CardId == s.LoneCardId).Reactions).ReactedByMe);
+
+        // A thread reads oldest first, in every retro: a conversation out of order makes no sense.
+        await BodyAsync(CommentAsync(Client, s.RetroId, s.LoneCardId, null, "Fay replies"));
+        await BodyAsync(CommentAsync(s.Bob.Client, s.RetroId, s.LoneCardId, null, "Bob replies"));
+        Assert.Equal([s.Marker, "Fay replies", "Bob replies"],
+            (await DiscussionAsync(s.Bob.Client, s.RetroId)).Threads.Single(x => x.CardId == s.LoneCardId).Comments.Select(x => x.Text));
     }
 
     [Fact]
@@ -116,9 +122,19 @@ public sealed class RetroDiscussionTests(PostgresFixture postgres, GarageFixture
         Assert.Equal(HttpStatusCode.NotFound, (await CommentAsync(stranger, s.RetroId, s.LoneCardId, null, "Stranger")).StatusCode);
 
         // What is discussed: a group or an ungrouped card of this retro, exactly one; plain text of 1 to 1000 characters.
-        foreach (var (cardId, groupId) in new (Guid?, Guid?)[] { (null, null), (s.LoneCardId, s.GroupId), (s.GroupedCardId, null), (Guid.NewGuid(), null), (null, Guid.NewGuid()) })
+        // Another retro's card and group are real ones, open for discussion there, and still not this retro's.
+        var other = await ScenarioAsync(anonymous: true, (await CreateTeamAsync()).Id);
+        await MoveAsync(other.RetroId, RetroPhase.Discuss);
+        foreach (var (cardId, groupId) in new (Guid?, Guid?)[]
+        {
+            (null, null), (s.LoneCardId, s.GroupId), (s.GroupedCardId, null), (Guid.NewGuid(), null), (null, Guid.NewGuid()),
+            (other.LoneCardId, null), (null, other.GroupId),
+        })
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await CommentAsync(s.Alice.Client, s.RetroId, cardId, groupId, "Where?")).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await ReactAsync(s.Alice.Client, s.RetroId, s.GroupedCardId, null, "👍")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await ReactAsync(s.Alice.Client, s.RetroId, other.LoneCardId, null, "👍")).StatusCode);
+        Assert.Equal(0L, (long)(await ScalarAsync("SELECT count(*) FROM work.retro_comments WHERE retro_id = @id", other.RetroId))!
+            + (long)(await ScalarAsync("SELECT count(*) FROM work.retro_reactions WHERE retro_id = @id", other.RetroId))!);
         foreach (var text in new[] { "", "   ", new string('x', RetroComment.MaxTextLength + 1) })
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await CommentAsync(s.Alice.Client, s.RetroId, s.LoneCardId, null, text)).StatusCode);
         foreach (var emoji in new[] { "", "🙂", "+1" })
@@ -262,11 +278,13 @@ public sealed class RetroDiscussionTests(PostgresFixture postgres, GarageFixture
     /// Fay (the test's owner) starts a retro with cards shown while writing; Bob writes a card
     /// that stays alone and Fay two that she groups. The retro is left in Vote, with no votes.
     /// </summary>
-    private async Task<Scenario> ScenarioAsync(bool anonymous)
+    /// <param name="teamId">The team whose sprint it is; absent for the project's default team.</param>
+    private async Task<Scenario> ScenarioAsync(bool anonymous, Guid? teamId = null)
     {
-        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"{Org}/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))!.Single(x => x.IsDefault);
+        var team = teamId ?? (await Client.GetFromJsonAsync<List<TeamView>>($"{Org}/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))!
+            .Single(x => x.IsDefault).Id;
         var startsOn = new DateOnly(2040, 1, 1);
-        var sprint = Parse<SprintView>(await BodyAsync(Client.PostAsJsonAsync($"{Org}/teams/{team.Id}/sprints",
+        var sprint = Parse<SprintView>(await BodyAsync(Client.PostAsJsonAsync($"{Org}/teams/{team}/sprints",
             new CreateSprintRequest("Sprint", null, startsOn, startsOn.AddDays(14)), ApiTestContext.Json, CancellationToken)));
         (await Client.PostAsync($"{Org}/sprints/{sprint.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
         var retro = Parse<RetroBoardView>(await BodyAsync(Client.PostAsJsonAsync($"{Org}/sprints/{sprint.Id}/retro", new StartRetroRequest(),
@@ -286,6 +304,10 @@ public sealed class RetroDiscussionTests(PostgresFixture postgres, GarageFixture
         await MoveAsync(retro.Id, RetroPhase.Vote);
         return new Scenario(retro.Id, lone, Assert.Single(grouped.Groups).Id, first, alice, bob, $"alice-said-{Guid.NewGuid():N}");
     }
+
+    private async Task<TeamView> CreateTeamAsync() =>
+        Parse<TeamView>(await BodyAsync(Client.PostAsJsonAsync($"{Org}/projects/{Project.Key}/teams/", new CreateTeamRequest($"Team {Guid.NewGuid():N}"[..13], null),
+            ApiTestContext.Json, CancellationToken)));
 
     private static void AssertNoAlice(Scenario s, string body)
     {
