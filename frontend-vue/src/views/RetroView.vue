@@ -20,6 +20,7 @@ import RetroActionsPanel from '@/components/retros/RetroActionsPanel.vue'
 import RetroCardsBoard from '@/components/retros/RetroBoard.vue'
 import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroDiscussList from '@/components/retros/RetroDiscussList.vue'
+import RetroExportLinks from '@/components/retros/RetroExportLinks.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
 import RetroPhaseBar from '@/components/retros/RetroPhaseBar.vue'
 import RetroPreviousActions from '@/components/retros/RetroPreviousActions.vue'
@@ -190,6 +191,12 @@ function changed(updated: RetroBoard) {
             >
               <UserRoundCog class="size-4" /> Hand off
             </button>
+            <!-- From Discuss on: before it, cards are still hidden or moving and votes uncounted. -->
+            <RetroExportLinks
+              v-if="retro.phase === 'discuss' || retro.phase === 'done'"
+              :slug="slug"
+              :retro-id="retro.id"
+            />
           </div>
         </header>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
