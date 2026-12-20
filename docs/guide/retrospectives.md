@@ -175,6 +175,16 @@ another phase stops it.
 one's phase, facilitator and open actions. A sprint that has a retro also shows **Open retro** on its page
 and in the sprints list.
 
+## Let agents read the outcome
+
+Coding agents connected to Aictiq can read a retro's board and ranking (`get_retro`) and its
+actions (`list_retro_actions`), then pick the actions up like any other item. They can also
+write a card (`add_retro_card`), but only while the retro is in Write; they cannot start a
+retro or move it on. An agent sees only what its token's owner would see, and in an
+anonymous retro nothing it gets says who wrote a card. The CLI has the same reads:
+`aictiq retro list`, `aictiq retro view` and `aictiq retro actions`. See
+[Agents](../agents.md#retros) for the details.
+
 ## Hand off facilitation
 
 If the facilitator is away, the retro does not have to wait. The facilitator, a project Admin
