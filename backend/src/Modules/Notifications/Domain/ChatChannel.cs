@@ -76,12 +76,17 @@ public sealed class OrgChatChannel : TenantEntity, IChatChannel
     [
         NotificationKind.Transitioned, NotificationKind.SprintStarted, NotificationKind.SprintCompleted,
         NotificationKind.RunSucceeded, NotificationKind.RunFailed, NotificationKind.RunNeedsInput,
-        NotificationKind.RunRefined
+        NotificationKind.RunRefined, NotificationKind.RetroCompleted
     ];
 
-    /// <summary>What a newly connected shared channel hears about: the things a team acts on.</summary>
+    /// <summary>
+    /// What a newly connected shared channel hears about: the things a team acts on. A done
+    /// retro is off until an admin turns it on: a retro is the team's own meeting, and the
+    /// channel may be read by people who were not in it. A channel connected before a kind
+    /// existed has no mode for it, which is off too.
+    /// </summary>
     public static Dictionary<NotificationKind, EmailNotificationMode> DefaultModes() => OrgWideKinds.ToDictionary(
-        kind => kind, kind => kind is NotificationKind.Transitioned or NotificationKind.RunSucceeded
+        kind => kind, kind => kind is NotificationKind.Transitioned or NotificationKind.RunSucceeded or NotificationKind.RetroCompleted
             ? EmailNotificationMode.Off : EmailNotificationMode.Immediate);
 }
 
