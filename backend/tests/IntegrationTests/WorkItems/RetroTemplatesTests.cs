@@ -81,11 +81,12 @@ public sealed class RetroTemplatesTests(PostgresFixture postgres, GarageFixture 
         var whole = await CreatedAsync(Client, new CreateRetroTemplateRequest(null, "Whole project", ["Keep", "Change"], 4, 4));
         var platform = await CreateTeamAsync("Platform", "PLAT");
         var fromProject = await StartedAsync((await StartedSprintAsync(platform.Id, new DateOnly(2040, 1, 1))).Id, new StartRetroRequest(TemplateId: whole.Id));
-        Assert.Equal((["Keep", "Change"], 4, 4), (fromProject.Columns.Select(x => x.Name).ToList(), fromProject.Voting.VotesPerPerson, fromProject.Voting.MaxPerTarget));
+        // Joined, because a tuple compares a list by reference.
+        Assert.Equal(("Keep|Change", 4, 4), (string.Join("|", fromProject.Columns.Select(x => x.Name)), fromProject.Voting.VotesPerPerson, fromProject.Voting.MaxPerTarget));
         var otherTeam = await CreateTeamAsync("Mobile", "MOB");
         var builtIn = await StartedAsync((await StartedSprintAsync(otherTeam.Id, new DateOnly(2040, 1, 1))).Id, new StartRetroRequest("four-ls"));
-        Assert.Equal((["Liked", "Learned", "Lacked", "Longed for"], 5, 3),
-            (builtIn.Columns.Select(x => x.Name).ToList(), builtIn.Voting.VotesPerPerson, builtIn.Voting.MaxPerTarget));
+        Assert.Equal(("Liked|Learned|Lacked|Longed for", 5, 3),
+            (string.Join("|", builtIn.Columns.Select(x => x.Name)), builtIn.Voting.VotesPerPerson, builtIn.Voting.MaxPerTarget));
     }
 
     [Fact]
@@ -135,7 +136,7 @@ public sealed class RetroTemplatesTests(PostgresFixture postgres, GarageFixture 
         var renamed = await PatchAsync(leadClient, saved.Id, new UpdateRetroTemplateRequest("Ours, renamed", null, null, null, saved.Version!.Value));
         Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
         saved = (await renamed.Content.ReadFromJsonAsync<RetroTemplateView>(ApiTestContext.Json, CancellationToken))!;
-        Assert.Equal(("Ours, renamed", ["Up", "Down"]), (saved.Name, saved.Columns.ToList()));
+        Assert.Equal(("Ours, renamed", "Up|Down"), (saved.Name, string.Join("|", saved.Columns)));
         var asLead = await ListAsync(leadClient, team.Id);
         Assert.Equal((true, false), (asLead.CanCreateTeamTemplate, asLead.CanCreateProjectTemplate));
         Assert.Equal([true, false], asLead.Templates.Where(x => x.Id is not null).Select(x => x.CanManage));
@@ -266,7 +267,7 @@ public sealed class RetroTemplatesTests(PostgresFixture postgres, GarageFixture 
         Assert.Equal(HttpStatusCode.Conflict, (await DeleteAsync(Client, template.Id, template.Version)).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Client.DeleteAsync($"{Org}/retro-templates/{template.Id}", CancellationToken)).StatusCode);
         var listed = Assert.Single((await ListAsync(Client, team.Id)).Templates, x => x.Id == template.Id);
-        Assert.Equal(("Sailboat", ["Wind", "Rocks", "Island"], current.Version), (listed.Name, listed.Columns.ToList(), listed.Version));
+        Assert.Equal(("Sailboat", "Wind|Rocks|Island", current.Version), (listed.Name, string.Join("|", listed.Columns), listed.Version));
 
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(Client, template.Id, current.Version)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await DeleteAsync(Client, template.Id, current.Version)).StatusCode);

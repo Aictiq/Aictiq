@@ -259,8 +259,10 @@ public sealed class RetroDiscussionTests(PostgresFixture postgres, GarageFixture
             """, s.RetroId, ("marker", s.Marker)))!);
         Assert.Equal(0L, (long)(await ScalarAsync("""
             SELECT count(*) FROM shared.outbox_messages
-            WHERE type LIKE '%Retro%' OR payload::text LIKE '%' || @marker || '%' OR payload::text LIKE '%' || @id::text || '%'
+            WHERE payload::text LIKE '%' || @marker || '%'
+               OR ((type LIKE '%Retro%' OR payload::text LIKE '%' || @id::text || '%') AND type NOT LIKE '%RetroSummaryRequested%')
             """, s.RetroId, ("marker", s.Marker)))!);
+        // Closing the retro asks for its summary (ids only, see RetroSummaryTests); that is the one retro row allowed.
         // Nor is it an item comment: those reach webhooks and notifications with their author.
         Assert.Equal(0L, (long)(await ScalarAsync("SELECT count(*) FROM work.comments WHERE body_markdown LIKE '%' || @marker || '%'",
             s.RetroId, ("marker", s.Marker)))!);
