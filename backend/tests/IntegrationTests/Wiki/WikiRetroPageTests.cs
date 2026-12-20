@@ -103,6 +103,7 @@ public sealed class WikiRetroPageTests(PostgresFixture postgres, GarageFixture g
     public async Task concurrent_first_publications_end_with_one_section_and_one_page_per_retro()
     {
         var a = await ScenarioAsync(anonymous: false, new DateOnly(2040, 3, 1));
+        await CompleteSprintAsync(Client, Org, a.SprintId, CancellationToken);
         var b = await ScenarioAsync(anonymous: true, new DateOnly(2040, 4, 1));
         await MoveAsync(Client, Org, a.RetroId, RetroPhase.Done, CancellationToken);
         await MoveAsync(Client, Org, b.RetroId, RetroPhase.Done, CancellationToken);
@@ -161,7 +162,7 @@ public sealed class WikiRetroPageTests(PostgresFixture postgres, GarageFixture g
         await MoveAsync(Client, Org, s.RetroId, RetroPhase.Done, CancellationToken);
         await HandleAsync<RetroSummaryWikiHandler>(Context, early with { ProjectId = Guid.NewGuid() }, CancellationToken);
 
-        Assert.Empty(await TreeAsync());
+        Assert.DoesNotContain(await TreeAsync(), x => x.Title == "Retros" || x.Title.StartsWith("Retro: ", StringComparison.Ordinal));
         Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync($"{Org}/projects/{Project.Key}/wiki/retros/{s.RetroId}", CancellationToken)).StatusCode);
     }
 

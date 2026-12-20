@@ -76,6 +76,11 @@ public static class RetroSummaryScenario
         return new RetroScenario(retro.Id, team.Id, sprint.Id, group.Id, loneCard, marker, alice);
     }
 
+    /// <summary>Completes the scenario's sprint, so the team can start another: a team runs one sprint at a time.</summary>
+    public static async Task CompleteSprintAsync(HttpClient client, string org, Guid sprintId, CancellationToken ct) =>
+        await BodyAsync(client.PostAsJsonAsync($"{org}/sprints/{sprintId}/complete", new CompleteSprintRequest(null, MoveUnfinishedToBacklog: true),
+            ApiTestContext.Json, ct), ct);
+
     public static async Task<HttpResponseMessage> MoveAsync(HttpClient client, string org, Guid retroId, RetroPhase phase, CancellationToken ct)
     {
         var current = (await client.GetFromJsonAsync<RetroBoardView>($"{org}/retros/{retroId}", ApiTestContext.Json, ct))!;
