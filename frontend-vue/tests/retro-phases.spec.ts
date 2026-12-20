@@ -58,6 +58,7 @@ const board = (overrides: Partial<RetroBoard> = {}): RetroBoard => ({
   phase: 'write',
   facilitator: person,
   isAnonymous: false,
+  hideCardsWhileWriting: true,
   voting: { votesPerPerson: 5, maxPerTarget: 3, remaining: 5, totalsVisible: false },
   timer: null,
   serverNow: SERVER_NOW,

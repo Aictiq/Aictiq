@@ -8,19 +8,24 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { getSubscription } from '@/api/billing'
 import { getProject } from '@/api/projects'
 import {
+  addRetroCard,
+  deleteRetroCard,
+  editRetroCard,
   getRetro,
   listRetros,
   listRetroTemplates,
   moveRetroPhase,
   replaceRetroColumns,
   startRetro,
+  updateRetroSettings,
   type RetroBoard,
+  type RetroCard,
   type RetroSummary,
 } from '@/api/retros'
 import RetroStartDialog from '@/components/retros/RetroStartDialog.vue'
 import { RETRO_THROTTLE_MS, useProjectRealtime } from '@/composables/useProjectRealtime'
 import { useSprintRetros } from '@/composables/useSprintRetros'
-import { canMoveRetro, retroColumnsProblem } from '@/lib/retro'
+import { canMoveRetro, hiddenCardCount, retroColumnsProblem } from '@/lib/retro'
 import { ApiError, ConflictError } from '@/utils/api'
 import RetroView from '@/views/RetroView.vue'
 
@@ -43,6 +48,10 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   listRetroTemplates: vi.fn(),
   replaceRetroColumns: vi.fn(),
   moveRetroPhase: vi.fn(),
+  updateRetroSettings: vi.fn(),
+  addRetroCard: vi.fn(),
+  editRetroCard: vi.fn(),
+  deleteRetroCard: vi.fn(),
 }))
 const toastWarning = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useToast', async (importOriginal) => {
@@ -70,6 +79,7 @@ const board = (overrides: Partial<RetroBoard> = {}): RetroBoard => ({
   phase: 'setup',
   facilitator: person,
   isAnonymous: false,
+  hideCardsWhileWriting: true,
   voting: { votesPerPerson: 5, maxPerTarget: 3, remaining: 5, totalsVisible: false },
   timer: null,
   serverNow: '2030-01-01T00:00:00Z',
@@ -496,5 +506,196 @@ describe('the start dialog', () => {
     await wrapper.find('form').trigger('submit')
     expect(wrapper.emitted('start')).toEqual([['four-ls']])
     wrapper.unmount()
+  })
+})
+
+describe('card privacy in Prepare', () => {
+  it('lets the facilitator hide cards (on by default) and make them anonymous (off by default)', async () => {
+    vi.mocked(getRetro).mockResolvedValue(board())
+    vi.mocked(updateRetroSettings).mockResolvedValue(board({ isAnonymous: true, version: 8 }))
+    const wrapper = mount(RetroView, {
+      props: { slug: 'acme', projectKey: 'WEB', teamId: 't1', retroId: 'r1' },
+      global: {
+        plugins: [router(), [VueQueryPlugin, { queryClient: client }]],
+        stubs: { AppShell: { template: '<div><slot /></div>' } },
+      },
+    })
+    await flushPromises()
+    const toggle = (label: string) => wrapper.find(`[role="switch"][aria-label="${label}"]`)
+
+    expect(toggle('Hide cards while writing').attributes('aria-checked')).toBe('true')
+    expect(toggle('Anonymous cards').attributes('aria-checked')).toBe('false')
+    expect(wrapper.find('[data-testid="retro-hidden-badge"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="retro-anonymous"]').exists()).toBe(false)
+
+    await toggle('Anonymous cards').trigger('click')
+    await flushPromises()
+    expect(updateRetroSettings).toHaveBeenCalledWith('acme', 'r1', { isAnonymous: true }, 7)
+    expect(toggle('Anonymous cards').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-testid="retro-anonymous"]').text()).toBe('Anonymous cards')
+    wrapper.unmount()
+  })
+})
+
+describe('writing cards', () => {
+  const card = (overrides: Partial<RetroCard> = {}): RetroCard => ({
+    id: 'k1',
+    columnId: 'c1',
+    groupId: null,
+    text: 'Pairing helped',
+    author: { id: 'u-ana', displayName: 'Ana Author', avatarKey: null, isAgent: false },
+    mine: true,
+    canEdit: true,
+    votes: null,
+    myVotes: 0,
+    version: 3,
+    ...overrides,
+  })
+  const writing = (overrides: Partial<RetroBoard> = {}) =>
+    board({
+      phase: 'write',
+      columns: [
+        { id: 'c1', name: 'Went well', position: 0, cardCount: 3, cards: [card()] },
+        { id: 'c2', name: 'To improve', position: 1, cardCount: 0, cards: [] },
+      ],
+      ...overrides,
+    })
+  async function render(retro: RetroBoard) {
+    vi.mocked(getRetro).mockResolvedValue(retro)
+    const wrapper = mount(RetroView, {
+      props: { slug: 'acme', projectKey: 'WEB', teamId: 't1', retroId: 'r1' },
+      global: {
+        plugins: [router(), [VueQueryPlugin, { queryClient: client }]],
+        stubs: { AppShell: { template: '<div><slot /></div>' } },
+      },
+    })
+    await flushPromises()
+    return wrapper
+  }
+  const columns = (wrapper: Awaited<ReturnType<typeof render>>) =>
+    wrapper.findAll('[data-testid="retro-column"]')
+
+  it('shows the viewer’s own cards and only a count of everyone else’s', async () => {
+    const wrapper = await render(writing())
+
+    const [first, second] = columns(wrapper)
+    expect(first!.find('[data-testid="retro-card-count"]').text()).toBe('3')
+    expect(first!.findAll('[data-testid="retro-card"]')).toHaveLength(1)
+    expect(first!.find('[data-testid="retro-hidden-cards"]').text()).toContain(
+      '2 cards from others, shown once the facilitator reveals them',
+    )
+    expect(second!.text()).toContain('No cards yet.')
+    expect(wrapper.find('[data-testid="retro-writing-hint"]').text()).toContain(
+      'Everyone else sees only how many there are',
+    )
+    wrapper.unmount()
+  })
+
+  it('adds a card with Enter, trimmed, and shows the board the server answers with', async () => {
+    vi.mocked(addRetroCard).mockResolvedValue(
+      writing({
+        columns: [
+          { id: 'c1', name: 'Went well', position: 0, cardCount: 3, cards: [card()] },
+          {
+            id: 'c2',
+            name: 'To improve',
+            position: 1,
+            cardCount: 1,
+            cards: [card({ id: 'k2', columnId: 'c2', text: 'Fewer meetings' })],
+          },
+        ],
+      }),
+    )
+    const wrapper = await render(writing())
+
+    const box = wrapper.find('textarea[aria-label="New card in To improve"]')
+    await box.setValue('  Fewer meetings ')
+    await box.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+
+    expect(addRetroCard).toHaveBeenCalledWith('acme', 'r1', 'c2', 'Fewer meetings')
+    expect(columns(wrapper)[1]!.text()).toContain('Fewer meetings')
+    expect((box.element as HTMLTextAreaElement).value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('lets the author edit and delete their card while writing', async () => {
+    vi.mocked(editRetroCard).mockResolvedValue(writing())
+    vi.mocked(deleteRetroCard).mockResolvedValue(writing())
+    const wrapper = await render(writing())
+
+    await wrapper.find('[aria-label="Edit card"]').trigger('click')
+    await wrapper.find('textarea[aria-label="Card text"]').setValue(' Pairing helped a lot ')
+    await wrapper.find('[data-testid="retro-card"] form').trigger('submit')
+    await flushPromises()
+    expect(editRetroCard).toHaveBeenCalledWith('acme', 'r1', 'k1', 'Pairing helped a lot', 3)
+
+    await wrapper.find('[aria-label="Delete card"]').trigger('click')
+    await flushPromises()
+    expect(deleteRetroCard).toHaveBeenCalledWith('acme', 'r1', 'k1')
+    wrapper.unmount()
+  })
+
+  it('names no author on an anonymous card and offers no edit on someone else’s', async () => {
+    const wrapper = await render(
+      writing({
+        isAnonymous: true,
+        hideCardsWhileWriting: false,
+        columns: [
+          {
+            id: 'c1',
+            name: 'Went well',
+            position: 0,
+            cardCount: 1,
+            cards: [card({ author: null, mine: false, canEdit: false })],
+          },
+        ],
+      }),
+    )
+
+    expect(wrapper.find('[data-testid="retro-card"]').text()).toContain('Pairing helped')
+    expect(wrapper.find('[data-testid="retro-card-author"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Edit card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="retro-hidden-cards"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="retro-hidden-badge"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="retro-writing-hint"]').text()).toContain(
+      'Everyone sees them as they are written',
+    )
+    wrapper.unmount()
+  })
+
+  it('lets the facilitator reveal the cards, and nobody else', async () => {
+    vi.mocked(moveRetroPhase).mockResolvedValue(
+      writing({ phase: 'group', version: 8, viewer: board().viewer }),
+    )
+    const wrapper = await render(writing())
+
+    await wrapper.find('[data-testid="retro-reveal"]').trigger('click')
+    await flushPromises()
+    expect(moveRetroPhase).toHaveBeenCalledWith('acme', 'r1', 'group', 7)
+    expect(wrapper.find('[data-testid="retro-reveal"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="retro-card-composer"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    const guest = await render(
+      writing({
+        viewer: {
+          canParticipate: false,
+          isFacilitator: false,
+          canHandOff: false,
+          readOnlyReason: 'none',
+        },
+      }),
+    )
+    expect(guest.find('[data-testid="retro-reveal"]').exists()).toBe(false)
+    expect(guest.find('[data-testid="retro-card-composer"]').exists()).toBe(false)
+    guest.unmount()
+  })
+
+  it('counts the cards a viewer cannot see', () => {
+    expect(
+      hiddenCardCount({ id: 'c', name: 'C', position: 0, cardCount: 4, cards: [card()] }),
+    ).toBe(3)
+    expect(hiddenCardCount({ id: 'c', name: 'C', position: 0, cardCount: 0, cards: [] })).toBe(0)
   })
 })

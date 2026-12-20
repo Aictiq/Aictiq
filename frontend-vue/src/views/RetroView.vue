@@ -13,10 +13,14 @@ import {
   type RetroReadOnlyReason,
 } from '@/api/retros'
 import UserAvatar from '@/components/common/UserAvatar.vue'
+import RetroCardsBoard from '@/components/retros/RetroBoard.vue'
 import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
 import RetroPhaseBar from '@/components/retros/RetroPhaseBar.vue'
+import RetroPrivacySettings from '@/components/retros/RetroPrivacySettings.vue'
+import RetroRevealButton from '@/components/retros/RetroRevealButton.vue'
 import RetroTimer from '@/components/retros/RetroTimer.vue'
+import { Badge } from '@/components/ui/badge'
 import AppShell from '@/components/shell/AppShell.vue'
 import UiPageState from '@/components/UiPageState.vue'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
@@ -82,6 +86,25 @@ const preparing = computed(
     retro.value.viewer.canParticipate,
 )
 
+// Ending the writing is the facilitator's; the full phase controls come with the phase bar.
+const canReveal = computed(
+  () =>
+    retro.value?.phase === 'write' &&
+    retro.value.viewer.isFacilitator &&
+    retro.value.viewer.canParticipate,
+)
+// Hiding only matters until the cards are revealed.
+const hidingCards = computed(
+  () =>
+    !!retro.value?.hideCardsWhileWriting &&
+    (retro.value.phase === 'setup' || retro.value.phase === 'write'),
+)
+const writingHint = computed(() =>
+  retro.value?.hideCardsWhileWriting
+    ? 'Write your cards. Everyone else sees only how many there are until the facilitator reveals them.'
+    : 'Write your cards. Everyone sees them as they are written.',
+)
+
 function changed(updated: RetroBoard) {
   client.setQueryData(retroKey(props.slug, props.retroId), updated)
   void client.invalidateQueries({ queryKey: retrosKey(props.slug, props.teamId) })
@@ -118,7 +141,14 @@ function changed(updated: RetroBoard) {
                 :to="`${teamPath(slug, projectKey, teamId, 'sprints')}/${retro.sprintId}`"
                 >Open the sprint</RouterLink
               >
-              <template v-if="retro.isAnonymous"> · Anonymous cards</template>
+            </p>
+            <p v-if="retro.isAnonymous || hidingCards" class="mt-2 flex flex-wrap gap-1.5">
+              <Badge v-if="retro.isAnonymous" variant="secondary" data-testid="retro-anonymous"
+                >Anonymous cards</Badge
+              >
+              <Badge v-if="hidingCards" variant="outline" data-testid="retro-hidden-badge"
+                >Cards hidden while writing</Badge
+              >
             </p>
           </div>
           <div class="flex flex-col items-end gap-2 text-sm">
@@ -157,13 +187,20 @@ function changed(updated: RetroBoard) {
           aria-label="Retro board"
           data-testid="retro-board"
         >
-          <RetroColumnsEditor
-            v-if="preparing"
-            :slug="slug"
-            :retro="retro"
-            @changed="changed"
-            @stale="query.refetch()"
-          />
+          <template v-if="preparing">
+            <RetroPrivacySettings
+              :slug="slug"
+              :retro="retro"
+              @changed="changed"
+              @stale="query.refetch()"
+            />
+            <RetroColumnsEditor
+              :slug="slug"
+              :retro="retro"
+              @changed="changed"
+              @stale="query.refetch()"
+            />
+          </template>
           <template v-else>
             <UiPageState
               v-if="retro.phase === 'setup'"
@@ -171,37 +208,27 @@ function changed(updated: RetroBoard) {
               title="Getting ready"
               :description="waiting"
             />
-            <div class="overflow-x-auto p-4">
-              <div
-                class="grid gap-3"
-                :style="{
-                  gridTemplateColumns: `repeat(${retro.columns.length}, minmax(12rem, 1fr))`,
-                }"
-              >
-                <section
-                  v-for="column in retro.columns"
-                  :key="column.id"
-                  class="bg-muted/40 rounded-lg p-3"
-                  :aria-label="column.name"
-                  data-testid="retro-column"
-                >
-                  <h2 class="flex items-baseline justify-between gap-2 text-sm font-semibold">
-                    <span class="break-words">{{ column.name }}</span>
-                    <span
-                      v-if="retro.phase !== 'setup'"
-                      class="text-muted-foreground text-xs font-normal"
-                      >{{ column.cardCount }}</span
-                    >
-                  </h2>
-                  <p
-                    v-if="retro.phase !== 'setup' && !column.cards.length"
-                    class="text-muted-foreground mt-3 text-xs"
-                  >
-                    No cards yet.
-                  </p>
-                </section>
-              </div>
+            <div
+              v-if="retro.phase === 'write' && (retro.viewer.canParticipate || canReveal)"
+              class="flex flex-wrap items-center justify-between gap-3 px-4 pt-4"
+            >
+              <p class="text-muted-foreground text-sm" data-testid="retro-writing-hint">
+                {{ writingHint }}
+              </p>
+              <RetroRevealButton
+                v-if="canReveal"
+                :slug="slug"
+                :retro="retro"
+                @changed="changed"
+                @stale="query.refetch()"
+              />
             </div>
+            <RetroCardsBoard
+              :slug="slug"
+              :retro="retro"
+              @changed="changed"
+              @stale="query.refetch()"
+            />
           </template>
         </section>
       </template>

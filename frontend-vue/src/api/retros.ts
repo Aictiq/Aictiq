@@ -69,7 +69,10 @@ export interface RetroBoard {
   sprintState: SprintState
   phase: RetroPhase
   facilitator: RetroPerson
+  /** Cards are shown without their author, to everyone; chosen in Prepare only. */
   isAnonymous: boolean
+  /** While writing, each person sees only their own cards (and counts); on by default. */
+  hideCardsWhileWriting: boolean
   voting: {
     votesPerPerson: number
     maxPerTarget: number
@@ -174,6 +177,47 @@ export const setRetroTimer = (
     method: 'PUT',
     body: { seconds, version },
   })
+
+export interface RetroSettings {
+  isAnonymous?: boolean
+  hideCardsWhileWriting?: boolean
+}
+
+/** The facilitator's settings; anonymity and hiding change only in Prepare. */
+export const updateRetroSettings = (
+  slug: string,
+  retroId: string,
+  settings: RetroSettings,
+  version: number,
+) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}`, {
+    method: 'PATCH',
+    body: { ...settings, version },
+  })
+
+/** Adds the caller's card while writing; the answer is the board as the caller sees it. */
+export const addRetroCard = (slug: string, retroId: string, columnId: string, text: string) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/cards`, {
+    method: 'POST',
+    body: { columnId, text },
+  })
+
+/** Rewrites one of the caller's own cards, until grouping starts. */
+export const editRetroCard = (
+  slug: string,
+  retroId: string,
+  cardId: string,
+  text: string,
+  version: number,
+) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/cards/${cardId}`, {
+    method: 'PATCH',
+    body: { text, version },
+  })
+
+/** Deletes one of the caller's own cards, until grouping starts. */
+export const deleteRetroCard = (slug: string, retroId: string, cardId: string) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/cards/${cardId}`, { method: 'DELETE' })
 
 /** The templates are built in and the same for every organization's retros. */
 export const retroTemplatesKey = (slug: string) => ['retro-templates', slug]

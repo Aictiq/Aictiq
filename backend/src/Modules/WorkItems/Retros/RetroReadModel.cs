@@ -19,7 +19,7 @@ public sealed record RetroRankView(Guid? GroupId, Guid? CardId, int Votes);
 /// start empty (columns, groups, the timer, the ranking).
 /// </summary>
 public sealed record RetroBoardView(Guid Id, string ProjectKey, Guid TeamId, Guid SprintId, string SprintName, SprintState SprintState,
-    RetroPhase Phase, UserSummary Facilitator, bool IsAnonymous, RetroVotingView Voting, RetroTimerView? Timer, DateTimeOffset ServerNow,
+    RetroPhase Phase, UserSummary Facilitator, bool IsAnonymous, bool HideCardsWhileWriting, RetroVotingView Voting, RetroTimerView? Timer, DateTimeOffset ServerNow,
     RetroViewerView Viewer, IReadOnlyList<RetroColumnView> Columns, IReadOnlyList<RetroGroupView> Groups, IReadOnlyList<RetroRankView>? Ranking,
     uint Version, DateTimeOffset CreatedAt);
 
@@ -33,6 +33,17 @@ public sealed record RetroSummaryView(Guid Id, Guid SprintId, string SprintName,
 /// cards a viewer sees in which phase, when an author is named, when vote totals show) live
 /// in one place and cannot drift between endpoints.
 /// </summary>
+/// <remarks>
+/// <para>Which cards: none in Setup. In Write, with <see cref="Retro.HideCardsWhileWriting"/> on
+/// (the default), only the viewer's own, facilitator and admins included; everyone else's show
+/// only in the column's <see cref="RetroColumnView.CardCount"/>. With it off, and from Group on,
+/// every card.</para>
+/// <para>Whose: in an anonymous retro no card names its author, not even to the author, and
+/// the author id is not even read from the database; <see cref="RetroCardView.Mine"/> is
+/// worked out there and only ever about the viewer. Anonymous cards are listed in id order,
+/// which is random, rather than in the order they were written.</para>
+/// <para>The filters run in the query, so a hidden card's text never leaves the database.</para>
+/// </remarks>
 public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenancy, IUserDirectory directory, RetroAccess access, TimeProvider clock)
 {
     /// <param name="viewerId">Whose board this is; null for no person, who sees no card text and may do nothing.</param>
@@ -46,11 +57,40 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var voting = new RetroVotingView(retro.VotesPerPerson, retro.MaxVotesPerTarget,
             viewerId is null ? null : retro.VotesPerPerson, retro.Phase >= RetroPhase.Discuss);
         var timer = retro is { TimerEndsAt: { } endsAt, TimerSeconds: { } seconds } ? new RetroTimerView(endsAt, seconds) : null;
+        var counts = await db.RetroCards.AsNoTracking().Where(x => x.RetroId == retro.Id).GroupBy(x => x.ColumnId)
+            .Select(x => new { ColumnId = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.ColumnId, x => x.Count, ct);
+        var cards = await CardsAsync(retro, viewerId, viewer, ct);
         var columns = await db.RetroColumns.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Position)
-            .Select(x => new RetroColumnView(x.Id, x.Name, x.Position, 0, Array.Empty<RetroCardView>())).ToListAsync(ct);
+            .Select(x => new { x.Id, x.Name, x.Position }).ToListAsync(ct);
         return new RetroBoardView(retro.Id, projectKey, retro.TeamId, retro.SprintId, sprint.Name, sprint.State, retro.Phase,
-            facilitator[retro.FacilitatorId], retro.IsAnonymous, voting, timer, clock.GetUtcNow(), viewer, columns, [], null,
-            retro.Version, retro.CreatedAt);
+            facilitator[retro.FacilitatorId], retro.IsAnonymous, retro.HideCardsWhileWriting, voting, timer, clock.GetUtcNow(), viewer,
+            [.. columns.Select(x => new RetroColumnView(x.Id, x.Name, x.Position, counts.GetValueOrDefault(x.Id),
+                [.. cards.Where(card => card.ColumnId == x.Id)]))],
+            [], null, retro.Version, retro.CreatedAt);
+    }
+
+    /// <summary>The cards this viewer may see, in board order, with an author only when the retro is not anonymous.</summary>
+    private async Task<List<RetroCardView>> CardsAsync(Retro retro, string? viewerId, RetroViewerView viewer, CancellationToken ct)
+    {
+        if (retro.Phase == RetroPhase.Setup) return [];
+        var onlyOwn = retro.Phase == RetroPhase.Write && retro.HideCardsWhileWriting;
+        if (onlyOwn && viewerId is null) return [];
+        var query = db.RetroCards.AsNoTracking().Where(x => x.RetroId == retro.Id);
+        if (onlyOwn) query = query.Where(x => x.AuthorId == viewerId);
+        // Random ids, so this order says nothing about who wrote what when. Someone who sees only
+        // their own cards learns nothing from the order they were written in.
+        query = retro.IsAnonymous && !onlyOwn ? query.OrderBy(x => x.Id) : query.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id);
+        var anonymous = retro.IsAnonymous;
+        var rows = await query.Select(x => new
+        {
+            x.Id, x.ColumnId, x.Text, x.Version,
+            Mine = viewerId != null && x.AuthorId == viewerId,
+            AuthorId = anonymous ? null : x.AuthorId,
+        }).ToListAsync(ct);
+        var authors = anonymous ? new Dictionary<string, UserSummary>() : await PeopleAsync([.. rows.Select(x => x.AuthorId!)], ct);
+        var canEdit = retro.Phase == RetroPhase.Write && viewer.CanParticipate;
+        return [.. rows.Select(x => new RetroCardView(x.Id, x.ColumnId, null, x.Text,
+            x.AuthorId is null ? null : authors[x.AuthorId], x.Mine, x.Mine && canEdit, null, 0, x.Version))];
     }
 
     /// <summary>A team's retros, newest sprint first.</summary>
@@ -59,10 +99,14 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var rows = await db.Retros.AsNoTracking().Where(x => x.TeamId == teamId)
             .Join(db.Sprints.AsNoTracking(), retro => retro.SprintId, sprint => sprint.Id, (retro, sprint) => new { Retro = retro, Sprint = sprint })
             .OrderByDescending(x => x.Sprint.StartsOn)
-            .Select(x => new { x.Retro.Id, x.Retro.SprintId, x.Sprint.Name, x.Sprint.StartsOn, x.Sprint.EndsOn, x.Retro.Phase, x.Retro.FacilitatorId })
+            .Select(x => new
+            {
+                x.Retro.Id, x.Retro.SprintId, x.Sprint.Name, x.Sprint.StartsOn, x.Sprint.EndsOn, x.Retro.Phase, x.Retro.FacilitatorId,
+                CardCount = db.RetroCards.Count(card => card.RetroId == x.Retro.Id),
+            })
             .ToListAsync(ct);
         var people = await PeopleAsync([.. rows.Select(x => x.FacilitatorId)], ct);
-        return rows.Select(x => new RetroSummaryView(x.Id, x.SprintId, x.Name, x.StartsOn, x.EndsOn, x.Phase, people[x.FacilitatorId], 0, 0, 0)).ToList();
+        return rows.Select(x => new RetroSummaryView(x.Id, x.SprintId, x.Name, x.StartsOn, x.EndsOn, x.Phase, people[x.FacilitatorId], x.CardCount, 0, 0)).ToList();
     }
 
     /// <summary>Every id resolved, falling back to a nameless entry for someone who has since left.</summary>

@@ -36,6 +36,28 @@ add, remove and reorder the columns: a retro has 2 to 6 columns, each with a nam
 and "actions" are the same). Choose **Save columns** to keep the changes, then **Start writing** to open
 the board. The columns are fixed from then on.
 
+In Prepare the facilitator also chooses how private the cards are:
+
+- **Hide cards while writing** (on by default): while people write, each person sees only
+  their own cards. Everyone else sees how many cards each column has, nothing more, until
+  the facilitator reveals them. Turn it off to let everyone see cards as they are written.
+- **Anonymous cards** (off by default): cards never show who wrote them, to anyone, their
+  authors included. Aictiq does not send a card's author to anyone's browser, and keeps it
+  only so that you alone can edit your cards while writing.
+
+Both choices are fixed once writing starts, so nobody writes a card under one rule and has it
+shown under another. The retro shows them as badges under its title.
+
+## Write cards
+
+In **Write**, anyone who can work in the project adds cards: type in the box under a column
+and press Enter (Shift+Enter for a new line), up to 500 characters. You can edit or delete
+your own cards until the facilitator moves on; nobody else can, the facilitator included.
+
+When everyone is done, the facilitator moves on to Group: with cards hidden, the phase bar
+offers this as **Reveal cards** (otherwise **Next: Group**). Every card then shows, and cards
+can no longer be changed.
+
 ## Move through the phases
 
 A retro goes through **Prepare**, **Write**, **Group**, **Vote**, **Discuss** and **Done**, in
@@ -75,5 +97,8 @@ facilitator must be a person (not an agent) who can work in the project.
 A retro is visible to exactly the people who can see its project, the same rule as for
 sprints. Guests can read it but not take part. In an archived project, retros stay readable
 and cannot change.
+
+Anonymity hides authors from the other people in the retro. It does not hide them from
+whoever runs the Aictiq server: the database still records who wrote each card.
 
 Retros are not included in project archives yet.

@@ -1,0 +1,145 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import { Pencil, Trash2 } from '@lucide/vue'
+
+import { avatarUrl } from '@/api/profile'
+import { deleteRetroCard, editRetroCard, type RetroBoard, type RetroCard } from '@/api/retros'
+import UserAvatar from '@/components/common/UserAvatar.vue'
+import { useToast } from '@/composables/useToast'
+import { RETRO_CARD_TEXT_MAX } from '@/lib/retro'
+import { ConflictError } from '@/utils/api'
+
+/**
+ * One card as the server sent it to this viewer. The author shows only when the retro is not
+ * anonymous; the card's own author can edit and delete it while `canEdit` says so. Nothing
+ * else marks a card as the viewer's own, so a shared screen does not give an anonymous
+ * author away once writing is over.
+ */
+const props = defineProps<{ slug: string; retroId: string; card: RetroCard }>()
+const emit = defineEmits<{ changed: [retro: RetroBoard]; stale: [] }>()
+const toast = useToast()
+const editing = ref(false)
+const draft = ref('')
+const busy = ref(false)
+const editor = ref<HTMLTextAreaElement | null>(null)
+const canSave = computed(
+  () => draft.value.trim().length > 0 && draft.value.trim() !== props.card.text && !busy.value,
+)
+
+async function startEditing() {
+  draft.value = props.card.text
+  editing.value = true
+  await nextTick()
+  editor.value?.focus()
+}
+
+async function run(call: () => Promise<RetroBoard>, failed: string) {
+  busy.value = true
+  try {
+    emit('changed', await call())
+    editing.value = false
+  } catch (error) {
+    if (error instanceof ConflictError) emit('stale')
+    toast.error(error, failed)
+  } finally {
+    busy.value = false
+  }
+}
+
+const save = () =>
+  canSave.value &&
+  run(
+    () =>
+      editRetroCard(
+        props.slug,
+        props.retroId,
+        props.card.id,
+        draft.value.trim(),
+        props.card.version,
+      ),
+    'The card could not be saved.',
+  )
+const remove = () =>
+  run(
+    () => deleteRetroCard(props.slug, props.retroId, props.card.id),
+    'The card could not be deleted.',
+  )
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') editing.value = false
+  else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    void save()
+  }
+}
+</script>
+
+<template>
+  <li
+    class="bg-background rounded-md border p-2.5 text-sm shadow-xs"
+    :class="card.canEdit ? 'border-primary/40' : 'border-border'"
+    data-testid="retro-card"
+  >
+    <form v-if="editing" @submit.prevent="save">
+      <textarea
+        ref="editor"
+        v-model="draft"
+        rows="3"
+        class="border-input w-full resize-y rounded border px-2 py-1 text-sm"
+        aria-label="Card text"
+        :maxlength="RETRO_CARD_TEXT_MAX"
+        @keydown="onKeydown"
+      />
+      <div class="mt-1 flex gap-2">
+        <button
+          class="border-input rounded border px-2 py-0.5 text-xs disabled:opacity-60"
+          :disabled="!canSave"
+        >
+          {{ busy ? 'Saving…' : 'Save' }}
+        </button>
+        <button
+          type="button"
+          class="text-muted-foreground text-xs hover:underline"
+          @click="editing = false"
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+    <template v-else>
+      <p class="break-words whitespace-pre-wrap">{{ card.text }}</p>
+      <div class="text-muted-foreground mt-2 flex items-center gap-1.5 text-xs">
+        <template v-if="card.author">
+          <UserAvatar
+            size="sm"
+            :name="card.author.displayName"
+            :is-agent="card.author.isAgent"
+            :src="avatarUrl(card.author.id, card.author.avatarKey)"
+          />
+          <span data-testid="retro-card-author">{{ card.author.displayName }}</span>
+        </template>
+        <span class="flex-1" />
+        <template v-if="card.canEdit">
+          <button
+            type="button"
+            class="hover:text-foreground rounded p-1 disabled:opacity-40"
+            aria-label="Edit card"
+            :disabled="busy"
+            @click="startEditing"
+          >
+            <Pencil class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="hover:text-foreground rounded p-1 disabled:opacity-40"
+            aria-label="Delete card"
+            :disabled="busy"
+            @click="remove"
+          >
+            <Trash2 class="size-3.5" />
+          </button>
+        </template>
+      </div>
+    </template>
+  </li>
+</template>

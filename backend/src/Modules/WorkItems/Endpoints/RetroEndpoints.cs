@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Aictiq.Modules.Tenancy;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Retros;
@@ -21,6 +22,12 @@ public sealed record ReplaceRetroColumnsRequest(IReadOnlyList<RetroColumnInput>?
 public sealed record MoveRetroPhaseRequest(RetroPhase Phase, uint Version);
 /// <param name="Seconds">How long the countdown runs, <see cref="Retro.MinTimerSeconds"/> to <see cref="Retro.MaxTimerSeconds"/>; null stops it.</param>
 public sealed record SetRetroTimerRequest(int? Seconds, uint Version);
+/// <summary>The retro's settings; an absent field is left as it is.</summary>
+/// <param name="IsAnonymous">Whether cards are shown without their author, to everyone. Setup phase only.</param>
+/// <param name="HideCardsWhileWriting">Whether each person sees only their own cards while writing. Setup phase only.</param>
+public sealed record UpdateRetroSettingsRequest(bool? IsAnonymous, bool? HideCardsWhileWriting, uint Version);
+public sealed record AddRetroCardRequest(Guid ColumnId, string? Text);
+public sealed record EditRetroCardRequest(string? Text, uint Version);
 
 /// <summary>
 /// Sprint retrospectives. Routes follow the sprints': reads need an organization Guest and the
@@ -41,6 +48,10 @@ public static class RetroEndpoints
         retros.MapPut("/{retroId:guid}/columns", ReplaceColumns).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPost("/{retroId:guid}/phase", MovePhase).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPut("/{retroId:guid}/timer", SetTimer).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPatch("/{retroId:guid}", UpdateSettings).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPost("/{retroId:guid}/cards", AddCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPatch("/{retroId:guid}/cards/{cardId:guid}", EditCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapDelete("/{retroId:guid}/cards/{cardId:guid}", DeleteCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(RetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         return api;
@@ -207,6 +218,133 @@ public static class RetroEndpoints
         await SaveRetroAsync(db, retro, request.Version, clock, ct);
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
     }
+
+    /// <summary>
+    /// The facilitator's settings. Anonymity and hiding cards while writing are chosen in Setup
+    /// only, before anyone writes, so nobody writes a card expecting one rule and gets another.
+    /// Sending a setting's current value is no change, and allowed in any phase but Done.
+    /// </summary>
+    private static async Task<IResult> UpdateSettings(Guid retroId, HttpContext http, UpdateRetroSettingsRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    {
+        if (await access.FindAsync(retroId, track: true, ct) is not { } visible) return Results.NotFound();
+        if (await access.FacilitateRefusalAsync(http, visible, ct) is { } refusal) return refusal;
+        var retro = visible.Retro;
+        var anonymous = request.IsAnonymous ?? retro.IsAnonymous;
+        var hide = request.HideCardsWhileWriting ?? retro.HideCardsWhileWriting;
+        var privacyChanges = anonymous != retro.IsAnonymous || hide != retro.HideCardsWhileWriting;
+        if (RetroAccess.PhaseRefusal(retro, !privacyChanges || retro.Phase == RetroPhase.Setup,
+            "Anonymity and hiding cards while writing can only change before writing starts.") is { } late) return late;
+        if (retro.Version != request.Version) return Stale();
+
+        if (privacyChanges)
+        {
+            retro.IsAnonymous = anonymous;
+            retro.HideCardsWhileWriting = hide;
+            await SaveRetroAsync(db, retro, request.Version, clock, ct);
+        }
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>
+    /// Adds the caller's card to a column, in the Write phase. The response is the board as the
+    /// caller sees it, so it shows other people's cards only when the retro shows them anyway.
+    /// </summary>
+    private static async Task<IResult> AddCard(Guid retroId, HttpContext http, AddRetroCardRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await access.FindLockedAsync(retroId, ct) is not { } visible) return Results.NotFound();
+        var retro = visible.Retro;
+        if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return refusal;
+        if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Write, "Cards are written in the Write phase.") is { } late) return late;
+        if (CardText(request.Text) is not { } text) return InvalidText();
+        if (!await db.RetroColumns.AnyAsync(x => x.Id == request.ColumnId && x.RetroId == retro.Id, ct))
+            return Invalid("columnId", "The column must be one of this retrospective's columns.");
+
+        db.RetroCards.Add(RetroCard.Create(retro, request.ColumnId, user.UserId!, text, clock.GetUtcNow()));
+        await CommitCardWriteAsync(db, transaction, retro, ct);
+        return Results.Created((string?)null, await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>Rewrites one of the caller's own cards, until grouping starts. Anyone else's card is a 404.</summary>
+    private static async Task<IResult> EditCard(Guid retroId, Guid cardId, HttpContext http, EditRetroCardRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (own, refusal) = await OwnCardAsync(db, access, http, user, retroId, cardId, ct);
+        if (own is null) return refusal!;
+        var (retro, card) = own;
+        if (CardText(request.Text) is not { } text) return InvalidText();
+        if (card.Version != request.Version) return StaleCard();
+
+        if (card.Text != text)
+        {
+            db.Entry(card).Property(x => x.Version).OriginalValue = request.Version;
+            card.Text = text;
+            card.UpdatedAt = clock.GetUtcNow();
+            await CommitCardWriteAsync(db, transaction, retro, ct);
+        }
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>Deletes one of the caller's own cards, until grouping starts. Anyone else's card is a 404.</summary>
+    private static async Task<IResult> DeleteCard(Guid retroId, Guid cardId, HttpContext http, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (own, refusal) = await OwnCardAsync(db, access, http, user, retroId, cardId, ct);
+        if (own is null) return refusal!;
+        var (retro, card) = own;
+
+        db.RetroCards.Remove(card);
+        await CommitCardWriteAsync(db, transaction, retro, ct);
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    private sealed record OwnCard(Retro Retro, RetroCard Card);
+
+    /// <summary>
+    /// The caller's own card, under the retro's share lock, or the refusal to changing it, in
+    /// order: 404 when the retro is not visible, 403 or 409 for the caller or the project, 404
+    /// when the card is not the caller's (whether someone else's exists is not their business),
+    /// then 409 once grouping has started.
+    /// </summary>
+    private static async Task<(OwnCard? Own, IResult? Refusal)> OwnCardAsync(WorkItemsDbContext db, RetroAccess access,
+        HttpContext http, ICurrentUser user, Guid retroId, Guid cardId, CancellationToken ct)
+    {
+        if (await access.FindLockedAsync(retroId, ct) is not { } visible) return (null, Results.NotFound());
+        var retro = visible.Retro;
+        if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return (null, refusal);
+        var card = await db.RetroCards.FirstOrDefaultAsync(x => x.Id == cardId && x.RetroId == retro.Id && x.AuthorId == user.UserId, ct);
+        if (card is null) return (null, Results.NotFound());
+        if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Write, "Cards can be changed until grouping starts.") is { } late)
+            return (null, late);
+        return (new OwnCard(retro, card), null);
+    }
+
+    /// <summary>
+    /// Commits a card write, then pushes <c>retro.changed</c>. The order matters: the save
+    /// inside the transaction would dispatch the event before the commit, and a client that
+    /// refetched on it could miss the very card it was told about.
+    /// </summary>
+    private static async Task CommitCardWriteAsync(WorkItemsDbContext db, IDbContextTransaction transaction, Retro retro, CancellationToken ct)
+    {
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        retro.Changed();
+        // Nothing is left to write: this save only dispatches the event, now that the change is visible.
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The card's text trimmed, or null when it is blank or longer than the limit.</summary>
+    private static string? CardText(string? text) =>
+        text?.Trim() is { Length: > 0 and <= RetroCard.MaxTextLength } trimmed ? trimmed : null;
+
+    private static IResult InvalidText() => Invalid("text", $"A card needs 1 to {RetroCard.MaxTextLength} characters of text.");
+
+    private static IResult StaleCard() =>
+        Results.Problem("The card was changed in the meantime.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
 
     /// <summary>
     /// Saves a change to the retro as a compare-and-swap on the version the caller read, so of

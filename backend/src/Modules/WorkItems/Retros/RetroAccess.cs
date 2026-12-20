@@ -6,6 +6,7 @@ using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.SharedKernel;
 using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Contracts;
+using Aictiq.SharedKernel.Tenancy;
 
 namespace Aictiq.Modules.WorkItems.Retros;
 
@@ -32,7 +33,7 @@ public sealed record VisibleRetro(Retro Retro, ProjectRole Role);
 /// facilitator is away.
 /// </remarks>
 public sealed class RetroAccess(WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess projects, ICurrentUser user,
-    IAgentIdentities agents, IOrganizationBillingState billing)
+    IAgentIdentities agents, IOrganizationBillingState billing, ICurrentTenant tenant)
 {
     /// <summary>The retro, when it exists and the caller can see its project; null answers 404.</summary>
     public async Task<VisibleRetro?> FindAsync(Guid retroId, bool track, CancellationToken ct)
@@ -40,6 +41,21 @@ public sealed class RetroAccess(WorkItemsDbContext db, TenancyDbContext tenancy,
         var retro = await (track ? db.Retros : db.Retros.AsNoTracking()).FirstOrDefaultAsync(x => x.Id == retroId, ct);
         if (retro is null) return null;
         return await RoleAsync(retro.ProjectId, ct) is { } role ? new VisibleRetro(retro, role) : null;
+    }
+
+    /// <summary>
+    /// <see cref="FindAsync"/>, tracked, under a share lock on the retro row that lasts until the
+    /// caller's transaction ends. A write that must happen in the right phase (a card, a group)
+    /// checks the phase after this: a phase change updates the row, so it waits for every
+    /// share lock, and no card lands in a phase that does not allow it.
+    /// </summary>
+    public async Task<VisibleRetro?> FindLockedAsync(Guid retroId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("A retro lock lasts only as long as its transaction: open one first.");
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM work.retros WHERE id = {retroId} AND organization_id = {tenant.OrganizationId} FOR SHARE", ct);
+        return await FindAsync(retroId, track: true, ct);
     }
 
     /// <summary>The caller's effective role on a project; null means they cannot see it.</summary>

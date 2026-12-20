@@ -242,7 +242,7 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
     /// <summary>
     /// A project with something in every place a project keeps things: an epic with a story
     /// below it (comment and its revision, label, relation, watcher, attachment), a wiki page
-    /// that links the story and has its own attachment, a started sprint with its retro, and - written directly,
+    /// that links the story and has its own attachment, a started sprint with its retro and a card, and - written directly,
     /// because they are fed by background work - analytics, notifications and integrations rows.
     /// </summary>
     private async Task<SeededProject> SeedProjectAsync(string name, string key, bool seedModules = true)
@@ -281,7 +281,10 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
         await ExecuteAsync("UPDATE work.sprints SET state = 1, started_at = now() WHERE id = @sprint", ("sprint", sprintId));
         var retro = await _client.PostAsync($"/api/v1/orgs/{Slug}/sprints/{sprintId}/retro", null, Ct);
         Assert.True(retro.IsSuccessStatusCode, await retro.Content.ReadAsStringAsync(Ct));
-        var retroId = (await retro.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!.Id;
+        var retroBoard = (await retro.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!;
+        var retroId = retroBoard.Id;
+        (await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/phase", new MoveRetroPhaseRequest(RetroPhase.Write, retroBoard.Version), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+        (await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards", new AddRetroCardRequest(retroBoard.Columns[0].Id, "A card"), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
 
         var webhookId = Guid.NewGuid();
         await DrainOutboxAsync();

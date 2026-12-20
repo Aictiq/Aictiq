@@ -31,6 +31,8 @@ public sealed class Retro : TenantEntity
     public required string FacilitatorId { get; set; }
     public RetroPhase Phase { get; set; } = RetroPhase.Setup;
     public bool IsAnonymous { get; set; }
+    /// <summary>While writing, each person sees only their own cards (and a count of everyone's); on by default.</summary>
+    public bool HideCardsWhileWriting { get; set; } = true;
     public short VotesPerPerson { get; set; } = 5;
     public short MaxVotesPerTarget { get; set; } = 3;
     public DateTimeOffset? TimerEndsAt { get; set; }
@@ -68,6 +70,37 @@ public sealed class RetroColumn : TenantEntity
     public Guid RetroId { get; init; }
     public required string Name { get; set; }
     public int Position { get; set; }
+}
+
+/// <summary>
+/// One person's card on a retro board. The author is always stored, so they alone can edit it
+/// while writing, and never leaves the server for an anonymous retro: what anyone sees of a
+/// card is <c>RetroReadModel</c>'s decision.
+/// </summary>
+/// <remarks>
+/// Its id is a random (v4) UUID, unlike every other row: a v7 id carries its creation time,
+/// which would help match an anonymous card to whoever was typing at that moment. Not
+/// <c>IAudited</c>, for the reason <see cref="Retro"/> gives.
+/// </remarks>
+public sealed class RetroCard : TenantEntity
+{
+    public const int MaxTextLength = 500;
+
+    private RetroCard() { }
+
+    public Guid RetroId { get; private init; }
+    public Guid ColumnId { get; set; }
+    public string AuthorId { get; private init; } = "";
+    public string Text { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; private init; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public uint Version { get; private set; }
+
+    public static RetroCard Create(Retro retro, Guid columnId, string authorId, string text, DateTimeOffset now) => new()
+    {
+        Id = Guid.NewGuid(), OrganizationId = retro.OrganizationId, RetroId = retro.Id, ColumnId = columnId,
+        AuthorId = authorId, Text = text, CreatedAt = now, UpdatedAt = now,
+    };
 }
 
 /// <summary>A built-in set of columns a retro can start from.</summary>

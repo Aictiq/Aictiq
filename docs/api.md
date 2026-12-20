@@ -226,6 +226,10 @@ organization is read-only).
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/columns` | `{ columns: [{ id?, name }], version }`: the whole column list, in order. A listed `id` keeps that column (renamed if the name changed), an entry without one adds a column, and a column left out is removed. Setup phase only. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/phase` | `{ phase, version }`: moves the retro forward. Returns the board. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/timer` | `{ seconds, version }`: starts the countdown (`30` to `3600` seconds) or stops it (`null`). Returns the board. |
+| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}` | `{ isAnonymous?, hideCardsWhileWriting?, version }`: the facilitator's settings; an absent field stays as it is. Returns the board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards` | `{ columnId, text }`: adds the caller's card. `201` with the board. |
+| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | `{ text, version }`: rewrites the caller's own card. Returns the board. |
+| `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | Deletes the caller's own card. Returns the board. |
 
 **Who may do what.** Starting a retro needs a project Member, as creating an item does; a
 Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
@@ -252,8 +256,26 @@ and every board carries `serverNow`, so each client counts down on the server's 
 rather than its own. Reaching `endsAt` changes nothing: the timer never moves the phase.
 Setting it again restarts it from the server's now.
 
+**Cards and privacy.** Any project Member writes cards, in the `write` phase only (`409
+retro-phase` before or after it). A card has 1 to 500 characters of text (trimmed) and goes
+in one of the retro's own columns; anything else is a `422`. Only a card's author can edit or
+delete it, until the retro moves on from `write`; for anyone else, the facilitator and admins
+included, the card does not exist (`404`). Editing is a compare-and-swap on the card's
+`version`. The facilitator chooses two settings, in `setup` only (`409 retro-phase` later,
+unless the value sent is the current one; `403` for anyone else):
+
+- `hideCardsWhileWriting`, on by default: while writing, each person's board holds only their
+  own cards, and `cardCount` per column is the only sign of everyone else's. Moving to
+  `group` reveals every card. Off, everyone sees every card as it is written.
+- `isAnonymous`, off by default: no response names a card's author, not even to the author.
+  `mine` still tells each person which cards are theirs.
+
+A card is `{ id, columnId, groupId, text, author, mine, canEdit, votes, myVotes, version }`.
+`author` is null in an anonymous retro. An anonymous retro lists cards in id order, which is
+random, rather than in the order they were written.
+
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
-facilitator, isAnonymous, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },
+facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },
 timer, serverNow, viewer: { canParticipate, isFacilitator, canHandOff, readOnlyReason },
 columns, groups, ranking, version, createdAt }`. `phase` is `setup`, `write`, `group`,
 `vote`, `discuss` or `done`, in that order. `viewer` is what the caller may do now, and

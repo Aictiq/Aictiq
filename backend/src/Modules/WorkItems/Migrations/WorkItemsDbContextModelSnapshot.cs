@@ -17,7 +17,7 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220053059_RetroColumns";
+    public override string LastMigrationId => "20261220054339_RetroCards";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1186,6 +1186,12 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(64)")
                     .HasColumnName("facilitator_id");
 
+                b.Property<bool>("HideCardsWhileWriting")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true)
+                    .HasColumnName("hide_cards_while_writing");
+
                 b.Property<bool>("IsAnonymous")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("boolean")
@@ -1278,6 +1284,66 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroCard", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("AuthorId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("author_id");
+
+                b.Property<Guid>("ColumnId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("column_id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("organization_id");
+
+                b.Property<Guid>("RetroId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("retro_id");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("text");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id")
+                    .HasName("pk_retro_cards");
+
+                b.HasIndex("RetroId", "AuthorId")
+                    .HasDatabaseName("ix_retro_cards_author");
+
+                b.HasIndex("RetroId", "ColumnId")
+                    .HasDatabaseName("ix_retro_cards_column");
+
+                b.ToTable("retro_cards", "work", t =>
+                    {
+                        t.HasCheckConstraint("ck_retro_cards_text", "length(btrim(text)) BETWEEN 1 AND 500");
+                    });
+            });
+
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroColumn", b =>
             {
                 b.Property<Guid>("Id")
@@ -1305,6 +1371,9 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id")
                     .HasName("pk_retro_columns");
+
+                b.HasAlternateKey("RetroId", "Id")
+                    .HasName("ak_retro_columns_retro_id_id");
 
                 b.HasIndex("RetroId", "Position")
                     .HasDatabaseName("ix_retro_columns_retro");
@@ -2184,6 +2253,24 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_retros_sprints_sprint_id");
+            });
+
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroCard", b =>
+            {
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.Retro", null)
+                    .WithMany()
+                    .HasForeignKey("RetroId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_retro_cards_retros_retro_id");
+
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.RetroColumn", null)
+                    .WithMany()
+                    .HasForeignKey("RetroId", "ColumnId")
+                    .HasPrincipalKey("RetroId", "Id")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_retro_cards_retro_columns_retro_id_column_id");
             });
 
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroColumn", b =>

@@ -1,4 +1,4 @@
-import type { RetroPhase } from '@/api/retros'
+import type { RetroColumn, RetroPhase } from '@/api/retros'
 
 /** The phases in the order a retro moves through them. */
 export const retroPhaseOrder: readonly RetroPhase[] = [
@@ -56,4 +56,14 @@ export function retroTimerRemaining(endsAt: string, serverNowMs: number): number
 /** A countdown as minutes and seconds, such as 4:05. */
 export function formatRetroCountdown(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+export const RETRO_CARD_TEXT_MAX = 500
+
+/**
+ * How many of a column's cards this viewer cannot see: while writing with cards hidden, the
+ * count is the only sign of other people's cards.
+ */
+export function hiddenCardCount(column: RetroColumn): number {
+  return Math.max(0, column.cardCount - column.cards.length)
 }
