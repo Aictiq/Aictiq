@@ -135,7 +135,8 @@ public sealed class RetroSchemaTests(PostgresFixture postgres, GarageFixture gar
         await AssertViolationAsync(PostgresErrorCodes.CheckViolation, Comment(null, null));
         await AssertViolationAsync(PostgresErrorCodes.CheckViolation, React(lone, null, "🦄"));
         await AssertViolationAsync(PostgresErrorCodes.CheckViolation, Comment(lone, null, "   "));
-        await AssertViolationAsync(PostgresErrorCodes.CheckViolation, Comment(lone, null, new string('x', 1001)));
+        // varchar(1000) refuses an overlong text before the trigger or the check runs.
+        await AssertViolationAsync(PostgresErrorCodes.StringDataRightTruncation, Comment(lone, null, new string('x', 1001)));
         // One reaction per person, target and emoji.
         await AssertViolationAsync(PostgresErrorCodes.UniqueViolation, React(lone, null, "👍"));
 
