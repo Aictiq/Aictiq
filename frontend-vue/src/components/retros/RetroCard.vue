@@ -32,8 +32,10 @@ const props = withDefaults(
     retroId: string
     card: RetroCard
     targets?: { label: string; target: RetroCard }[] | null
+    /** A grouping request is in flight: the menu waits for its answer. */
+    regrouping?: boolean
   }>(),
-  { targets: null },
+  { targets: null, regrouping: false },
 )
 const emit = defineEmits<{
   changed: [retro: RetroBoard]
@@ -147,8 +149,9 @@ function onKeydown(event: KeyboardEvent) {
           <DropdownMenuTrigger as-child>
             <button
               type="button"
-              class="hover:text-foreground rounded p-1"
+              class="hover:text-foreground rounded p-1 disabled:opacity-40"
               aria-label="Group with…"
+              :disabled="regrouping"
               data-testid="retro-card-group-menu"
             >
               <Layers class="size-3.5" />
@@ -160,6 +163,7 @@ function onKeydown(event: KeyboardEvent) {
               v-for="option in targets"
               :key="option.target.id"
               class="break-words"
+              :disabled="regrouping"
               @select="emit('group', option.target)"
             >
               {{ option.label }}
@@ -169,7 +173,9 @@ function onKeydown(event: KeyboardEvent) {
             </p>
             <template v-if="card.groupId">
               <DropdownMenuSeparator />
-              <DropdownMenuItem @select="emit('ungroup')">Remove from group</DropdownMenuItem>
+              <DropdownMenuItem :disabled="regrouping" @select="emit('ungroup')"
+                >Remove from group</DropdownMenuItem
+              >
             </template>
           </DropdownMenuContent>
         </DropdownMenu>

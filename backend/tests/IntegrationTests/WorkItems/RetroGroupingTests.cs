@@ -131,6 +131,57 @@ public sealed class RetroGroupingTests(PostgresFixture postgres, GarageFixture g
     }
 
     [Fact]
+    public async Task four_cards_dropped_on_one_at_the_same_moment_make_one_group_and_three_conflicts()
+    {
+        var s = await ScenarioAsync(("Went well", 5));
+        var target = s.Cards[0][0];
+        var dropped = s.Cards[0][1..];
+
+        var responses = await Task.WhenAll(dropped.Select((card, n) =>
+            GroupRequestAsync(n % 2 == 0 ? Client : s.Bob.Client, s.RetroId, card.Id, target.Id, null, null)));
+
+        // The drops queue on the column: the first groups two cards, the rest find the target grouped.
+        Assert.Equal(1, responses.Count(x => x.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(3, responses.Count(x => x.StatusCode == HttpStatusCode.Conflict));
+        var raced = await BoardAsync(Client, s.RetroId);
+        var group = Assert.Single(raced.Groups);
+        Assert.Equal(2, Members(raced, s.Cards[0]).Count(x => x == group.Id));
+
+        // Each refused caller refetches and drops again: one group of all five, every card once.
+        foreach (var (card, response) in dropped.Zip(responses).Where(x => x.Second.StatusCode == HttpStatusCode.Conflict))
+        {
+            var current = await BoardAsync(Client, s.RetroId);
+            await GroupAsync(s.RetroId, Card(current, card), Card(current, target));
+        }
+        var after = await BoardAsync(Client, s.RetroId);
+        Assert.Equal(group, Assert.Single(after.Groups));
+        Assert.All(Members(after, s.Cards[0]), x => Assert.Equal(group.Id, x));
+        Assert.Equal(s.Cards[0].Select(x => x.Id).Order(), after.Columns.SelectMany(x => x.Cards).Select(x => x.Id).Order());
+    }
+
+    [Fact]
+    public async Task an_organization_member_who_is_only_a_guest_of_the_project_cannot_group()
+    {
+        var s = await ScenarioAsync(("Went well", 3));
+        var (a, b, c) = (s.Cards[0][0], s.Cards[0][1], s.Cards[0][2]);
+        var group = Assert.Single((await GroupAsync(s.RetroId, a, b)).Groups);
+        var guest = await JoinAsync(OrgRole.Member, "Grace");
+        (await Client.PutAsJsonAsync($"{Org}/projects/{Project.Key}/members/{guest.Id}", new UpdateProjectMemberRequest(ProjectRole.Guest),
+            ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+
+        // The organization role passes the route; the project role is what refuses.
+        Assert.Equal(HttpStatusCode.OK, (await guest.Client.GetAsync($"{Org}/retros/{s.RetroId}", CancellationToken)).StatusCode);
+        foreach (var (write, response) in new[]
+        {
+            ("group", await GroupRequestAsync(guest.Client, s.RetroId, c.Id, a.Id, null, group.Id)),
+            ("ungroup", await UngroupRequestAsync(guest.Client, s.RetroId, a.Id, group.Id)),
+            ("title", await RenameAsync(guest.Client, s.RetroId, group.Id, "Guest", group.Version)),
+        })
+            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{write}: {response.StatusCode}");
+        Assert.Equal(group, Assert.Single((await BoardAsync(Client, s.RetroId)).Groups));
+    }
+
+    [Fact]
     public async Task a_drop_made_on_groups_that_have_changed_since_is_a_conflict()
     {
         var s = await ScenarioAsync(("Went well", 3));

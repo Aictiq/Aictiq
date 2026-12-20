@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import {
   getRetro,
   groupRetroCard,
+  retroKey,
   renameRetroGroup,
   ungroupRetroCard,
   type RetroBoard,
@@ -15,7 +16,7 @@ import {
   type RetroGroup,
 } from '@/api/retros'
 import { retroColumnEntries, retroGroupTargets } from '@/lib/retro'
-import { ConflictError } from '@/utils/api'
+import { ApiError, ConflictError } from '@/utils/api'
 import RetroView from '@/views/RetroView.vue'
 
 vi.mock('@/utils/realtime', () => ({
@@ -297,6 +298,89 @@ describe('grouping cards', () => {
     await flushPromises()
 
     expect(getRetro).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('waits for one regroup before the "Group with" menu offers another', async () => {
+    let answer: (board: RetroBoard) => void = () => {}
+    vi.mocked(groupRetroCard).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await render(grouping())
+    const menus = () => wrapper.findAll('[aria-label="Group with…"]')
+
+    await cardEl(wrapper, 'Card k3').trigger('dragstart')
+    await cardEl(wrapper, 'Card k1').trigger('drop')
+    await flushPromises()
+    expect(menus()).toHaveLength(4)
+    expect(menus().every((x) => x.attributes('disabled') !== undefined)).toBe(true)
+
+    answer(grouping())
+    await flushPromises()
+    expect(menus().every((x) => x.attributes('disabled') === undefined)).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('ignores a file dropped on the column while a grouped card is armed', async () => {
+    const wrapper = await render(grouping())
+
+    await cardEl(wrapper, 'Card k2').trigger('dragstart')
+    await nextTick()
+    await wrapper
+      .find('[data-testid="retro-ungroup-zone"]')
+      .trigger('drop', { dataTransfer: { types: ['Files'], getData: () => '' } })
+    await flushPromises()
+
+    expect(ungroupRetroCard).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('drops a drag whose card a refetch has moved, and one that ended anywhere', async () => {
+    const wrapper = await render(grouping())
+    const zone = () => wrapper.find('[data-testid="retro-ungroup-zone"]')
+
+    await cardEl(wrapper, 'Card k2').trigger('dragstart')
+    await nextTick()
+    expect(zone().exists()).toBe(true)
+    const [first, second] = grouping().columns
+    client.setQueryData(
+      retroKey('acme', 'r1'),
+      grouping({
+        columns: [
+          { ...first!, cards: first!.cards.map((x) => ({ ...x, groupId: null })) },
+          second!,
+        ],
+        groups: [],
+      }),
+    )
+    await flushPromises()
+    expect(zone().exists()).toBe(false)
+
+    client.setQueryData(retroKey('acme', 'r1'), grouping())
+    await flushPromises()
+    await cardEl(wrapper, 'Card k2').trigger('dragstart')
+    await nextTick()
+    expect(zone().exists()).toBe(true)
+    document.dispatchEvent(new Event('dragend'))
+    await nextTick()
+    expect(zone().exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('closes the title form and refetches when the group is gone, or grouping is over', async () => {
+    vi.mocked(renameRetroGroup).mockRejectedValue(new ApiError(404, 'Not found.'))
+    const wrapper = await render(grouping())
+
+    await wrapper.find('[aria-label="Edit group title"]').trigger('click')
+    await wrapper.find('input[aria-label="Group title"]').setValue('Releases')
+    await wrapper.find('[data-testid="retro-group"] form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('input[aria-label="Group title"]').exists()).toBe(false)
+    expect(getRetro).toHaveBeenCalledTimes(2)
+
+    await wrapper.find('[aria-label="Edit group title"]').trigger('click')
+    expect(wrapper.find('input[aria-label="Group title"]').exists()).toBe(true)
+    client.setQueryData(retroKey('acme', 'r1'), grouping({ phase: 'vote' }))
+    await flushPromises()
+    expect(wrapper.find('input[aria-label="Group title"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

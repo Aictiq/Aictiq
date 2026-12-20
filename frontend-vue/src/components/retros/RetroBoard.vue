@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 
 import {
   groupRetroCard,
@@ -51,6 +52,17 @@ const entries = computed(
     ),
 )
 
+/** Each card's "Group with" choices, worked out once per board rather than on every render. */
+const targets = computed(() => {
+  if (!grouping.value) return null
+  const byCard = new Map<string, ReturnType<typeof retroGroupTargets>>()
+  for (const column of props.retro.columns) {
+    const columnEntries = entries.value.get(column.id) ?? []
+    for (const card of column.cards) byCard.set(card.id, retroGroupTargets(card, columnEntries))
+  }
+  return byCard
+})
+
 const hiddenText = (count: number) =>
   count === 1 ? '1 card from someone else' : `${count} cards from others`
 
@@ -81,15 +93,40 @@ const joins = (card: RetroCardData, target: RetroCardData) =>
   card.columnId === target.columnId &&
   (!target.groupId || target.groupId !== card.groupId)
 
+/** Marks a drag as one of this board's cards, so a file or text dragged in is never taken for one. */
+const CARD_DRAG = 'application/x-aictiq-retro-card'
+
 function startDrag(event: DragEvent, card: RetroCardData) {
   dragged.value = card
-  event.dataTransfer?.setData('text/plain', card.id)
+  event.dataTransfer?.setData(CARD_DRAG, card.id)
+  event.dataTransfer?.setData('text/plain', card.text)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
 }
 function clearDrag() {
   dragged.value = null
   dropTarget.value = null
 }
+/** The card being dragged, when this drag is one of this board's cards. */
+function draggedCard(event: DragEvent): RetroCardData | null {
+  const types = event.dataTransfer?.types
+  return dragged.value && (!types || types.includes(CARD_DRAG)) ? dragged.value : null
+}
+// A drag that ends anywhere (outside the board, cancelled with Escape, its card re-rendered
+// away) is over: nothing stays armed for the next drop.
+useEventListener(document, 'dragend', clearDrag)
+useEventListener(document, 'drop', clearDrag)
+// A refetch that moved the dragged card (someone else grouped it, or grouping ended) makes
+// the drag stale: whatever it would drop was decided on the board before.
+watch(
+  () => props.retro,
+  (retro) => {
+    const card = dragged.value
+    if (!card) return
+    const now = retro.columns.flatMap((column) => column.cards).find((x) => x.id === card.id)
+    if (!grouping.value || now?.groupId !== card.groupId || now.columnId !== card.columnId)
+      clearDrag()
+  },
+)
 /** Takes the drag: the caller has already decided the drop is allowed here. */
 function accept(event: DragEvent, target: string) {
   event.preventDefault()
@@ -97,38 +134,41 @@ function accept(event: DragEvent, target: string) {
 }
 function overCard(event: DragEvent, card: RetroCardData) {
   event.stopPropagation()
-  if (dragged.value && joins(dragged.value, card)) accept(event, card.id)
+  const moving = draggedCard(event)
+  if (moving && joins(moving, card)) accept(event, card.id)
 }
 function dropOnCard(event: DragEvent, card: RetroCardData) {
   event.stopPropagation()
   event.preventDefault()
-  const moving = dragged.value
+  const moving = draggedCard(event)
   clearDrag()
   if (moving && joins(moving, card)) void group(moving, card)
 }
 type GroupEntry = Extract<RetroColumnEntry, { kind: 'group' }>
 function overGroup(event: DragEvent, entry: GroupEntry) {
   event.stopPropagation()
-  if (dragged.value && joins(dragged.value, entry.cards[0]!)) accept(event, entry.group.id)
+  const moving = draggedCard(event)
+  if (moving && joins(moving, entry.cards[0]!)) accept(event, entry.group.id)
 }
 function dropOnGroup(event: DragEvent, entry: GroupEntry) {
   event.stopPropagation()
   event.preventDefault()
-  const moving = dragged.value
+  const moving = draggedCard(event)
   clearDrag()
   if (moving && joins(moving, entry.cards[0]!)) void group(moving, entry.cards[0]!)
 }
-const leaves = (column: RetroColumn) =>
-  !!dragged.value?.groupId && dragged.value.columnId === column.id
+const leaves = (card: RetroCardData | null, column: RetroColumn) =>
+  !!card?.groupId && card.columnId === column.id
 function overColumn(event: DragEvent, column: RetroColumn) {
-  if (leaves(column)) accept(event, `column:${column.id}`)
+  if (leaves(draggedCard(event), column)) accept(event, `column:${column.id}`)
 }
 function dropOnColumn(event: DragEvent, column: RetroColumn) {
+  // Only a card of this board leaves its group here; anything else dropped is not ours to take.
+  const moving = draggedCard(event)
+  if (!moving || !leaves(moving, column)) return
   event.preventDefault()
-  const moving = dragged.value
-  const allowed = leaves(column)
   clearDrag()
-  if (moving && allowed) void ungroup(moving)
+  void ungroup(moving)
 }
 
 /** A card's props and listeners: draggable, and with its "Group with" menu, while grouping. */
@@ -137,9 +177,8 @@ function cardBindings(card: RetroCardData) {
     slug: props.slug,
     retroId: props.retro.id,
     card,
-    targets: grouping.value
-      ? retroGroupTargets(card, entries.value.get(card.columnId) ?? [])
-      : null,
+    targets: targets.value?.get(card.id) ?? null,
+    regrouping: busy.value,
     draggable: grouping.value && !busy.value ? 'true' : undefined,
     class: dropTarget.value === card.id ? 'ring-primary ring-2' : undefined,
   }
@@ -211,7 +250,7 @@ function cardListeners(card: RetroCardData) {
           </template>
         </ul>
         <p
-          v-if="dragged && leaves(column)"
+          v-if="leaves(dragged, column)"
           class="text-muted-foreground mt-3 rounded border border-dashed px-2 py-3 text-center text-xs"
           data-testid="retro-ungroup-zone"
         >

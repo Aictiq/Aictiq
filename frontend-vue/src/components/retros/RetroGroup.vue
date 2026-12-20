@@ -5,7 +5,7 @@ import { Pencil } from '@lucide/vue'
 import { renameRetroGroup, type RetroBoard, type RetroGroup } from '@/api/retros'
 import { useToast } from '@/composables/useToast'
 import { RETRO_GROUP_TITLE_MAX, retroGroupTitle } from '@/lib/retro'
-import { ConflictError } from '@/utils/api'
+import { ApiError, ConflictError } from '@/utils/api'
 
 /**
  * A group of related cards in one column, under a title anyone taking part can edit while
@@ -43,7 +43,8 @@ async function save() {
     )
     editing.value = false
   } catch (error) {
-    if (error instanceof ConflictError) {
+    // Renamed or dissolved by someone else meanwhile: show the board as it is now.
+    if (error instanceof ConflictError || (error instanceof ApiError && error.status === 404)) {
       editing.value = false
       emit('stale')
     }
@@ -60,7 +61,7 @@ async function save() {
     :aria-label="`Group: ${title}`"
     data-testid="retro-group"
   >
-    <form v-if="editing" class="mb-2 flex items-center gap-1.5" @submit.prevent="save">
+    <form v-if="editing && editable" class="mb-2 flex items-center gap-1.5" @submit.prevent="save">
       <input
         ref="input"
         v-model="draft"

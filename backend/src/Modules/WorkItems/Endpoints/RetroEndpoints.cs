@@ -367,7 +367,7 @@ public static class RetroEndpoints
 
         var cards = await LockColumnAsync(db, retro, columnId, ct);
         var (dragged, target) = (cards[cardId], cards[request.TargetCardId]);
-        if (target.GroupId is not null && target.GroupId == dragged.GroupId) return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+        if (target.GroupId is not null && target.GroupId == dragged.GroupId) return await UnchangedAsync(transaction, board, retro, user, ct);
         if (dragged.GroupId != request.ExpectedGroupId || target.GroupId != request.ExpectedTargetGroupId) return RegroupedMeanwhile();
 
         var groupId = target.GroupId ?? await NewGroupAsync(db, retro, columnId, ct);
@@ -393,7 +393,7 @@ public static class RetroEndpoints
 
         var cards = await LockColumnAsync(db, retro, columnId, ct);
         var card = cards[cardId];
-        if (card.GroupId is null) return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+        if (card.GroupId is null) return await UnchangedAsync(transaction, board, retro, user, ct);
         if (card.GroupId != request.ExpectedGroupId) return RegroupedMeanwhile();
 
         await db.RetroCards.Where(x => x.Id == cardId).ExecuteUpdateAsync(x => x.SetProperty(row => row.GroupId, (Guid?)null), ct);
@@ -420,13 +420,11 @@ public static class RetroEndpoints
         if (group.Version != request.Version)
             return Results.Problem("The group was changed in the meantime.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
 
-        if (group.Title != title)
-        {
-            // A rename and a dissolve racing: whichever comes second finds the row changed or gone, a 409.
-            db.Entry(group).Property(x => x.Version).OriginalValue = request.Version;
-            group.Title = title;
-            await CommitCardWriteAsync(db, transaction, retro, ct);
-        }
+        if (group.Title == title) return await UnchangedAsync(transaction, board, retro, user, ct);
+        // A rename and a dissolve racing: whichever comes second finds the row changed or gone, a 409.
+        db.Entry(group).Property(x => x.Version).OriginalValue = request.Version;
+        group.Title = title;
+        await CommitCardWriteAsync(db, transaction, retro, ct);
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
     }
 
@@ -451,6 +449,17 @@ public static class RetroEndpoints
         db.RetroCards.AsNoTracking().Where(x => x.Id == cardId && x.RetroId == retro.Id).Select(x => (Guid?)x.ColumnId).FirstOrDefaultAsync(ct);
 
     private sealed record ColumnCard(Guid Id, Guid? GroupId);
+
+    /// <summary>
+    /// A grouping write that changes nothing: its locks (the retro's, the column's cards) are
+    /// released before the board is built, so other drops do not wait on a read.
+    /// </summary>
+    private static async Task<IResult> UnchangedAsync(IDbContextTransaction transaction, RetroReadModel board, Retro retro, ICurrentUser user,
+        CancellationToken ct)
+    {
+        await transaction.RollbackAsync(ct);
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
 
     private static IResult RegroupedMeanwhile() =>
         Results.Problem("The cards were regrouped in the meantime.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
