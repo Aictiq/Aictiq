@@ -689,13 +689,14 @@ describe('writing cards', () => {
     vi.mocked(deleteRetroCard).mockResolvedValue(writing())
     const wrapper = await render(writing())
 
-    await wrapper.find('[aria-label="Edit card"]').trigger('click')
+    // Each button names its card, so a board of many cards is not a list of identical buttons.
+    await wrapper.find('[aria-label="Edit the card “Pairing helped”"]').trigger('click')
     await wrapper.find('textarea[aria-label="Card text"]').setValue(' Pairing helped a lot ')
     await wrapper.find('[data-testid="retro-card"] form').trigger('submit')
     await flushPromises()
     expect(editRetroCard).toHaveBeenCalledWith('acme', 'r1', 'k1', 'Pairing helped a lot', 3)
 
-    await wrapper.find('[aria-label="Delete card"]').trigger('click')
+    await wrapper.find('[aria-label="Delete the card “Pairing helped”"]').trigger('click')
     await flushPromises()
     expect(deleteRetroCard).toHaveBeenCalledWith('acme', 'r1', 'k1')
     wrapper.unmount()
@@ -720,7 +721,7 @@ describe('writing cards', () => {
 
     expect(wrapper.find('[data-testid="retro-card"]').text()).toContain('Pairing helped')
     expect(wrapper.find('[data-testid="retro-card-author"]').exists()).toBe(false)
-    expect(wrapper.find('[aria-label="Edit card"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label^="Edit the card"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="retro-hidden-cards"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="retro-hidden-badge"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="retro-writing-hint"]').text()).toContain(

@@ -18,6 +18,7 @@ import RetroVoteControls from '@/components/retros/RetroVoteControls.vue'
 import { useToast } from '@/composables/useToast'
 import {
   hiddenCardCount,
+  retroCardLabel,
   retroColumnEntries,
   retroGroupTargets,
   retroGroupTitle,
@@ -52,8 +53,6 @@ const started = computed(() => props.retro.phase !== 'setup')
 const hiding = computed(() => writing.value && props.retro.hideCardsWhileWriting)
 const grouping = computed(() => props.retro.phase === 'group' && props.retro.viewer.canParticipate)
 const voting = computed(() => props.retro.phase === 'vote' && props.retro.viewer.canParticipate)
-const cardLabel = (card: RetroCardData) =>
-  `the card “${card.text.length > 40 ? `${card.text.slice(0, 39)}…` : card.text}”`
 const entries = computed(
   () =>
     new Map(
@@ -275,7 +274,7 @@ function cardListeners(card: RetroCardData) {
               <RetroVoteControls
                 v-if="voting"
                 :retro="retro"
-                :label="cardLabel(entry.card)"
+                :label="retroCardLabel(entry.card)"
                 :my-votes="entry.card.myVotes"
                 :disabled="busy"
                 @vote="vote({ cardId: entry.card.id }, $event)"

@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useToast } from '@/composables/useToast'
-import { RETRO_CARD_TEXT_MAX } from '@/lib/retro'
+import { RETRO_CARD_TEXT_MAX, retroCardLabel } from '@/lib/retro'
 import { ConflictError } from '@/utils/api'
 
 /**
@@ -185,7 +185,7 @@ function onKeydown(event: KeyboardEvent) {
           <button
             type="button"
             class="hover:text-foreground rounded p-1 disabled:opacity-40"
-            aria-label="Edit card"
+            :aria-label="`Edit ${retroCardLabel(card)}`"
             :disabled="busy"
             @click="startEditing"
           >
@@ -194,7 +194,7 @@ function onKeydown(event: KeyboardEvent) {
           <button
             type="button"
             class="hover:text-foreground rounded p-1 disabled:opacity-40"
-            aria-label="Delete card"
+            :aria-label="`Delete ${retroCardLabel(card)}`"
             :disabled="busy"
             @click="remove"
           >

@@ -68,6 +68,14 @@ export function formatRetroCountdown(seconds: number): string {
 export const RETRO_CARD_TEXT_MAX = 500
 
 /**
+ * What a control acting on one card calls it, for screen readers: its text, cut short, so
+ * "Vote for", "Edit" and "Delete" say which card on a board of many.
+ */
+export function retroCardLabel(card: Pick<RetroCard, 'text'>): string {
+  return `the card “${card.text.length > 40 ? `${card.text.slice(0, 39)}…` : card.text}”`
+}
+
+/**
  * How many of a column's cards this viewer cannot see: while writing with cards hidden, the
  * count is the only sign of other people's cards.
  */
