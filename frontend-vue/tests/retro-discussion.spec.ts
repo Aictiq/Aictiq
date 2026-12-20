@@ -151,7 +151,18 @@ afterEach(() => {
 
 describe('retro discussion', () => {
   it('shows no name, time or reactor in an anonymous retro, and marks your comment only by its Delete', async () => {
-    await render(board(true), anonymousDiscussion())
+    // The server never sends names in an anonymous retro; even if a payload carried them (a
+    // stale cache, a bug), none may show.
+    const leaky = anonymousDiscussion()
+    leaky.threads[0]!.comments[0] = {
+      ...leaky.threads[0]!.comments[0]!,
+      author: ana,
+      createdAt: '2029-12-31T23:00:00Z',
+    }
+    leaky.threads[0]!.reactions[0] = { ...leaky.threads[0]!.reactions[0]!, users: [ana] }
+    const retro = board(true)
+    retro.columns[0]!.cards[2] = card('k3', { author: ana })
+    await render(retro, leaky)
     const [onCard, onGroup] = threads()
     const comments = onCard!.findAll('[data-testid="retro-comment"]')
     expect(comments.map((x) => x.text())).toEqual(['Someone else said this', 'I said this'])
@@ -163,6 +174,7 @@ describe('retro discussion', () => {
     const chip = onCard!.get('[aria-label="Thumbs up: 2, you reacted"]')
     expect(chip.attributes('title')).toBeUndefined()
     expect(wrapper.html()).not.toContain('Ana')
+    expect(wrapper.find('time').exists()).toBe(false)
     // The group has nothing yet, and can be commented on and reacted to.
     expect(onGroup!.findAll('[data-testid="retro-comment"]')).toHaveLength(0)
     expect(onGroup!.find('[data-testid="retro-comment-open"]').exists()).toBe(true)
@@ -228,6 +240,24 @@ describe('retro discussion', () => {
     await onCard.get('[data-testid="retro-comment-delete"]').trigger('click')
     await flushPromises()
     expect(deleteRetroComment).toHaveBeenCalledWith('org', 'r1', 'm2')
+  })
+
+  it('keeps your Delete invisible while a reaction is being saved', async () => {
+    await render(board(true), anonymousDiscussion())
+    vi.mocked(setRetroReaction).mockReturnValue(new Promise(() => {}))
+    const onCard = threads()[0]!
+    await onCard.get('[aria-label="Thumbs up: 2, you reacted"]').trigger('click')
+    await flushPromises()
+    // The reaction is in flight: the bar waits for it.
+    expect(onCard.get('[aria-label="Add reaction"]').attributes('disabled')).toBeDefined()
+    // A disabled style would win over opacity-0 and show whose comment this is on a shared screen.
+    const remove = onCard.get('[data-testid="retro-comment-delete"]')
+    expect(remove.attributes('disabled')).toBeUndefined()
+    expect(remove.classes()).toContain('opacity-0')
+    expect(remove.classes().filter((x) => x.startsWith('disabled:'))).toEqual([])
+    // Clicking it meanwhile does nothing rather than racing the reaction.
+    await remove.trigger('click')
+    expect(deleteRetroComment).not.toHaveBeenCalled()
   })
 
   it('refetches the retro when a write is refused because it moved on', async () => {
