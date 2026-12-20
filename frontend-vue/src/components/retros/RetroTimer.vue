@@ -19,28 +19,33 @@ const toast = useToast()
 const clock = useServerClock()
 const busy = ref(false)
 
-// Re-read the clock a few times a second while a timer runs; nothing ticks otherwise.
+// Re-read the clock a few times a second while a timer counts down; nothing ticks before it
+// starts or once it reaches zero.
 const tick = ref(0)
 let ticking: ReturnType<typeof setInterval> | null = null
 function stopTicking() {
   if (ticking) clearInterval(ticking)
   ticking = null
 }
-watch(
-  () => props.retro.timer?.endsAt,
-  (endsAt) => {
-    stopTicking()
-    if (endsAt) ticking = setInterval(() => tick.value++, 250)
-  },
-  { immediate: true },
-)
-onBeforeUnmount(stopTicking)
+function startTicking() {
+  ticking ??= setInterval(() => tick.value++, 250)
+}
 
 const remaining = computed(() => {
   void tick.value
   const timer = props.retro.timer
   return timer ? retroTimerRemaining(timer.endsAt, clock.now()) : null
 })
+// Time left (a new or restarted timer included) keeps it ticking; zero or no timer stops it.
+watch(
+  remaining,
+  (left) => {
+    if (left) startTicking()
+    else stopTicking()
+  },
+  { immediate: true },
+)
+onBeforeUnmount(stopTicking)
 const controls = computed(
   () =>
     props.retro.viewer.isFacilitator &&

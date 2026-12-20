@@ -43,9 +43,9 @@ const query = useQuery({
   queryKey: computed(() => retroKey(props.slug, props.retroId)),
   // Each load is also a reading of the server's clock, which the timer counts down on.
   queryFn: async () => {
-    const sentAt = Date.now()
+    const started = serverClock.begin()
     const board = await getRetro(props.slug, props.retroId)
-    serverClock.sample(board.serverNow, sentAt, Date.now())
+    serverClock.sample(board.serverNow, started)
     return board
   },
 })

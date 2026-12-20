@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Check } from '@lucide/vue'
 
 import { moveRetroPhase, retroPhaseLabels, type RetroBoard, type RetroPhase } from '@/api/retros'
@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/composables/useToast'
-import { nextRetroPhase, retroPhaseOrder, skippedRetroPhases } from '@/lib/retro'
+import { canMoveRetro, nextRetroPhase, retroPhaseOrder, skippedRetroPhases } from '@/lib/retro'
 import { ConflictError } from '@/utils/api'
 
 /**
@@ -37,6 +37,12 @@ const controls = computed(
     props.retro.phase !== 'setup' &&
     props.retro.phase !== 'done',
 )
+// A confirmation outlives what it asks about when the role is handed on, the project turns
+// read-only or the retro moves (from another tab) while it is open: close it then.
+watch([controls, () => props.retro.phase], () => {
+  if (confirming.value && (!controls.value || !canMoveRetro(props.retro.phase, confirming.value)))
+    confirming.value = null
+})
 
 const skipped = computed(() =>
   confirming.value ? skippedRetroPhases(props.retro.phase, confirming.value) : [],

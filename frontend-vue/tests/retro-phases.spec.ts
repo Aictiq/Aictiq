@@ -4,9 +4,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-import { getRetro, moveRetroPhase, setRetroTimer, type RetroBoard } from '@/api/retros'
+import { getRetro, moveRetroPhase, retroKey, setRetroTimer, type RetroBoard } from '@/api/retros'
 import { RETRO_THROTTLE_MS } from '@/composables/useProjectRealtime'
-import { createServerClock, SERVER_CLOCK_SAMPLE_TTL_MS } from '@/composables/useServerClock'
+import {
+  createServerClock,
+  resetServerClock,
+  SERVER_CLOCK_SAMPLE_TTL_MS,
+} from '@/composables/useServerClock'
 import {
   formatRetroCountdown,
   nextRetroPhase,
@@ -73,6 +77,7 @@ let client: QueryClient
 
 beforeEach(() => {
   handlers.clear()
+  resetServerClock()
   setActivePinia(createPinia())
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 })
@@ -111,34 +116,73 @@ const button = (wrapper: Wrapper, text: string) =>
 const timerText = (wrapper: Wrapper) => wrapper.find('[data-testid="retro-timer"]').text()
 
 describe('the server clock', () => {
-  it('takes the server time as stamped halfway through the request', () => {
-    const clock = createServerClock(() => 50_000)
-    // Sent at 10 000, answered at 10 400: the server said 70 000 at about 10 200.
-    clock.sample(new Date(70_000).toISOString(), 10_000, 10_400)
+  /** A device whose wall clock and monotonic clock the test moves by hand. */
+  function device(wall = 0) {
+    const state = { wall, mono: 0 }
+    const clock = createServerClock(
+      () => state.wall,
+      () => state.mono,
+    )
+    /** A request that takes `roundTrip` ms and is answered with the server's time `server`. */
+    const request = (server: number, roundTrip: number) => {
+      const started = clock.begin()
+      state.wall += roundTrip
+      state.mono += roundTrip
+      clock.sample(new Date(server).toISOString(), started)
+    }
+    const wait = (ms: number) => {
+      state.wall += ms
+      state.mono += ms
+    }
+    return { state, clock, request, wait }
+  }
 
+  it('takes the server time as stamped halfway through the request', () => {
+    const { clock, request, wait } = device(10_000)
+    // Sent at 10 000, answered at 10 400: the server said 70 000 at about 10 200.
+    request(70_000, 400)
     expect(clock.offset.value).toBe(59_800)
+    wait(39_600)
     expect(clock.now()).toBe(109_800)
   })
 
   it('keeps the reading from the fastest request until it grows old', () => {
-    const clock = createServerClock()
-    clock.sample(new Date(100_000).toISOString(), 0, 100)
-    // Slower, so less certain: ignored.
-    clock.sample(new Date(500_000).toISOString(), 1_000, 1_900)
-    expect(clock.offset.value).toBe(99_950)
+    const { clock, request, wait } = device(0)
+    request(100_050, 100)
+    expect(clock.offset.value).toBe(100_000)
+    // Slower and in agreement, so less certain: ignored.
+    wait(1_000)
+    request(101_500, 900)
+    expect(clock.offset.value).toBe(100_000)
     // Faster: taken.
-    clock.sample(new Date(200_000).toISOString(), 2_000, 2_020)
-    expect(clock.offset.value).toBe(197_990)
-    // Slower but the best is stale, so the device clock may have been corrected since.
-    const later = 2_020 + SERVER_CLOCK_SAMPLE_TTL_MS
-    clock.sample(new Date(later + 1_000).toISOString(), later - 200, later)
-    expect(clock.offset.value).toBe(1_100)
+    wait(1_000)
+    request(103_100, 20)
+    expect(clock.offset.value).toBe(100_090)
+    // Slower and in agreement, but the best is old: taken.
+    wait(SERVER_CLOCK_SAMPLE_TTL_MS)
+    request(100_390 + 3_120 + SERVER_CLOCK_SAMPLE_TTL_MS, 200)
+    expect(clock.offset.value).toBe(100_390)
+  })
+
+  it('picks up a device clock corrected backwards mid-session on the next reading', () => {
+    const { state, clock, request, wait } = device(1_000_000)
+    request(1_000_010, 20)
+    expect(clock.offset.value).toBe(0)
+
+    // The device's clock is set back two minutes; the monotonic clock carries on.
+    wait(10_000)
+    state.wall -= 120_000
+    expect(clock.now()).toBe(890_020)
+    // A slower request than the best still wins: no round trip explains two minutes.
+    request(1_010_170, 300)
+    expect(clock.offset.value).toBe(120_000)
+    expect(clock.now()).toBe(1_010_320)
   })
 
   it('ignores a reading it cannot use', () => {
-    const clock = createServerClock()
-    clock.sample('not a date', 0, 10)
-    clock.sample(new Date(5_000).toISOString(), 10, 0)
+    const { clock } = device()
+    clock.sample('not a date', clock.begin())
+    clock.sample(new Date(5_000).toISOString(), { wall: 0, mono: 50 })
     expect(clock.offset.value).toBe(0)
   })
 })
@@ -239,6 +283,21 @@ describe('the phase bar', () => {
     wrapper.unmount()
   })
 
+  it('closes a confirmation the facilitator can no longer act on', async () => {
+    const wrapper = await render()
+    await button(wrapper, 'Vote')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+
+    // Handed off from elsewhere while the dialog was open.
+    client.setQueryData(retroKey('acme', 'r1'), board({ viewer: participant, version: 8 }))
+    await flushPromises()
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(moveRetroPhase).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('gives everyone but the facilitator the phases and no way to move them', async () => {
     const wrapper = await render({ viewer: participant })
 
@@ -267,18 +326,29 @@ describe('the timer', () => {
   it('counts down on the server clock, however wrong this device is, and never moves the phase', async () => {
     // This device runs two minutes ahead of the server.
     vi.useFakeTimers({ now: serverMs + 120_000 })
+    const started = vi.spyOn(globalThis, 'setInterval')
+    const cleared = vi.spyOn(globalThis, 'clearInterval')
     const wrapper = await render({ viewer: participant, timer: running() })
 
     expect(timerText(wrapper)).toContain('5:00')
     await vi.advanceTimersByTimeAsync(61_000)
     expect(timerText(wrapper)).toContain('3:59')
+    const ticks = started.mock.calls.flatMap((call, index) =>
+      call[1] === 250 ? [started.mock.results[index]!.value] : [],
+    )
+    expect(ticks).toHaveLength(1)
+    expect(cleared).not.toHaveBeenCalledWith(ticks[0])
 
     await vi.advanceTimersByTimeAsync(240_000)
     expect(wrapper.find('[role="status"]').text()).toBe("Time's up")
+    // Nothing ticks once it is up.
+    expect(cleared).toHaveBeenCalledWith(ticks[0])
     expect(wrapper.find('[role="timer"]').exists()).toBe(false)
     expect(moveRetroPhase).not.toHaveBeenCalled()
     expect(wrapper.find('[aria-current="step"]').text()).toBe('Write')
     wrapper.unmount()
+    started.mockRestore()
+    cleared.mockRestore()
   })
 
   it('lets the facilitator start a preset and stop it', async () => {
