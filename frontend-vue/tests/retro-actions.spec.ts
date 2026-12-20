@@ -14,6 +14,7 @@ import {
   type RetroBoard,
   type RetroCard,
 } from '@/api/retros'
+import { listProjectItems, type WorkItem } from '@/api/items'
 import { touchesWorkData } from '@/lib/workQueries'
 import {
   canRecordRetroActions,
@@ -295,6 +296,49 @@ describe('recording actions', () => {
       type: 'story',
     })
     wrapper.unmount()
+  })
+
+  it('offers ten open stories and ten open bugs as a task parent', async () => {
+    const items = (type: 'story' | 'bug') =>
+      Array.from({ length: 15 }, (_, i) => ({
+        id: `${type}${i}`,
+        key: `WEB-${type}${i}`,
+        type,
+        title: `${type} ${i}`,
+      }))
+    vi.mocked(listProjectItems).mockImplementation(async (_slug, _key, options = {}) => {
+      const page = options.filter?.startsWith('type:bug') ? items('bug') : items('story')
+      return {
+        items: page as unknown as WorkItem[],
+        totalCount: page.length,
+        page: 1,
+        pageSize: 50,
+      }
+    })
+    const wrapper = await render(discussing())
+    const dialog = await makeActionOn(wrapper, 'Card k1')
+    await dialog.find('[data-testid="retro-action-task"]').setValue(true)
+    await flushPromises()
+
+    const filters = vi.mocked(listProjectItems).mock.calls.map(([, , options]) => options?.filter)
+    expect(filters).toEqual(
+      expect.arrayContaining([
+        'type:story state:proposed,active,resolved',
+        'type:bug state:proposed,active,resolved',
+      ]),
+    )
+    const offered = dialog
+      .findAll('[data-testid="retro-action-parent"] li button')
+      .map((x) => x.text())
+    expect(offered.filter((x) => x.includes('story'))).toHaveLength(10)
+    expect(offered.filter((x) => x.includes('bug'))).toHaveLength(10)
+    wrapper.unmount()
+    vi.mocked(listProjectItems).mockImplementation(async () => ({
+      items: [],
+      totalCount: 0,
+      page: 1,
+      pageSize: 25,
+    }))
   })
 
   it("says the server's reasons in the dialog when it refuses", async () => {

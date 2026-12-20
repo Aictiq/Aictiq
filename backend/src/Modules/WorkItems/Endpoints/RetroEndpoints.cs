@@ -578,10 +578,12 @@ public static class RetroEndpoints
         var projectKeyOfRetro = await tenancy.Projects.AsNoTracking().Where(x => x.Id == retro.ProjectId).Select(x => x.Key).SingleAsync(ct);
         var sprintName = await db.Sprints.AsNoTracking().Where(x => x.Id == retro.SprintId).Select(x => x.Name).SingleAsync(ct);
         var link = $"/o/{http.Request.RouteValues["orgSlug"]}/p/{projectKeyOfRetro}/teams/{retro.TeamId}/retros/{retro.Id}";
-        var create = new CreateWorkItemRequest(type, request.Title, ActionDescription(source, sprintName, link), null, null,
+        var create = new CreateWorkItemRequest(type, request.Title, ActionDescription(source, fromGroup: request.GroupId is not null, sprintName, link), null, null,
             string.IsNullOrWhiteSpace(request.AssigneeId) ? null : request.AssigneeId.Trim(), retro.TeamId, parentId,
             null, null, null, null, request.DueDate, null);
         var errors = await WorkItemCreation.ValidateAsync(db, tenancy, projects, retro.ProjectId, create, ct);
+        // This request names the parent by key, so its refusal does too.
+        if (errors.Remove("parentId", out var parentErrors)) errors["parentKey"] = parentErrors;
         if (errors.Count > 0)
             return Results.ValidationProblem(errors, statusCode: StatusCodes.Status422UnprocessableEntity, type: ProblemTypes.Validation);
         if (await WorkItemCreation.InitialStateAsync(db, retro.OrganizationId, retro.ProjectId, null, ct) is not { } state)
@@ -589,8 +591,12 @@ public static class RetroEndpoints
 
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (sprintId is { } chosen && !await StillPlannedAsync(db, retro, chosen, ct))
+            return Results.Problem(title: "The next sprint changed.",
+                detail: "The team's next planned sprint was started or deleted in the meantime. Try again.",
+                type: ProblemTypes.Conflict, statusCode: StatusCodes.Status409Conflict);
         var labelId = await ActionLabelIdAsync(db, retro, ct);
-        var item = await WorkItemCreation.AddAsync(db, tenancy, retro.OrganizationId, retro.ProjectId, projectKeyOfRetro,
+        var item = await WorkItemCreation.AddAsync(db, retro.OrganizationId, retro.ProjectId, projectKeyOfRetro,
             create with { LabelIds = [labelId] }, state, user.UserId!, now, ct);
         if (sprintId is { } planned)
         {
@@ -605,7 +611,7 @@ public static class RetroEndpoints
         };
         db.RetroActions.Add(action);
         await CommitCardWriteAsync(db, transaction, retro, ct);
-        var view = (await board.ActionsAsync(retro, ct)).Actions.Single(x => x.Id == action.Id);
+        var view = await board.ActionAsync(retro, action.Id, ct);
         return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/retros/{retro.Id}/actions/{action.Id}", view);
     }
 
@@ -632,6 +638,18 @@ public static class RetroEndpoints
             type: ProblemTypes.RetroPhase, statusCode: StatusCodes.Status409Conflict);
 
     /// <summary>
+    /// Whether the sprint chosen as the team's next one still is a planned sprint of the team,
+    /// under a share lock that keeps it so until the action commits: starting or deleting it
+    /// waits, so the item never lands in a sprint that is gone or already running.
+    /// </summary>
+    private static async Task<bool> StillPlannedAsync(WorkItemsDbContext db, Retro retro, Guid sprintId, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM work.sprints WHERE id = {sprintId} AND organization_id = {retro.OrganizationId} FOR SHARE", ct);
+        return await db.Sprints.AsNoTracking().AnyAsync(x => x.Id == sprintId && x.TeamId == retro.TeamId && x.State == SprintState.Planned, ct);
+    }
+
+    /// <summary>
     /// The project's <see cref="ActionLabel"/> label, created the first time. Two first actions
     /// at once are safe: the insert waits on the other's row in the unique name index, then does
     /// nothing, and the select that follows reads the committed label.
@@ -652,11 +670,12 @@ public static class RetroEndpoints
     /// any retro: the item outlives the retro's own privacy rules, and its readers are not the
     /// retro's.
     /// </summary>
-    private static string ActionDescription(RetroActionSource source, string sprintName, string link)
+    /// <param name="fromGroup">Whether the action was made from a group (its title heads the cards) rather than a card.</param>
+    private static string ActionDescription(RetroActionSource source, bool fromGroup, string sprintName, string link)
     {
         var text = new System.Text.StringBuilder();
         text.Append("Action from the [retrospective of ").Append(EscapeLinkText(sprintName)).Append("](").Append(link).Append(").\n\n");
-        if (source.GroupTitle is null)
+        if (!fromGroup)
             foreach (var line in source.Texts[0].Split('\n')) text.Append("> ").Append(line.TrimEnd('\r')).Append('\n');
         else
         {

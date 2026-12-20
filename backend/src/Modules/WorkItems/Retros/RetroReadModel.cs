@@ -36,7 +36,7 @@ public sealed record RetroActionView(Guid Id, Guid ItemId, string ItemKey, WorkI
     WorkflowStateCategory StateCategory, UserSummary? Assignee, DateOnly? DueDate, Guid? SprintId, Guid? CardId, Guid? GroupId, DateTimeOffset CreatedAt);
 /// <summary>A retro's actions, oldest first.</summary>
 public sealed record RetroActionsView(IReadOnlyList<RetroActionView> Actions);
-/// <summary>What an action is made from: a group's title and its cards' texts, or one card's text. Never an author.</summary>
+/// <summary>What an action is made from: a group's title (null for a card) and its cards' texts, or one card's text. Never an author.</summary>
 public sealed record RetroActionSource(string? GroupTitle, IReadOnlyList<string> Texts);
 
 /// <summary>
@@ -219,9 +219,18 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
     /// assignee and due date are read from the item, never copied. Nothing here names who wrote
     /// the card an action came from.
     /// </summary>
-    public async Task<RetroActionsView> ActionsAsync(Retro retro, CancellationToken ct)
+    public async Task<RetroActionsView> ActionsAsync(Retro retro, CancellationToken ct) =>
+        new(await ActionViewsAsync(retro, actionId: null, ct));
+
+    /// <summary>One of the retro's actions, as <see cref="ActionsAsync"/> shows it.</summary>
+    public async Task<RetroActionView> ActionAsync(Retro retro, Guid actionId, CancellationToken ct) =>
+        (await ActionViewsAsync(retro, actionId, ct)).Single();
+
+    private async Task<List<RetroActionView>> ActionViewsAsync(Retro retro, Guid? actionId, CancellationToken ct)
     {
-        var rows = await db.RetroActions.AsNoTracking().Where(x => x.RetroId == retro.Id)
+        var actions = db.RetroActions.AsNoTracking().Where(x => x.RetroId == retro.Id);
+        if (actionId is { } id) actions = actions.Where(x => x.Id == id);
+        var rows = await actions
             .Join(db.Items.AsNoTracking(), action => action.ItemId, item => item.Id, (action, item) => new { Action = action, Item = item })
             .Join(db.WorkflowStates.AsNoTracking(), x => x.Item.StateId, state => state.Id, (x, state) => new
             {
@@ -231,8 +240,8 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
             .ToListAsync(ct);
         var people = await PeopleAsync([.. rows.Where(x => x.AssigneeId is not null).Select(x => x.AssigneeId!)], ct);
-        return new RetroActionsView([.. rows.Select(x => new RetroActionView(x.Id, x.ItemId, $"{x.ProjectKey}-{x.Number}", x.Type, x.Title, x.StateName,
-            x.Category, x.AssigneeId is null ? null : people[x.AssigneeId], x.DueDate, x.SprintId, x.CardId, x.GroupId, x.CreatedAt))]);
+        return [.. rows.Select(x => new RetroActionView(x.Id, x.ItemId, $"{x.ProjectKey}-{x.Number}", x.Type, x.Title, x.StateName,
+            x.Category, x.AssigneeId is null ? null : people[x.AssigneeId], x.DueDate, x.SprintId, x.CardId, x.GroupId, x.CreatedAt))];
     }
 
     /// <summary>Every id resolved, falling back to a nameless entry for someone who has since left.</summary>

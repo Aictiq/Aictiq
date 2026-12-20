@@ -349,8 +349,12 @@ export const removeRetroAction = (slug: string, retroId: string, actionId: strin
 export const retroTemplatesKey = (slug: string) => ['retro-templates', slug]
 /** The retro's own query key; realtime pushes invalidate it. */
 export const retroKey = (slug: string, retroId: string) => ['retro', slug, retroId]
-/** A team's retro list, which the sprint screens also read to map a sprint to its retro. */
-export const retrosKey = (slug: string, teamId: string) => ['retros', slug, teamId]
+/**
+ * A team's retro list, which the sprint screens also read to map a sprint to its retro.
+ * 'items' marks it as work data: each retro counts its open actions, so closing an action
+ * item refetches it like any other view of items.
+ */
+export const retrosKey = (slug: string, teamId: string) => ['retros', slug, teamId, 'items']
 /**
  * A retro's actions. Under the retro's key, so a `retro.changed` push refreshes it, and carrying
  * `items`, so a change to an action's item (a move, a new owner) refreshes it too.

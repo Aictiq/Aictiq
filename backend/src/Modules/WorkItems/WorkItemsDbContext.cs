@@ -343,8 +343,8 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
         {
             b.ToTable("retro_actions");
             b.Property(x => x.CreatedBy).HasMaxLength(64);
-            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.ItemId }).IsUnique().HasDatabaseName("ux_retro_actions_item");
-            b.HasIndex(x => x.ItemId).HasDatabaseName("ix_retro_actions_item");
+            // An item is the action of at most one retro, once.
+            b.HasIndex(x => x.ItemId).IsUnique().HasDatabaseName("ux_retro_actions_item");
             b.HasIndex(x => x.CardId).HasDatabaseName("ix_retro_actions_card");
             b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_actions_group");
             b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);

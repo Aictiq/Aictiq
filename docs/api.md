@@ -341,7 +341,8 @@ the project, and a story may name an epic or feature; anything else is a `422`. 
 must be someone who can see the project (`422`), `dueDate` is optional, and `sprint: "next"`
 puts a story into the team's earliest planned sprint, logged in that sprint's scope like any
 other planning (`422` when the team has no planned sprint, and for a task, which follows its
-parent). The item's description is the card's text (or the group's title and its cards'
+parent; `409` when that sprint is started or deleted while the action is being made). The
+item's description is the card's text (or the group's title and its cards'
 texts) and a link back to the retro; it never names who wrote a card, in any retro, and the
 item's creator, history and notifications name the facilitator. An action is `{ id, itemId,
 itemKey, type, title, stateName, stateCategory, assignee, dueDate, sprintId, cardId, groupId,

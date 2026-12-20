@@ -1331,14 +1331,11 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_retro_actions_group");
 
                 b.HasIndex("ItemId")
-                    .HasDatabaseName("ix_retro_actions_item");
+                    .IsUnique()
+                    .HasDatabaseName("ux_retro_actions_item");
 
                 b.HasIndex("RetroId")
                     .HasDatabaseName("ix_retro_actions_retro_id");
-
-                b.HasIndex("OrganizationId", "RetroId", "ItemId")
-                    .IsUnique()
-                    .HasDatabaseName("ux_retro_actions_item");
 
                 b.ToTable("retro_actions", "work", t =>
                     {

@@ -286,8 +286,9 @@ public static class WorkItemEndpoints
         if (uploads.Refusal("descriptionMarkdown") is { } refused) return refused;
         if (await WorkItemCreation.InitialStateAsync(db, tenant.OrganizationId!.Value, project.Id, request.StateId, ct) is not { } state)
             return Results.Problem("The project workflow is still being initialized.", statusCode: StatusCodes.Status409Conflict);
+        var placed = await WorkItemCreation.WithTeamAsync(db, tenancy, project.Id, request, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var item = await WorkItemCreation.AddAsync(db, tenancy, tenant.OrganizationId!.Value, project.Id, project.Key, request, state, user.UserId!, clock.GetUtcNow(), ct);
+        var item = await WorkItemCreation.AddAsync(db, tenant.OrganizationId!.Value, project.Id, project.Key, placed, state, user.UserId!, clock.GetUtcNow(), ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(ItemId: item.Id), ct);
         return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/items/{item.Key}", (await ViewsAsync(db, user.UserId!, [item], await StatesAsync(db, [item], ct), ct))[0]

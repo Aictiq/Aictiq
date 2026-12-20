@@ -12,9 +12,10 @@ namespace Aictiq.Modules.WorkItems.Endpoints;
 /// commit.
 /// </summary>
 /// <remarks>
-/// In three steps, in this order: <see cref="ValidateAsync"/> and <see cref="InitialStateAsync"/>
-/// before the caller's transaction (the second may save the project's default workflow, and
-/// a lost race there would abort a transaction), then <see cref="AddAsync"/> inside it.
+/// In this order: <see cref="ValidateAsync"/>, <see cref="InitialStateAsync"/> and
+/// <see cref="WithTeamAsync"/> before the caller's transaction (the state may save the
+/// project's default workflow, and a lost race there would abort a transaction), then
+/// <see cref="AddAsync"/> inside it.
 /// </remarks>
 internal static class WorkItemCreation
 {
@@ -43,19 +44,28 @@ internal static class WorkItemCreation
     }
 
     /// <summary>
+    /// The request with the team the item joins: the one asked for, else its parent's, else the
+    /// project's default team (none when the project has no default). Call it before the transaction.
+    /// </summary>
+    public static async Task<CreateWorkItemRequest> WithTeamAsync(WorkItemsDbContext db, TenancyDbContext tenancy, Guid projectId,
+        CreateWorkItemRequest request, CancellationToken ct) =>
+        request.TeamId is not null ? request
+            : request with { TeamId = await WorkItemEndpoints.DefaultTeamAsync(db, tenancy, request.ParentId, projectId, ct) };
+
+    /// <summary>
     /// Adds the validated item, inside the caller's transaction: numbered, ranked last, assigned,
     /// in its parent's open sprint when it is a task, labelled, watched by its author and
     /// assignee, and raising its <c>created</c> change. Nothing is saved yet.
     /// </summary>
-    public static async Task<WorkItem> AddAsync(WorkItemsDbContext db, TenancyDbContext tenancy, Guid organizationId, Guid projectId, string projectKey,
+    /// <param name="request">Validated, with its team settled by <see cref="WithTeamAsync"/>.</param>
+    public static async Task<WorkItem> AddAsync(WorkItemsDbContext db, Guid organizationId, Guid projectId, string projectKey,
         CreateWorkItemRequest request, Guid stateId, string actorId, DateTimeOffset now, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("An item is numbered inside the transaction that inserts it: open one first.");
-        var teamId = request.TeamId ?? await WorkItemEndpoints.DefaultTeamAsync(db, tenancy, request.ParentId, projectId, ct);
         var number = await WorkItemEndpoints.NextNumberAsync(db, organizationId, projectId, ct);
         var markdown = request.DescriptionMarkdown?.Trim() ?? "";
-        var item = new WorkItem { OrganizationId = organizationId, ProjectId = projectId, ProjectKey = projectKey, Number = number, Type = request.Type, Title = request.Title!.Trim(), DescriptionMarkdown = markdown, DescriptionHtml = WorkItemEndpoints.Render(markdown), StateId = stateId, Priority = request.Priority ?? WorkItemPriority.None, TeamId = teamId, ParentId = request.ParentId, Rank = await ItemRanking.AfterLastAsync(db, projectId, ct), Points = request.Points, EstimateHours = request.EstimateHours, RemainingHours = request.RemainingHours ?? (request.Type is WorkItemType.Task or WorkItemType.Bug ? request.EstimateHours : null), CompletedHours = request.CompletedHours, DueDate = request.DueDate, CreatedBy = actorId, CreatedAt = now, UpdatedAt = now };
+        var item = new WorkItem { OrganizationId = organizationId, ProjectId = projectId, ProjectKey = projectKey, Number = number, Type = request.Type, Title = request.Title!.Trim(), DescriptionMarkdown = markdown, DescriptionHtml = WorkItemEndpoints.Render(markdown), StateId = stateId, Priority = request.Priority ?? WorkItemPriority.None, TeamId = request.TeamId, ParentId = request.ParentId, Rank = await ItemRanking.AfterLastAsync(db, projectId, ct), Points = request.Points, EstimateHours = request.EstimateHours, RemainingHours = request.RemainingHours ?? (request.Type is WorkItemType.Task or WorkItemType.Bug ? request.EstimateHours : null), CompletedHours = request.CompletedHours, DueDate = request.DueDate, CreatedBy = actorId, CreatedAt = now, UpdatedAt = now };
         item.Assign(request.AssigneeId, actorId, now);
         db.Items.Add(item);
         // A task created under a story that is in an open sprint is part of that sprint's

@@ -154,11 +154,11 @@ describe('retro.changed', () => {
     const own: QueryKey[] = [
       ['retro', 'acme', 'r1'],
       ['retro', 'acme', 'r1', 'actions', 'items'],
-      ['retros', 'acme', 't1'],
+      ['retros', 'acme', 't1', 'items'],
     ]
     const others: QueryKey[] = [
       ['retro', 'acme', 'r2'],
-      ['retros', 'acme', 't2'],
+      ['retros', 'acme', 't2', 'items'],
       ['retro', 'other-org', 'r1'],
       ['acme', 't1', 'sprint', 'sprints'],
     ]

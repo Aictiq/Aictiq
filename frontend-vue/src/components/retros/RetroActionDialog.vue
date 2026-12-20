@@ -4,13 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { listProjectItems } from '@/api/items'
 import { listProjectMembers } from '@/api/projects'
-import {
-  addRetroAction,
-  retroActionsKey,
-  retrosKey,
-  type RetroAction,
-  type RetroBoard,
-} from '@/api/retros'
+import { addRetroAction, retroActionsKey, retrosKey, type RetroBoard } from '@/api/retros'
 import ItemTypeIcon from '@/components/common/ItemTypeIcon.vue'
 import UserSelect, { type UserOption } from '@/components/common/UserSelect.vue'
 import { useToast } from '@/composables/useToast'
@@ -36,7 +30,6 @@ const props = defineProps<{
   source: RetroRankedEntry | null
 }>()
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ created: [action: RetroAction] }>()
 const client = useQueryClient()
 const toast = useToast()
 
@@ -97,6 +90,7 @@ watch(parentSearch, (value) => {
   searchTimer = setTimeout(() => (parentQuery.value = value.trim()), 200)
 })
 // A task's parent is a story or a bug of the project; the filter takes one type at a time.
+const PARENTS_PER_TYPE = 10
 const parents = useQuery({
   queryKey: computed(() => [
     props.slug,
@@ -106,16 +100,18 @@ const parents = useQuery({
   ]),
   enabled: computed(() => open.value && type.value === 'task'),
   placeholderData: keepPreviousData,
+  // Open stories and bugs only (a task under a finished item is lost work), and as many of
+  // each so one kind never crowds the other out.
   queryFn: async () => {
     const pages = await Promise.all(
       (['story', 'bug'] as const).map((itemType) =>
         listProjectItems(props.slug, props.projectKey, {
-          filter: `type:${itemType}`,
+          filter: `type:${itemType} state:proposed,active,resolved`,
           q: parentQuery.value || undefined,
         }),
       ),
     )
-    return pages.flatMap((page) => page.items).slice(0, 20)
+    return pages.flatMap((page) => page.items.slice(0, PARENTS_PER_TYPE))
   },
 })
 
@@ -140,7 +136,6 @@ async function save() {
     })
     toast.success(`${action.itemKey} created.`)
     open.value = false
-    emit('created', action)
     void client.invalidateQueries({ queryKey: retroActionsKey(props.slug, props.retro.id) })
     void client.invalidateQueries({ queryKey: retrosKey(props.slug, props.retro.teamId) })
   } catch (error) {

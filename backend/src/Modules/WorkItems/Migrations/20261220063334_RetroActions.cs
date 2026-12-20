@@ -77,12 +77,6 @@ public partial class _20261220063334_RetroActions : Migration
             column: "group_id");
 
         migrationBuilder.CreateIndex(
-            name: "ix_retro_actions_item",
-            schema: "work",
-            table: "retro_actions",
-            column: "item_id");
-
-        migrationBuilder.CreateIndex(
             name: "ix_retro_actions_retro_id",
             schema: "work",
             table: "retro_actions",
@@ -92,7 +86,7 @@ public partial class _20261220063334_RetroActions : Migration
             name: "ux_retro_actions_item",
             schema: "work",
             table: "retro_actions",
-            columns: new[] { "organization_id", "retro_id", "item_id" },
+            column: "item_id",
             unique: true);
 
         TenantRls.Enable(migrationBuilder, "work", "retro_actions");

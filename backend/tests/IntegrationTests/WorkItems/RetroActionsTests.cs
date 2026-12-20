@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -5,11 +6,17 @@ using System.Text.Json;
 using Aictiq.IntegrationTests.Storage;
 using Aictiq.Modules.Identity.Endpoints;
 using Aictiq.Modules.Tenancy.Endpoints;
+using Aictiq.Modules.WorkItems.Contracts;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.Modules.WorkItems.Retros;
 using Aictiq.SharedKernel.Authorization;
+using Aictiq.SharedKernel.Contracts;
+using Aictiq.SharedKernel.Outbox;
 using Aictiq.SharedKernel.Paging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Npgsql;
@@ -33,6 +40,11 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
 
     /// <summary>Requests run as the row-level-security bound role, as in production: the label insert and the action row run under RLS.</summary>
     protected override bool AppRole => true;
+
+    private readonly RecordingPublisher _realtime = new();
+
+    protected override Action<IServiceCollection>? ConfigureServices =>
+        services => services.Replace(ServiceDescriptor.Singleton<IRealtimePublisher>(_realtime));
 
     [Fact]
     public async Task an_action_is_a_labelled_story_in_the_team_backlog_found_by_filter_search_board_and_mcp()
@@ -88,7 +100,7 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
         var second = await AddActionAsync(s.RetroId, new CreateRetroActionRequest(s.LoneCardId, null, "Write the runbook"));
         Assert.Equal(s.GroupId, first.GroupId);
 
-        // Closed, retitled and reassigned on the item itself: the retro shows that, not a copy.
+        // Closed on the item itself: the retro shows the item's state as it is now, not a copy.
         var completed = (await WorkflowsAsync()).Single().States.Single(x => x.Category == WorkflowStateCategory.Completed);
         var item = await ItemAsync(first.ItemKey);
         (await Client.PostAsJsonAsync(ItemPath(first.ItemKey, "transition"), new TransitionRequest(completed.Id, item.Version),
@@ -106,6 +118,39 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
         Assert.Empty((await ActionsAsync(Client, s.RetroId)).Actions);
         Assert.Equal(HttpStatusCode.OK, (await Client.GetAsync(ItemPath(second.ItemKey), CancellationToken)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Client.DeleteAsync($"{Org}/retros/{s.RetroId}/actions/{second.Id}", CancellationToken)).StatusCode);
+
+        // An item is the action of one retro at most, once.
+        await AddActionAsync(s.RetroId, new CreateRetroActionRequest(s.LoneCardId, null, "Once"));
+        var twice = await Assert.ThrowsAsync<PostgresException>(() => CountAsync("""
+            INSERT INTO work.retro_actions (id, organization_id, retro_id, item_id, created_at, created_by)
+            SELECT gen_random_uuid(), organization_id, retro_id, item_id, now(), created_by FROM work.retro_actions WHERE retro_id = @id
+            """, s.RetroId));
+        Assert.Equal((PostgresErrorCodes.UniqueViolation, "ux_retro_actions_item"), (twice.SqlState, twice.ConstraintName));
+    }
+
+    [Fact]
+    public async Task adding_and_unlinking_an_action_each_push_one_retro_change_naming_ids_only_once_committed()
+    {
+        var s = await ScenarioAsync();
+        // At the moment of each push, what the action wrote must already be readable from another connection.
+        var seen = new ConcurrentQueue<long>();
+        _realtime.OnPush = async retroId => seen.Enqueue(await CountAsync("""
+            SELECT count(*) FROM work.retro_actions a JOIN work.items i ON i.id = a.item_id WHERE a.retro_id = @id
+            """, retroId));
+        _realtime.Drain();
+
+        var action = await AddActionAsync(s.RetroId, new CreateRetroActionRequest(s.LoneCardId, null, "Pushed once", AssigneeId: s.Bob.Id));
+        AssertPushed(s);
+        Assert.Equal([1L], seen.ToArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.DeleteAsync($"{Org}/retros/{s.RetroId}/actions/{action.Id}", CancellationToken)).StatusCode);
+        AssertPushed(s);
+        Assert.Equal([1L, 0L], seen.ToArray());
+
+        // A refused action pushes nothing.
+        await AssertProblemAsync(PostActionAsync(Client, s.RetroId, new CreateRetroActionRequest(s.LoneCardId, null, "  ")),
+            HttpStatusCode.UnprocessableEntity, "\"title\"");
+        Assert.DoesNotContain(_realtime.Drain(), x => x.EventName == "retro.changed");
     }
 
     [Fact]
@@ -118,6 +163,7 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
         foreach (var (request, field) in new (CreateRetroActionRequest, string)[]
         {
             (new(s.LoneCardId, null, "Alone", WorkItemType.Task), "parentKey"),
+            (new(s.LoneCardId, null, "Story under a story", ParentKey: story.Key), "parentKey"),
             (new(s.LoneCardId, null, "A bug", WorkItemType.Bug), "type"),
             (new(s.LoneCardId, null, "Elsewhere", WorkItemType.Task, "NOPE-1"), "parentKey"),
             (new(s.LoneCardId, null, "Planned", WorkItemType.Task, story.Key, Sprint: "next"), "sprint"),
@@ -183,8 +229,14 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
         var fromCard = await AddActionAsync(s.RetroId, new CreateRetroActionRequest(s.AliceCardId, null, "Answer Alice's point", AssigneeId: s.Bob.Id));
         var fromGroup = await AddActionAsync(s.RetroId, new CreateRetroActionRequest(null, s.GroupId, "Answer the group", AssigneeId: s.Bob.Id));
 
+        // Run what the Workers process would: the assignment events become Bob's notifications.
+        await DrainAssignmentsAsync();
+
         foreach (var action in new[] { fromCard, fromGroup })
         {
+            Assert.Equal(1L, await CountAsync("""
+                SELECT count(*) FROM notify.notifications WHERE item_id = @id AND user_id = @bob AND kind = 0 AND actor_id = @fay
+                """, action.ItemId, ("bob", s.Bob.Id), ("fay", UserId)));
             var item = await BodyAsync(Client.GetAsync(ItemPath(action.ItemKey), CancellationToken));
             Assert.Contains(s.AliceMarker, item, StringComparison.Ordinal);
             AssertNoAlice(s, item);
@@ -201,14 +253,24 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
                 """, action.ItemId, ("alice", s.Alice.Id), ("email", s.Alice.Email)));
             Assert.Equal(0L, await CountAsync("""
                 SELECT count(*) FROM notify.notifications
-                WHERE item_id = @id AND (user_id = @alice OR message LIKE '%' || @last || '%')
+                WHERE item_id = @id AND (user_id = @alice OR actor_id = @alice OR message LIKE '%' || @last || '%')
                 """, action.ItemId, ("alice", s.Alice.Id), ("last", s.Alice.LastName)));
+            Assert.Equal(0L, await CountAsync("""
+                SELECT count(*) FROM notify.email_outbox
+                WHERE (subject LIKE '%' || @key || '%' OR body_text LIKE '%' || @key || '%')
+                  AND (to_address ILIKE @email OR subject LIKE '%' || @last || '%' OR body_text LIKE '%' || @last || '%' OR body_html LIKE '%' || @last || '%')
+                """, Guid.Empty, ("key", action.ItemKey), ("email", s.Alice.Email), ("last", s.Alice.LastName)));
             // The item's audit trail names the facilitator who made it, never the card's author.
             Assert.Equal(0L, await CountAsync("""
                 SELECT count(*) FROM audit.audit_log
                 WHERE entity_id = @id::text AND (user_id = @alice OR coalesce(new_value, '') LIKE '%' || @alice || '%')
                 """, action.ItemId, ("alice", s.Alice.Id)));
         }
+        // An untitled group is still a group: both its cards, under a heading, not just the first card.
+        var grouped = (await ItemAsync(fromGroup.ItemKey)).DescriptionMarkdown;
+        Assert.Contains("> **Untitled group**", grouped, StringComparison.Ordinal);
+        Assert.Contains("> - Fay's grouped card", grouped, StringComparison.Ordinal);
+        Assert.Contains(s.AliceMarker, grouped, StringComparison.Ordinal);
         AssertNoAlice(s, await BodyAsync(s.Bob.Client.GetAsync($"{Org}/retros/{s.RetroId}/actions", CancellationToken)));
         Assert.Equal(0L, await CountAsync("SELECT count(*) FROM audit.audit_log WHERE entity_type LIKE 'Retro%'", Guid.Empty));
     }
@@ -286,6 +348,29 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
             new GroupRetroCardRequest(aliceCard, null, null), ApiTestContext.Json, CancellationToken)));
         for (var next = RetroPhase.Vote; next <= phase; next++) await MoveAsync(retro.Id, next);
         return new Scenario(retro.Id, team.Id, aliceCard, loneCard, Assert.Single(grouped.Groups).Id, marker, alice, bob);
+    }
+
+    /// <summary>
+    /// Processes the outbox the way the Workers process does, until every assignment event has
+    /// been handled. Other modules' events may fail here (this registry does not know them) and
+    /// are retried; only the assignments matter.
+    /// </summary>
+    private async Task DrainAssignmentsAsync()
+    {
+        var services = Context.Factory.Services;
+        var processor = new OutboxProcessor(services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<IServiceScopeFactory>(),
+            new IntegrationEventTypeRegistry([typeof(WorkItemAssigned).Assembly]), NullLogger<OutboxProcessor>.Instance);
+        const string pending = "SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%WorkItemAssigned%' AND processed_at IS NULL";
+        for (var round = 0; round < 200 && await CountAsync(pending + " AND dead_lettered_at IS NULL", Guid.Empty) > 0; round++)
+            await processor.ProcessPendingAsync(CancellationToken);
+        Assert.Equal(0L, await CountAsync(pending, Guid.Empty));
+    }
+
+    private void AssertPushed(Scenario s)
+    {
+        var push = Assert.Single(_realtime.Drain(), x => x.EventName == "retro.changed");
+        Assert.Equal((Project.Id, (object?)s.RetroId), (push.ProjectId, push.Properties["id"]));
+        Assert.Equal(["id", "sprintId", "teamId"], push.Properties.Keys.Order(StringComparer.Ordinal));
     }
 
     private static void AssertNoAlice(Scenario s, string body)
@@ -387,5 +472,29 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
         command.Parameters.AddWithValue("id", id);
         foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
         return Convert.ToInt64(await command.ExecuteScalarAsync(CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private sealed record Push(Guid ProjectId, string EventName, IReadOnlyDictionary<string, object?> Properties);
+
+    /// <summary>Records every push; <see cref="OnPush"/> runs at the moment of a <c>retro.changed</c> push, before the request returns.</summary>
+    private sealed class RecordingPublisher : IRealtimePublisher
+    {
+        private readonly ConcurrentQueue<Push> _pushes = new();
+
+        public Func<Guid, Task>? OnPush { get; set; }
+
+        public async Task PublishAsync(Guid projectId, string eventName, object payload, CancellationToken cancellationToken = default)
+        {
+            var push = new Push(projectId, eventName, payload.GetType().GetProperties().ToDictionary(x => x.Name, x => x.GetValue(payload)));
+            if (eventName == "retro.changed" && OnPush is { } onPush) await onPush((Guid)push.Properties["id"]!);
+            _pushes.Enqueue(push);
+        }
+
+        public List<Push> Drain()
+        {
+            var drained = new List<Push>();
+            while (_pushes.TryDequeue(out var push)) drained.Add(push);
+            return drained;
+        }
     }
 }
