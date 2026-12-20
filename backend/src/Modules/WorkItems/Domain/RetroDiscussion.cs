@@ -17,6 +17,10 @@ namespace Aictiq.Modules.WorkItems.Domain;
 public sealed class RetroComment : TenantEntity
 {
     public const int MaxTextLength = 1000;
+    /// <summary>The most comments one person writes on one retro, a guard against runaway clients rather than a rule of the meeting.</summary>
+    public const int MaxPerAuthor = 200;
+    /// <summary>The most comments one retro holds, for the same reason.</summary>
+    public const int MaxPerRetro = 2000;
 
     private RetroComment() { }
 
