@@ -171,9 +171,39 @@ another phase stops it.
 
 ## Find a team's retros
 
-**Retros** in the sidebar lists the selected team's retros, newest sprint first, with each
-one's phase, facilitator and open actions. A sprint that has a retro also shows **Open retro** on its page
+**Retros** in the sidebar lists the selected team's retros, newest sprint first, in two parts:
+
+- **In progress**: the retros that are not done yet, with each one's phase, facilitator, cards
+  and open actions. Choose one to open its live board.
+- **Past retros**: the retros that are done, with the day each was done, its sprint and its
+  dates, how many actions it made and how many of them are still open. Choose one to open its
+  board, read-only.
+
+The open count is worked out from the action items as they are now, every time the list
+loads, so closing or reopening an action's item anywhere shows in the list within about a
+second, for past retros too. A sprint that has a retro also shows **Open retro** on its page
 and in the sprints list.
+
+## Export a retro
+
+From Discuss on, and once the retro is done, **Export** at the top of the retro offers two
+downloads:
+
+- **Markdown**: the retro's facts (project, team, sprint, phase, facilitator, whether cards are
+  anonymous, the vote limits), then every group and card in the order of the Discuss list, with
+  its column, its votes and the actions made from it, then the list of actions with their
+  state, owner and due date.
+- **CSV**: one row per card, with the columns `column`, `group`, `card`, `card_votes`,
+  `group_votes`, `rank` (the place of the card's group, or of the card on its own, in the
+  Discuss list), `card_actions` and `group_actions` (item keys), and `author` when the retro is
+  not anonymous.
+
+An export is your own board on paper: it holds exactly what the retro shows you and nothing
+more. In an anonymous retro it names nobody, not even to the author, and the CSV has no
+`author` column at all. Through the API an export works in every phase, and follows the same
+rules: while cards are hidden it holds only your own cards and how many others there are, and
+before Discuss it has no vote totals. A cell that starts like a spreadsheet formula (`=`, `+`,
+`-`, `@`) is written with a leading apostrophe, so it opens as text.
 
 ## Hand off facilitation
 
@@ -189,5 +219,8 @@ and cannot change.
 
 Anonymity hides authors from the other people in the retro. It does not hide them from
 whoever runs the Aictiq server: the database still records who wrote each card.
+
+An export follows the same rules as the board: anyone who can see the retro can download it,
+and it never shows more than their own screen.
 
 Retros are not included in project archives yet.

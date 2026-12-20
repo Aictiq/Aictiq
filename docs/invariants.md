@@ -78,7 +78,9 @@ and `MigrationRunner`, and mirror the integration tests under `tests/Integration
   that projects a retro card's text or author or the votes on it into a response, and every
   retro response is built there. (The card endpoints load the caller's own card to change it,
   and return the read model's board; an action reads the text of the card or group it is made
-  from there too, never its author.) Retro entities are never `IAudited` and their events never integration events,
+  from there too, never its author. An export, Markdown or CSV, is rendered from the
+  read model's board for the caller and nothing else, so it cannot show more than their
+  screen.) Retro entities are never `IAudited` and their events never integration events,
   because the audit log and the outbox would otherwise say who wrote each card.
 - **MCP tools obey the REST rules, not weaker ones.** A project is resolved through
   `IProjectAccess`, never by finding an item that happens to carry the key, and
