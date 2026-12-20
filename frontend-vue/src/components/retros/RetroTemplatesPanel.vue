@@ -11,6 +11,7 @@ import {
   updateRetroTemplate,
   type RetroTemplate,
 } from '@/api/retroTemplates'
+import DeleteConfirmDialog from '@/components/common/DeleteConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import {
@@ -127,8 +128,12 @@ async function save() {
   }
 }
 
-async function remove(template: RetroTemplate) {
-  if (busy.value) return
+/** The template whose deletion is being confirmed; null while nothing is. */
+const deleting = ref<RetroTemplate | null>(null)
+
+async function remove() {
+  const template = deleting.value
+  if (!template || busy.value) return
   busy.value = true
   try {
     await deleteRetroTemplate(props.slug, template.id!, template.version!)
@@ -137,6 +142,7 @@ async function remove(template: RetroTemplate) {
   } catch (error) {
     toast.error(error, 'The template could not be deleted.')
   } finally {
+    deleting.value = null
     busy.value = false
     await refresh()
   }
@@ -200,7 +206,7 @@ const errorsFor = (field: string) => fieldErrors.value[field] ?? []
               variant="ghost"
               :disabled="busy"
               :aria-label="`Delete ${template.name}`"
-              @click="remove(template)"
+              @click="deleting = template"
               >Delete</Button
             >
           </div>
@@ -303,5 +309,16 @@ const errorsFor = (field: string) => fieldErrors.value[field] ?? []
         Only a project admin or this team's lead can save retro templates.
       </p>
     </template>
+    <DeleteConfirmDialog
+      v-if="deleting"
+      :open="true"
+      :name="deleting.name"
+      summary="Deleting removes this template. Retros started from it keep their columns."
+      :consequences="[`Nobody can start a retro from ${deleting.name} any more.`]"
+      confirm-label="Delete template"
+      :pending="busy"
+      @update:open="(value) => !value && !busy && (deleting = null)"
+      @confirm="remove"
+    />
   </section>
 </template>

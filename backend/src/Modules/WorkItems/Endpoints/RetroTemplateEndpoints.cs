@@ -97,14 +97,19 @@ public static class RetroTemplateEndpoints
         return (new RetroStartTemplate(builtIn.Columns, RetroTemplate.DefaultVotesPerPerson, RetroTemplate.DefaultMaxVotesPerTarget), null);
     }
 
-    private static async Task<IResult> List(Guid teamId, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess projects,
-        IAgentIdentities agents, ICurrentUser user, CancellationToken ct)
+    /// <remarks>
+    /// The <c>canManage</c> flags mean "may change it now", as a team's do: an archived project or
+    /// a read-only organization refuses every change, so none is offered.
+    /// </remarks>
+    private static async Task<IResult> List(Guid teamId, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy,
+        IProjectAccess projects, IAgentIdentities agents, ICurrentUser user, CancellationToken ct)
     {
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == teamId, ct);
         if (team is null || user.UserId is not { } userId || await projects.GetProjectRoleAsync(userId, team.ProjectId, ct) is not { } role)
             return Results.NotFound();
-        var manageTeam = await TeamAuthority.CanManageAsync(tenancy, projects, agents, userId, team.ProjectId, team.Id, ct);
-        var manageProject = role == ProjectRole.Admin;
+        var writable = await SprintEndpoints.WriteRefusalAsync(http, tenancy, team.ProjectId, ct) is null;
+        var manageTeam = writable && await TeamAuthority.CanManageAsync(tenancy, projects, agents, userId, team.ProjectId, team.Id, ct);
+        var manageProject = writable && role == ProjectRole.Admin;
 
         var saved = await db.RetroTemplates.AsNoTracking()
             .Where(x => x.ProjectId == team.ProjectId && (x.TeamId == null || x.TeamId == teamId)).ToListAsync(ct);
@@ -208,7 +213,8 @@ public static class RetroTemplateEndpoints
         var names = columns.Select(x => x?.Trim() ?? "").ToList();
         if (names.Any(x => x.Length is 0 or > RetroColumn.MaxNameLength))
             return (null, RetroEndpoints.Invalid("columns", $"Every column needs a name of 1 to {RetroColumn.MaxNameLength} characters."));
-        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
+        // Alike as the database's work.retro_column_names_ok() sees it: lower(), not upper-case folding.
+        if (names.Select(x => x.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Count() != names.Count)
             return (null, RetroEndpoints.Invalid("columns", "Two columns cannot have the same name."));
         if (perPerson is < Retro.MinVotesPerPerson or > Retro.MaxVotesPerPerson)
             return (null, RetroEndpoints.Invalid("votesPerPerson", $"Each person has {Retro.MinVotesPerPerson} to {Retro.MaxVotesPerPerson} votes."));
@@ -217,14 +223,21 @@ public static class RetroTemplateEndpoints
         return (new ValidTemplate(trimmed, names, (short)perPerson, (short)perTarget), null);
     }
 
-    /// <summary>Saves, answering 409 with a reason when the name is taken in the template's team or project.</summary>
+    /// <summary>
+    /// Saves, answering a taken name as a 422 on <c>name</c>, where a form shows it, and a column
+    /// list the endpoint's own checks passed but the database refuses (trimming and case rules
+    /// differ at the edges, for unusual whitespace or letters) as a 422 on <c>columns</c>.
+    /// </summary>
     private static async Task<IResult?> SaveAsync(WorkItemsDbContext db, CancellationToken ct)
     {
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_retro_templates_scope_name" })
         {
-            return Results.Problem(title: "The name is taken.", detail: "Another template of this team or project already has this name.",
-                type: ProblemTypes.Conflict, statusCode: StatusCodes.Status409Conflict);
+            return RetroEndpoints.Invalid("name", "Another template of this team or project already has this name.");
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.CheckViolation, ConstraintName: "ck_retro_templates_columns" })
+        {
+            return RetroEndpoints.Invalid("columns", "Every column needs a name of 1 to 60 characters, and no two can be alike.");
         }
         return null;
     }
