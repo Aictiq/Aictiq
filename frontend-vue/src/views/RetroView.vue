@@ -14,6 +14,7 @@ import {
   type RetroReadOnlyReason,
 } from '@/api/retros'
 import UserAvatar from '@/components/common/UserAvatar.vue'
+import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
 import AppShell from '@/components/shell/AppShell.vue'
 import UiPageState from '@/components/UiPageState.vue'
@@ -64,8 +65,15 @@ const waiting = computed(() =>
     ? 'You are facilitating. The board opens once you start the retro.'
     : `${retro.value?.facilitator.displayName ?? 'The facilitator'} is preparing the retro. The board opens once they start it.`,
 )
+// Preparing is the facilitator's, and only while the retro can still change.
+const preparing = computed(
+  () =>
+    retro.value?.phase === 'setup' &&
+    retro.value.viewer.isFacilitator &&
+    retro.value.viewer.canParticipate,
+)
 
-function handed(updated: RetroBoard) {
+function changed(updated: RetroBoard) {
   client.setQueryData(retroKey(props.slug, props.retroId), updated)
   void client.invalidateQueries({ queryKey: retrosKey(props.slug, props.teamId) })
 }
@@ -139,12 +147,52 @@ function handed(updated: RetroBoard) {
           aria-label="Retro board"
           data-testid="retro-board"
         >
-          <UiPageState
-            v-if="retro.phase === 'setup'"
-            state="empty"
-            title="Getting ready"
-            :description="waiting"
+          <RetroColumnsEditor
+            v-if="preparing"
+            :slug="slug"
+            :retro="retro"
+            @changed="changed"
+            @stale="query.refetch()"
           />
+          <template v-else>
+            <UiPageState
+              v-if="retro.phase === 'setup'"
+              state="empty"
+              title="Getting ready"
+              :description="waiting"
+            />
+            <div class="overflow-x-auto p-4">
+              <div
+                class="grid gap-3"
+                :style="{
+                  gridTemplateColumns: `repeat(${retro.columns.length}, minmax(12rem, 1fr))`,
+                }"
+              >
+                <section
+                  v-for="column in retro.columns"
+                  :key="column.id"
+                  class="bg-muted/40 rounded-lg p-3"
+                  :aria-label="column.name"
+                  data-testid="retro-column"
+                >
+                  <h2 class="flex items-baseline justify-between gap-2 text-sm font-semibold">
+                    <span class="break-words">{{ column.name }}</span>
+                    <span
+                      v-if="retro.phase !== 'setup'"
+                      class="text-muted-foreground text-xs font-normal"
+                      >{{ column.cardCount }}</span
+                    >
+                  </h2>
+                  <p
+                    v-if="retro.phase !== 'setup' && !column.cards.length"
+                    class="text-muted-foreground mt-3 text-xs"
+                  >
+                    No cards yet.
+                  </p>
+                </section>
+              </div>
+            </div>
+          </template>
         </section>
       </template>
     </main>
@@ -154,7 +202,7 @@ function handed(updated: RetroBoard) {
       :slug="slug"
       :project-key="projectKey"
       :retro="retro"
-      @handed="handed"
+      @handed="changed"
       @stale="query.refetch()"
     />
   </AppShell>

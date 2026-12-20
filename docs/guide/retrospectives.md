@@ -14,8 +14,28 @@ can start its retro. Agents cannot, since whoever starts a retro facilitates it:
 Starting it again, from either place or by two people at the same moment, opens the retro the
 sprint already has. A planned sprint has no retro yet.
 
+When you start it, you choose the columns the board begins with:
+
+| Template | Columns |
+|---|---|
+| Went well / To improve / Actions (the default) | Went well, To improve, Actions |
+| Start / Stop / Continue | Start, Stop, Continue |
+| Mad / Sad / Glad | Mad, Sad, Glad |
+| 4Ls | Liked, Learned, Lacked, Longed for |
+
+The retro gets its own copy of the columns, so one retro's changes never reach another.
+
 The person who starts the retro is its **facilitator**. The facilitator runs it; everyone else
 in the project takes part.
+
+## Prepare the board
+
+A new retro opens in **Prepare**. While everyone else waits, the facilitator can rename,
+add, remove and reorder the columns: a retro has 2 to 6 columns, each with a name of up to
+60 characters. Choose **Save columns** to keep the changes, then **Start writing** to open
+the board. The columns are fixed from then on.
+
+A retro only moves forward through its phases; it never goes back to an earlier one.
 
 ## Find a team's retros
 

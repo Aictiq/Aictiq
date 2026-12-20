@@ -12,7 +12,8 @@ import { retroPath } from '@/router/paths'
 /**
  * A sprint screen's link to its retros. The team's retro list is read once and maps each
  * sprint to its retro, so the sprint API stays as it is. Starting one is offered to whoever
- * may write in the project, on an active or completed sprint without a retro, and opens it.
+ * may write in the project, on an active or completed sprint without a retro: `choose` opens
+ * the template choice for a sprint, and `start` starts it from the chosen template and opens it.
  * Not while the project is archived or the organization read-only: the API would refuse.
  */
 export function useSprintRetros(
@@ -24,6 +25,8 @@ export function useSprintRetros(
   const router = useRouter()
   const toast = useToast()
   const starting = ref<string | null>(null)
+  /** The sprint whose retro template is being chosen; null while no choice is open. */
+  const choosing = ref<Pick<Sprint, 'id' | 'name'> | null>(null)
 
   const retros = useQuery({
     queryKey: computed(() => retrosKey(toValue(slug), toValue(teamId))),
@@ -57,11 +60,16 @@ export function useSprintRetros(
   const linkTo = (retroId: string) =>
     retroPath(toValue(slug), toValue(projectKey), toValue(teamId), retroId)
 
-  async function start(sprint: Pick<Sprint, 'id'>) {
+  const choose = (sprint: Pick<Sprint, 'id' | 'name'>) => {
+    choosing.value = sprint
+  }
+
+  async function start(sprint: Pick<Sprint, 'id'>, template: string) {
     if (starting.value) return
     starting.value = sprint.id
     try {
-      const retro = await startRetro(toValue(slug), sprint.id)
+      const retro = await startRetro(toValue(slug), sprint.id, template)
+      choosing.value = null
       client.setQueryData(['retro', toValue(slug), retro.id], retro)
       void client.invalidateQueries({ queryKey: retrosKey(toValue(slug), toValue(teamId)) })
       await router.push(linkTo(retro.id))
@@ -72,5 +80,5 @@ export function useSprintRetros(
     }
   }
 
-  return { retroFor, mayStart, linkTo, start, starting }
+  return { retroFor, mayStart, linkTo, choose, choosing, start, starting }
 }

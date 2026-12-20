@@ -36,7 +36,7 @@ public sealed class RetroTests(PostgresFixture postgres, GarageFixture garage) :
         Assert.Equal((sprint.Id, team.Id, Project.Key, "Sprint"), (retro.SprintId, retro.TeamId, retro.ProjectKey, retro.SprintName));
         Assert.Equal((RetroPhase.Setup, UserId, false), (retro.Phase, retro.Facilitator.Id, retro.IsAnonymous));
         Assert.Equal((5, 3), (retro.Voting.VotesPerPerson, retro.Voting.MaxPerTarget));
-        Assert.Empty(retro.Columns);
+        Assert.Equal(["Went well", "To improve", "Actions"], retro.Columns.Select(x => x.Name));
         Assert.Null(retro.Timer);
         Assert.Equal(new RetroViewerView(true, true, true, RetroReadOnlyReason.None), retro.Viewer);
         Assert.EndsWith($"/retros/{retro.Id}", created.Headers.Location!.ToString(), StringComparison.Ordinal);

@@ -7,9 +7,20 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { getSubscription } from '@/api/billing'
 import { getProject } from '@/api/projects'
-import { getRetro, listRetros, startRetro, type RetroBoard, type RetroSummary } from '@/api/retros'
+import {
+  getRetro,
+  listRetros,
+  listRetroTemplates,
+  moveRetroPhase,
+  replaceRetroColumns,
+  startRetro,
+  type RetroBoard,
+  type RetroSummary,
+} from '@/api/retros'
+import RetroStartDialog from '@/components/retros/RetroStartDialog.vue'
 import { RETRO_THROTTLE_MS, useProjectRealtime } from '@/composables/useProjectRealtime'
 import { useSprintRetros } from '@/composables/useSprintRetros'
+import { canMoveRetro, retroColumnsProblem } from '@/lib/retro'
 import { ApiError } from '@/utils/api'
 import RetroView from '@/views/RetroView.vue'
 
@@ -29,6 +40,9 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   getRetro: vi.fn(),
   listRetros: vi.fn(),
   startRetro: vi.fn(),
+  listRetroTemplates: vi.fn(),
+  replaceRetroColumns: vi.fn(),
+  moveRetroPhase: vi.fn(),
 }))
 vi.mock('@/api/billing', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/billing')>()),
@@ -55,7 +69,11 @@ const board = (overrides: Partial<RetroBoard> = {}): RetroBoard => ({
   timer: null,
   serverNow: '2030-01-01T00:00:00Z',
   viewer: { canParticipate: true, isFacilitator: true, canHandOff: true, readOnlyReason: 'none' },
-  columns: [],
+  columns: [
+    { id: 'c1', name: 'Went well', position: 0, cardCount: 0, cards: [] },
+    { id: 'c2', name: 'To improve', position: 1, cardCount: 0, cards: [] },
+    { id: 'c3', name: 'Actions', position: 2, cardCount: 0, cards: [] },
+  ],
   groups: [],
   ranking: null,
   version: 7,
@@ -201,7 +219,7 @@ describe('the retro page', () => {
     expect(wrapper.find('h1').text()).toBe('Retro: Sprint 7')
     expect(wrapper.find('[data-testid="retro-phase"]').text()).toBe('Prepare')
     expect(wrapper.find('[data-testid="retro-facilitator"]').text()).toContain('Fay Facilitator')
-    expect(wrapper.find('[data-testid="retro-board"]').text()).toContain('You are facilitating')
+    expect(wrapper.find('[data-testid="retro-columns-editor"]').exists()).toBe(true)
     expect(wrapper.findAll('button').some((b) => b.text().includes('Hand off'))).toBe(true)
     wrapper.unmount()
   })
@@ -286,12 +304,153 @@ describe('sprint screens and their retros', () => {
     vi.mocked(startRetro).mockResolvedValue(board({ id: 'r9', sprintId: 's-done' }))
     const { api, wrapper, appRouter } = await harness('member')
 
-    await api.start({ id: 's-done' })
+    api.choose({ id: 's-done', name: 'Sprint 8' })
+    expect(api.choosing.value?.id).toBe('s-done')
+    await api.start({ id: 's-done' }, 'mad-sad-glad')
     await flushPromises()
 
-    expect(startRetro).toHaveBeenCalledWith('acme', 's-done')
+    expect(startRetro).toHaveBeenCalledWith('acme', 's-done', 'mad-sad-glad')
+    expect(api.choosing.value).toBeNull()
     expect(appRouter.currentRoute.value.path).toBe('/o/acme/p/WEB/teams/t1/retros/r9')
     expect(client.getQueryData(['retro', 'acme', 'r9'])).toMatchObject({ id: 'r9' })
+    wrapper.unmount()
+  })
+})
+
+describe('retro rules', () => {
+  it('moves phases forward only, skipping allowed, and nothing after done', () => {
+    expect(canMoveRetro('setup', 'write')).toBe(true)
+    expect(canMoveRetro('setup', 'discuss')).toBe(true)
+    expect(canMoveRetro('group', 'write')).toBe(false)
+    expect(canMoveRetro('vote', 'vote')).toBe(false)
+    expect(canMoveRetro('done', 'done')).toBe(false)
+  })
+
+  it('accepts 2 to 6 distinct columns named with up to 60 characters', () => {
+    expect(retroColumnsProblem(['Start', 'Stop'])).toBeNull()
+    expect(retroColumnsProblem(['x'.repeat(60), ' Padded '])).toBeNull()
+    expect(retroColumnsProblem(['Alone'])).toContain('2 to 6')
+    expect(retroColumnsProblem(['1', '2', '3', '4', '5', '6', '7'])).toContain('2 to 6')
+    expect(retroColumnsProblem(['Named', '  '])).toContain('needs a name')
+    expect(retroColumnsProblem(['x'.repeat(61), 'Other'])).toContain('60')
+    expect(retroColumnsProblem(['Same', 'same '])).toContain('same name')
+  })
+})
+
+describe('preparing a retro', () => {
+  async function render(overrides: Partial<RetroBoard> = {}) {
+    vi.mocked(getRetro).mockResolvedValue(board(overrides))
+    const wrapper = mount(RetroView, {
+      props: { slug: 'acme', projectKey: 'WEB', teamId: 't1', retroId: 'r1' },
+      global: {
+        plugins: [router(), [VueQueryPlugin, { queryClient: client }]],
+        stubs: { AppShell: { template: '<div><slot /></div>' } },
+      },
+    })
+    await flushPromises()
+    return wrapper
+  }
+  const button = (wrapper: Awaited<ReturnType<typeof render>>, text: string) =>
+    wrapper.findAll('button').find((b) => b.text().includes(text))!
+
+  it('saves the edited list in order, keeping ids, and starts writing only from saved columns', async () => {
+    vi.mocked(replaceRetroColumns).mockImplementation(async (_slug, _id, columns) =>
+      board({
+        version: 8,
+        columns: columns.map((c, position) => ({
+          id: c.id ?? 'c-new',
+          name: c.name,
+          position,
+          cardCount: 0,
+          cards: [],
+        })),
+      }),
+    )
+    vi.mocked(moveRetroPhase).mockResolvedValue(board({ phase: 'write', version: 9 }))
+    const wrapper = await render()
+    const inputs = () => wrapper.findAll('[data-testid="retro-columns-editor"] input')
+
+    await inputs()[0]!.setValue('Liked')
+    await wrapper.find('[aria-label="Remove column 3"]').trigger('click')
+    await button(wrapper, 'Add column').trigger('click')
+    await inputs()[2]!.setValue('  Longed for ')
+    await wrapper.find('[aria-label="Move column 2 up"]').trigger('click')
+    expect(button(wrapper, 'Start writing').attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-testid="retro-columns-editor"] form').trigger('submit')
+    await flushPromises()
+    expect(replaceRetroColumns).toHaveBeenCalledWith(
+      'acme',
+      'r1',
+      [{ id: 'c2', name: 'To improve' }, { id: 'c1', name: 'Liked' }, { name: 'Longed for' }],
+      7,
+    )
+
+    expect(button(wrapper, 'Start writing').attributes('disabled')).toBeUndefined()
+    await button(wrapper, 'Start writing').trigger('click')
+    await flushPromises()
+    expect(moveRetroPhase).toHaveBeenCalledWith('acme', 'r1', 'write', 8)
+    expect(wrapper.find('[data-testid="retro-columns-editor"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="retro-column"]')).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('keeps 2 to 6 columns and refuses a blank name', async () => {
+    const wrapper = await render()
+
+    await wrapper.find('[aria-label="Remove column 3"]').trigger('click')
+    expect(wrapper.find('[aria-label="Remove column 2"]').attributes('disabled')).toBeDefined()
+    for (let i = 0; i < 4; i++) await button(wrapper, 'Add column').trigger('click')
+    expect(button(wrapper, 'Add column').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role="alert"]').text()).toContain('needs a name')
+    expect(button(wrapper, 'Save columns').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('shows everyone else the columns while the facilitator prepares them', async () => {
+    const wrapper = await render({
+      viewer: {
+        canParticipate: true,
+        isFacilitator: false,
+        canHandOff: false,
+        readOnlyReason: 'none',
+      },
+    })
+
+    expect(wrapper.find('[data-testid="retro-columns-editor"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="retro-board"]').text()).toContain(
+      'Fay Facilitator is preparing',
+    )
+    expect(wrapper.findAll('[data-testid="retro-column"]').map((c) => c.find('h2').text())).toEqual(
+      ['Went well', 'To improve', 'Actions'],
+    )
+    wrapper.unmount()
+  })
+})
+
+describe('the start dialog', () => {
+  it('offers the built-in templates, the first chosen, and starts from the one picked', async () => {
+    vi.mocked(listRetroTemplates).mockResolvedValue([
+      {
+        key: 'went-well',
+        name: 'Went well / To improve / Actions',
+        columns: ['Went well', 'To improve', 'Actions'],
+      },
+      { key: 'four-ls', name: '4Ls', columns: ['Liked', 'Learned', 'Lacked', 'Longed for'] },
+    ])
+    const wrapper = mount(RetroStartDialog, {
+      props: { slug: 'acme', sprintName: 'Sprint 7', starting: false, open: true },
+      global: { plugins: [[VueQueryPlugin, { queryClient: client }]] },
+    })
+    await flushPromises()
+
+    const radios = wrapper.findAll('input[type="radio"]')
+    expect(radios).toHaveLength(2)
+    expect((radios[0]!.element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.text()).toContain('Liked · Learned · Lacked · Longed for')
+    await radios[1]!.setValue()
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.emitted('start')).toEqual([['four-ls']])
     wrapper.unmount()
   })
 })

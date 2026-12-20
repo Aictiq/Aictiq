@@ -26,6 +26,7 @@ import { useSessionStore } from '@/stores/session'
 import AppShell from '@/components/shell/AppShell.vue'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
 import SprintStartDialog from '@/components/sprints/SprintStartDialog.vue'
+import RetroStartDialog from '@/components/retros/RetroStartDialog.vue'
 import { getTeam } from '@/api/teams'
 import { daysBetween, lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 import { useItemModal } from '@/composables/useItemModal'
@@ -150,6 +151,8 @@ const {
   retroFor,
   mayStart: mayStartRetro,
   linkTo: retroLink,
+  choose: chooseRetroTemplate,
+  choosing: choosingRetro,
   start: startRetro,
   starting: startingRetro,
 } = useSprintRetros(
@@ -157,6 +160,9 @@ const {
   () => props.projectKey,
   () => props.teamId,
 )
+const closeRetroChoice = (open: boolean) => {
+  if (!open) choosingRetro.value = null
+}
 const sprintRetro = computed(() => retroFor(props.sprintId))
 // Editing, starting, completing and capacity are for a project admin or the team lead.
 // Moving and planning work on the taskboard stays open to every member.
@@ -430,7 +436,7 @@ async function reopen() {
                 v-else
                 class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
                 :disabled="startingRetro !== null"
-                @click="startRetro(sprint)"
+                @click="chooseRetroTemplate(sprint)"
               >
                 <MessagesSquare class="size-4" />
                 {{ startingRetro ? 'Starting…' : 'Start retro' }}
@@ -988,6 +994,15 @@ async function reopen() {
       :sprints="sprintQuery.data.value ?? []"
       :estimation-unit="team.data.value?.estimationUnit ?? 'points'"
       @started="invalidate"
+    />
+    <RetroStartDialog
+      v-if="choosingRetro"
+      :open="true"
+      :slug="slug"
+      :sprint-name="choosingRetro.name"
+      :starting="startingRetro !== null"
+      @update:open="closeRetroChoice"
+      @start="(template) => startRetro(choosingRetro!, template)"
     />
   </AppShell>
 </template>

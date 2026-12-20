@@ -40,3 +40,47 @@ public sealed class Retro : TenantEntity
 
     public void Changed() => Raise(new RetroChanged(ProjectId, Id, TeamId, SprintId));
 }
+
+/// <summary>The phase rule every move follows: forward only, skipping allowed, and nothing after Done.</summary>
+public static class RetroPhases
+{
+    public static bool CanMove(RetroPhase from, RetroPhase to) =>
+        from != RetroPhase.Done && to > from && Enum.IsDefined(to);
+}
+
+/// <summary>
+/// One column of a retro's board. A retro's columns are its own copies, made from a template
+/// when it starts, so a later change to a template never reaches a retro. The database keeps
+/// every retro at 2 to 6 of them (<c>work.ensure_retro_column_count()</c>).
+/// </summary>
+public sealed class RetroColumn : TenantEntity
+{
+    public const int MaxNameLength = 60;
+    public const int MinPerRetro = 2;
+    public const int MaxPerRetro = 6;
+
+    public Guid RetroId { get; init; }
+    public required string Name { get; set; }
+    public int Position { get; set; }
+}
+
+/// <summary>A built-in set of columns a retro can start from.</summary>
+public sealed record RetroTemplate(string Key, string Name, IReadOnlyList<string> Columns);
+
+/// <summary>The built-in templates. They live in code: a retro copies the columns when it starts.</summary>
+public static class RetroTemplates
+{
+    public const string DefaultKey = "went-well";
+
+    public static IReadOnlyList<RetroTemplate> All { get; } =
+    [
+        new(DefaultKey, "Went well / To improve / Actions", ["Went well", "To improve", "Actions"]),
+        new("start-stop-continue", "Start / Stop / Continue", ["Start", "Stop", "Continue"]),
+        new("mad-sad-glad", "Mad / Sad / Glad", ["Mad", "Sad", "Glad"]),
+        new("four-ls", "4Ls", ["Liked", "Learned", "Lacked", "Longed for"]),
+    ];
+
+    /// <summary>The template with this key; a missing key means the default, an unknown one null.</summary>
+    public static RetroTemplate? Find(string? key) =>
+        string.IsNullOrWhiteSpace(key) ? All[0] : All.FirstOrDefault(x => x.Key == key.Trim());
+}

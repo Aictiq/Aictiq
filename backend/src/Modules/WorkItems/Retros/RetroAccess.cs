@@ -82,6 +82,19 @@ public sealed class RetroAccess(WorkItemsDbContext db, TenancyDbContext tenancy,
     }
 
     /// <summary>
+    /// The phase check that follows the access checks: 409 <c>retro-done</c> once the retro is
+    /// done, then 409 <c>retro-phase</c> when this write is not allowed in the current phase.
+    /// </summary>
+    public static IResult? PhaseRefusal(Retro retro, bool allowedNow, string detail)
+    {
+        if (retro.Phase == RetroPhase.Done)
+            return Results.Problem(title: "The retrospective is done.", detail: "A finished retrospective keeps what it recorded.",
+                type: ProblemTypes.RetroDone, statusCode: StatusCodes.Status409Conflict);
+        return allowedNow ? null : Results.Problem(title: "Not in this phase.", detail: detail,
+            type: ProblemTypes.RetroPhase, statusCode: StatusCodes.Status409Conflict);
+    }
+
+    /// <summary>
     /// Whether this person may become the facilitator: someone who can take part (a project
     /// Member or above) and a person, not an agent, since running a retro is a meeting role.
     /// </summary>

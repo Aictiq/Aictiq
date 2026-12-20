@@ -128,6 +128,40 @@ export const handOffRetro = (slug: string, retroId: string, userId: string, vers
     body: { userId, version },
   })
 
+/** A built-in set of columns a retro starts from; the retro keeps its own copy. */
+export interface RetroTemplate {
+  key: string
+  name: string
+  columns: string[]
+}
+
+export const listRetroTemplates = (slug: string) =>
+  apiFetch<RetroTemplate[]>(`/orgs/${slug}/retro-templates`)
+
+/**
+ * Replaces the retro's columns with this list, in order, before writing starts. A column
+ * with an id keeps it (and can be renamed); one without is new; one left out is removed.
+ */
+export const replaceRetroColumns = (
+  slug: string,
+  retroId: string,
+  columns: { id?: string; name: string }[],
+  version: number,
+) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/columns`, {
+    method: 'PUT',
+    body: { columns, version },
+  })
+
+/** Moves the retro forward to a later phase; it never goes back, and Done is final. */
+export const moveRetroPhase = (slug: string, retroId: string, phase: RetroPhase, version: number) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/phase`, {
+    method: 'POST',
+    body: { phase, version },
+  })
+
+/** The templates are built in and the same for every organization's retros. */
+export const retroTemplatesKey = (slug: string) => ['retro-templates', slug]
 /** The retro's own query key; realtime pushes invalidate it. */
 export const retroKey = (slug: string, retroId: string) => ['retro', slug, retroId]
 /** A team's retro list, which the sprint screens also read to map a sprint to its retro. */

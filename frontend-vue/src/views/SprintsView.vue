@@ -6,6 +6,7 @@ import { CalendarPlus, MessagesSquare, Pencil, Play, Trash2 } from '@lucide/vue'
 import { deleteSprint, listSprints, type Sprint } from '@/api/sprints'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
 import SprintStartDialog from '@/components/sprints/SprintStartDialog.vue'
+import RetroStartDialog from '@/components/retros/RetroStartDialog.vue'
 import SprintVelocityChart from '@/components/sprints/SprintVelocityChart.vue'
 import { getTeam, type Team } from '@/api/teams'
 import AppShell from '@/components/shell/AppShell.vue'
@@ -27,6 +28,8 @@ const {
   retroFor,
   mayStart: mayStartRetro,
   linkTo: retroLink,
+  choose: chooseRetroTemplate,
+  choosing: choosingRetro,
   start: startRetro,
   starting: startingRetro,
 } = useSprintRetros(
@@ -34,6 +37,9 @@ const {
   () => props.projectKey,
   () => props.teamId,
 )
+const closeRetroChoice = (open: boolean) => {
+  if (!open) choosingRetro.value = null
+}
 const dialogOpen = ref(false)
 const editing = ref<Sprint | null>(null)
 const starting = ref<Sprint | null>(null)
@@ -152,7 +158,7 @@ async function remove(sprint: Sprint) {
               v-else-if="mayStartRetro(sprint)"
               class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-sm"
               :disabled="startingRetro !== null"
-              @click="startRetro(sprint)"
+              @click="chooseRetroTemplate(sprint)"
             >
               <MessagesSquare class="size-3.5" />
               {{ startingRetro === sprint.id ? 'Starting…' : 'Start retro' }}</button
@@ -209,6 +215,15 @@ async function remove(sprint: Sprint) {
       :sprints="sprintList"
       :estimation-unit="team.data.value?.estimationUnit ?? 'points'"
       @started="client.invalidateQueries({ queryKey: [slug, teamId, 'sprint'] })"
+    />
+    <RetroStartDialog
+      v-if="choosingRetro"
+      :open="true"
+      :slug="slug"
+      :sprint-name="choosingRetro.name"
+      :starting="startingRetro !== null"
+      @update:open="closeRetroChoice"
+      @start="(template) => startRetro(choosingRetro!, template)"
     />
   </AppShell>
 </template>

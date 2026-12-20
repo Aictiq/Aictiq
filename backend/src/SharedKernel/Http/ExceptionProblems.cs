@@ -42,6 +42,20 @@ public static class ExceptionProblems
             (StatusCodes.Status409Conflict,
              "An organization must always have at least one owner.", ProblemTypes.LastOwner),
 
+        // A retro's column count (2 to 6) is checked by a deferred trigger, so the refusal
+        // arrives at commit: raw from the commit, or wrapped when a statement raised it.
+        DbUpdateException
+        {
+            InnerException: PostgresException
+            {
+                SqlState: PostgresErrorCodes.RaiseException,
+                MessageText: DatabaseSignals.RetroColumnCount
+            }
+        }
+            or PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroColumnCount } =>
+            (StatusCodes.Status409Conflict,
+             "A retrospective has 2 to 6 columns.", ProblemTypes.Conflict),
+
         // Optimistic-concurrency conflicts are expected under parallel edits (xmin token).
         DbUpdateConcurrencyException =>
             (StatusCodes.Status409Conflict,

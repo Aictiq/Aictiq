@@ -13,4 +13,7 @@ public static class DatabaseSignals
 {
     /// <summary>tenancy.ensure_org_has_owner(): the last Owner would have disappeared.</summary>
     public const string LastOwner = "last_owner";
+
+    /// <summary>work.ensure_retro_column_count(): a retro would have had fewer than 2 or more than 6 columns.</summary>
+    public const string RetroColumnCount = "retro_column_count";
 }

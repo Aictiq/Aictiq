@@ -34,6 +34,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public DbSet<SprintScopeLog> SprintScopeLog => Set<SprintScopeLog>();
     public DbSet<SprintCapacity> SprintCapacities => Set<SprintCapacity>();
     public DbSet<Retro> Retros => Set<Retro>();
+    public DbSet<RetroColumn> RetroColumns => Set<RetroColumn>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<CsvImportJob> CsvImportJobs => Set<CsvImportJob>();
@@ -272,6 +273,15 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
                 t.HasCheckConstraint("ck_retros_timer", "(timer_ends_at IS NULL AND timer_seconds IS NULL) OR (timer_ends_at IS NOT NULL AND timer_seconds BETWEEN 30 AND 3600)");
                 t.HasCheckConstraint("ck_retros_completed", "(phase = 5) = (completed_at IS NOT NULL)");
             });
+        });
+        modelBuilder.Entity<RetroColumn>(b =>
+        {
+            // A retro has 2 to 6 columns: a deferred trigger in the RetroColumns migration checks the
+            // count at commit, so a whole list can be replaced in one transaction.
+            b.ToTable("retro_columns", t => t.HasCheckConstraint("ck_retro_columns_name", "length(btrim(name)) BETWEEN 1 AND 60"));
+            b.Property(x => x.Name).HasMaxLength(RetroColumn.MaxNameLength);
+            b.HasIndex(x => new { x.RetroId, x.Position }).HasDatabaseName("ix_retro_columns_retro");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<Board>(b =>
         {

@@ -11,9 +11,14 @@ using Aictiq.SharedKernel.Tenancy;
 
 namespace Aictiq.Modules.WorkItems.Endpoints;
 
-/// <param name="Template">The columns to start with; read from the columns story on, ignored before.</param>
+/// <param name="Template">The template whose columns the retro starts with; absent means <see cref="RetroTemplates.DefaultKey"/>.</param>
 public sealed record StartRetroRequest(string? Template = null);
 public sealed record HandOffRetroRequest(string? UserId, uint Version);
+/// <param name="Id">An existing column of this retro, kept (and renamed); absent for a new one.</param>
+public sealed record RetroColumnInput(Guid? Id, string? Name);
+/// <summary>The retro's whole column list, in order: listed columns stay, unlisted ones go, new ones are added.</summary>
+public sealed record ReplaceRetroColumnsRequest(IReadOnlyList<RetroColumnInput>? Columns, uint Version);
+public sealed record MoveRetroPhaseRequest(RetroPhase Phase, uint Version);
 
 /// <summary>
 /// Sprint retrospectives. Routes follow the sprints': reads need an organization Guest and the
@@ -31,6 +36,10 @@ public static class RetroEndpoints
         var retros = api.MapGroup("/orgs/{orgSlug}/retros").WithTags("Retrospectives").RequireAuthorization();
         retros.MapGet("/{retroId:guid}", Get).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         retros.MapPost("/{retroId:guid}/facilitator", HandOff).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPut("/{retroId:guid}/columns", ReplaceColumns).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPost("/{retroId:guid}/phase", MovePhase).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(RetroTemplates.All)).WithTags("Retrospectives")
+            .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         return api;
     }
 
@@ -47,6 +56,8 @@ public static class RetroEndpoints
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.RoleAsync(team.ProjectId, ct) is not { } role) return Results.NotFound();
         if (await access.StartRefusalAsync(http, team.ProjectId, role, ct) is { } refusal) return refusal;
+        if (RetroTemplates.Find(request?.Template) is not { } template)
+            return Invalid("template", $"Choose one of: {string.Join(", ", RetroTemplates.All.Select(x => x.Key))}.");
         if (await ExistingAsync(db, sprintId, ct) is { } existing) return Results.Ok(await board.BuildAsync(existing, user.UserId, ct));
         if (sprint.State is not (SprintState.Active or SprintState.Completed))
             return Results.Problem(title: "The sprint has not started.", detail: "A retrospective starts from an active or completed sprint.",
@@ -60,6 +71,9 @@ public static class RetroEndpoints
         };
         retro.Changed();
         db.Retros.Add(retro);
+        // Copies, not references: a retro's columns are its own from here on.
+        db.RetroColumns.AddRange(template.Columns.Select((name, position) =>
+            new RetroColumn { OrganizationId = retro.OrganizationId, RetroId = retro.Id, Name = name, Position = position }));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_retros_sprint" })
         {
@@ -94,10 +108,8 @@ public static class RetroEndpoints
         var retro = visible.Retro;
         var target = request.UserId?.Trim();
         if (string.IsNullOrEmpty(target) || !await access.MayFacilitateAsync(target, retro.ProjectId, ct))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["userId"] = ["The new facilitator must be a person who is a member of the project."] },
-                statusCode: StatusCodes.Status422UnprocessableEntity, type: ProblemTypes.Validation);
-        if (retro.Version != request.Version)
-            return Results.Problem("The retrospective was changed by someone else.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
+            return Invalid("userId", "The new facilitator must be a person who is a member of the project.");
+        if (retro.Version != request.Version) return Stale();
         if (retro.FacilitatorId != target)
         {
             db.Entry(retro).Property(x => x.Version).OriginalValue = request.Version;
@@ -107,6 +119,89 @@ public static class RetroEndpoints
         }
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
     }
+
+    /// <summary>
+    /// Replaces the retro's columns with the list given, in its order, before anyone writes:
+    /// the facilitator renames, adds, removes and reorders them in one compare-and-swap on the
+    /// retro's version.
+    /// </summary>
+    private static async Task<IResult> ReplaceColumns(Guid retroId, HttpContext http, ReplaceRetroColumnsRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    {
+        if (await access.FindAsync(retroId, track: true, ct) is not { } visible) return Results.NotFound();
+        if (await access.FacilitateRefusalAsync(http, visible, ct) is { } refusal) return refusal;
+        var retro = visible.Retro;
+        if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Setup, "Columns can only change before writing starts.") is { } late) return late;
+
+        var input = request.Columns ?? [];
+        if (input.Count is < RetroColumn.MinPerRetro or > RetroColumn.MaxPerRetro)
+            return Invalid("columns", $"A retrospective has {RetroColumn.MinPerRetro} to {RetroColumn.MaxPerRetro} columns.");
+        var names = input.Select(x => x?.Name?.Trim() ?? "").ToList();
+        if (names.Any(x => x.Length is 0 or > RetroColumn.MaxNameLength))
+            return Invalid("columns", $"Every column needs a name of 1 to {RetroColumn.MaxNameLength} characters.");
+        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
+            return Invalid("columns", "Two columns cannot have the same name.");
+        var existing = await db.RetroColumns.Where(x => x.RetroId == retro.Id).ToDictionaryAsync(x => x.Id, ct);
+        var kept = input.Where(x => x?.Id is not null).Select(x => x!.Id!.Value).ToList();
+        if (kept.Distinct().Count() != kept.Count || kept.Any(id => !existing.ContainsKey(id)))
+            return Invalid("columns", "A column id must be one of this retrospective's columns, listed once.");
+        if (retro.Version != request.Version) return Stale();
+
+        db.RetroColumns.RemoveRange(existing.Values.Where(x => !kept.Contains(x.Id)));
+        for (var position = 0; position < input.Count; position++)
+        {
+            if (input[position]?.Id is { } id) { existing[id].Name = names[position]; existing[id].Position = position; }
+            else db.RetroColumns.Add(new RetroColumn { OrganizationId = retro.OrganizationId, RetroId = retro.Id, Name = names[position], Position = position });
+        }
+        await SaveRetroAsync(db, retro, request.Version, clock, ct);
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>
+    /// Moves the retro on: forward only, skipping allowed, and Done is final. A move ends any
+    /// running timer; Done records when the retro was completed.
+    /// </summary>
+    private static async Task<IResult> MovePhase(Guid retroId, HttpContext http, MoveRetroPhaseRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    {
+        if (await access.FindAsync(retroId, track: true, ct) is not { } visible) return Results.NotFound();
+        if (await access.FacilitateRefusalAsync(http, visible, ct) is { } refusal) return refusal;
+        var retro = visible.Retro;
+        if (!Enum.IsDefined(request.Phase)) return Invalid("phase", "Unknown phase.");
+        if (RetroAccess.PhaseRefusal(retro, RetroPhases.CanMove(retro.Phase, request.Phase),
+            "A retrospective only moves forward to a later phase.") is { } wrong) return wrong;
+        if (retro.Version != request.Version) return Stale();
+
+        var now = clock.GetUtcNow();
+        retro.Phase = request.Phase;
+        retro.PhaseChangedAt = now;
+        retro.TimerEndsAt = null; retro.TimerSeconds = null;
+        if (retro.Phase == RetroPhase.Done) retro.CompletedAt = now;
+        await SaveRetroAsync(db, retro, request.Version, clock, ct);
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>
+    /// Saves a change to the retro as a compare-and-swap on the version the caller read, so of
+    /// two facilitator writes based on the same board the second is a 409, never an overwrite.
+    /// The retro row is always updated, even when only its columns changed.
+    /// </summary>
+    private static async Task SaveRetroAsync(WorkItemsDbContext db, Retro retro, uint version, TimeProvider clock, CancellationToken ct)
+    {
+        var entry = db.Entry(retro);
+        entry.Property(x => x.Version).OriginalValue = version;
+        retro.UpdatedAt = clock.GetUtcNow();
+        entry.Property(x => x.UpdatedAt).IsModified = true;
+        retro.Changed();
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static IResult Invalid(string field, string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] },
+            statusCode: StatusCodes.Status422UnprocessableEntity, type: ProblemTypes.Validation);
+
+    private static IResult Stale() =>
+        Results.Problem("The retrospective was changed by someone else.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
 
     private static Task<Retro?> ExistingAsync(WorkItemsDbContext db, Guid sprintId, CancellationToken ct) =>
         db.Retros.AsNoTracking().FirstOrDefaultAsync(x => x.SprintId == sprintId, ct);

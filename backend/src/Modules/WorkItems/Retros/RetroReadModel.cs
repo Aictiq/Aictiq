@@ -46,8 +46,10 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var voting = new RetroVotingView(retro.VotesPerPerson, retro.MaxVotesPerTarget,
             viewerId is null ? null : retro.VotesPerPerson, retro.Phase >= RetroPhase.Discuss);
         var timer = retro is { TimerEndsAt: { } endsAt, TimerSeconds: { } seconds } ? new RetroTimerView(endsAt, seconds) : null;
+        var columns = await db.RetroColumns.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Position)
+            .Select(x => new RetroColumnView(x.Id, x.Name, x.Position, 0, Array.Empty<RetroCardView>())).ToListAsync(ct);
         return new RetroBoardView(retro.Id, projectKey, retro.TeamId, retro.SprintId, sprint.Name, sprint.State, retro.Phase,
-            facilitator[retro.FacilitatorId], retro.IsAnonymous, voting, timer, clock.GetUtcNow(), viewer, [], [], null,
+            facilitator[retro.FacilitatorId], retro.IsAnonymous, voting, timer, clock.GetUtcNow(), viewer, columns, [], null,
             retro.Version, retro.CreatedAt);
     }
 
