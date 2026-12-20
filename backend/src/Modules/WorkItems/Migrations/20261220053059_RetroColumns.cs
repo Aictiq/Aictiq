@@ -50,7 +50,9 @@ public partial class _20261220053059_RetroColumns : Migration
         // The count is checked at commit (a deferred constraint trigger), so a request can
         // replace a whole list in one transaction and pass through a moment with too few or
         // too many. The lock on the retro row queues two transactions changing the same
-        // retro, so the second counts what the first committed.
+        // retro, so the second counts what the first committed. It is FOR NO KEY UPDATE, not
+        // FOR UPDATE: inserting a column takes a KEY SHARE lock on its retro (the foreign key),
+        // which FOR UPDATE would conflict with, letting two such transactions deadlock.
         migrationBuilder.Sql($"""
             CREATE FUNCTION work.ensure_retro_column_count() RETURNS trigger AS $$
             DECLARE
@@ -58,7 +60,7 @@ public partial class _20261220053059_RetroColumns : Migration
                 column_count int;
             BEGIN
                 FOR target IN SELECT DISTINCT r FROM unnest(ARRAY[OLD.retro_id, NEW.retro_id]) AS r WHERE r IS NOT NULL LOOP
-                    PERFORM 1 FROM work.retros WHERE id = target FOR UPDATE;
+                    PERFORM 1 FROM work.retros WHERE id = target FOR NO KEY UPDATE;
                     -- The retro itself is gone (it was deleted and its columns cascaded):
                     -- there is no board left to keep in shape.
                     CONTINUE WHEN NOT FOUND;

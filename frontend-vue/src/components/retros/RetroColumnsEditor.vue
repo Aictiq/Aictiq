@@ -28,25 +28,32 @@ interface Row {
 }
 let nextKey = 0
 const rows = ref<Row[]>([])
+/** The saved columns the rows started from, and the retro version they belong to. */
+const base = ref<{ id: string; name: string }[]>([])
+const baseVersion = ref(0)
 const busy = ref<'save' | 'start' | null>(null)
 
-const saved = computed(() => props.retro.columns.map((c) => ({ id: c.id, name: c.name })))
 const dirty = computed(
   () =>
-    rows.value.length !== saved.value.length ||
-    rows.value.some((row, i) => row.id !== saved.value[i]!.id || row.name !== saved.value[i]!.name),
+    rows.value.length !== base.value.length ||
+    rows.value.some((row, i) => row.id !== base.value[i]!.id || row.name !== base.value[i]!.name),
 )
 const problem = computed(() => retroColumnsProblem(rows.value.map((row) => row.name)))
 
-function reset() {
-  rows.value = props.retro.columns.map((c) => ({ key: `c${nextKey++}`, id: c.id, name: c.name }))
+/** Shows this board's columns, and remembers which version they came from. */
+function load(board: RetroBoard) {
+  base.value = board.columns.map((c) => ({ id: c.id, name: c.name }))
+  rows.value = board.columns.map((c) => ({ key: `c${nextKey++}`, id: c.id, name: c.name }))
+  baseVersion.value = board.version
 }
+const reset = () => load(props.retro)
 reset()
-// Someone else's save (or this one's) arrives as a new board; unsaved edits stay put.
+// A newer board (someone else's change) replaces the rows unless they hold unsaved edits;
+// those are saved against the version they were loaded from, so a stale save is a 409.
 watch(
   () => props.retro.version,
-  () => {
-    if (!dirty.value || busy.value) reset()
+  (version) => {
+    if (version !== baseVersion.value && !dirty.value) reset()
   },
 )
 
@@ -63,19 +70,32 @@ function move(index: number, by: -1 | 1) {
   rows.value.splice(target, 0, row!)
 }
 
+/** The API's plain version conflict: the retro changed since these rows were loaded. */
+const isStale = (error: unknown) =>
+  error instanceof ConflictError && (error.problem?.type?.endsWith('/conflict') ?? false)
+
 async function run(kind: 'save' | 'start', call: () => Promise<RetroBoard>, failed: string) {
   busy.value = kind
   try {
     const updated = await call()
-    emit('changed', updated)
+    // Load first, so the new version arriving through the parent is already ours.
     if (kind === 'save') {
-      rows.value = updated.columns.map((c) => ({ key: `c${nextKey++}`, id: c.id, name: c.name }))
+      load(updated)
       toast.success('Columns saved.')
     }
+    emit('changed', updated)
   } catch (error) {
-    // Someone changed the retro first: show theirs rather than writing over it.
     if (error instanceof ConflictError) emit('stale')
-    toast.error(error, failed)
+    if (isStale(error)) {
+      // Never write over someone else's change: show theirs, which the refetch brings.
+      reset()
+      toast.warning(
+        'Someone else changed the retro first.',
+        kind === 'save'
+          ? 'Your column edits were replaced with the saved columns. Make them again if they still apply.'
+          : 'The board was refreshed. Check it, then start writing again.',
+      )
+    } else toast.error(error, failed)
   } finally {
     busy.value = null
   }
@@ -89,14 +109,14 @@ const save = () =>
         props.slug,
         props.retro.id,
         rows.value.map((row) => ({ ...(row.id ? { id: row.id } : {}), name: row.name.trim() })),
-        props.retro.version,
+        baseVersion.value,
       ),
     'The columns could not be saved.',
   )
 const startWriting = () =>
   run(
     'start',
-    () => moveRetroPhase(props.slug, props.retro.id, 'write', props.retro.version),
+    () => moveRetroPhase(props.slug, props.retro.id, 'write', baseVersion.value),
     'Writing could not be started.',
   )
 </script>

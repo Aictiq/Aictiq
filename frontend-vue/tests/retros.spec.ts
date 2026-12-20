@@ -21,7 +21,7 @@ import RetroStartDialog from '@/components/retros/RetroStartDialog.vue'
 import { RETRO_THROTTLE_MS, useProjectRealtime } from '@/composables/useProjectRealtime'
 import { useSprintRetros } from '@/composables/useSprintRetros'
 import { canMoveRetro, retroColumnsProblem } from '@/lib/retro'
-import { ApiError } from '@/utils/api'
+import { ApiError, ConflictError } from '@/utils/api'
 import RetroView from '@/views/RetroView.vue'
 
 const handlers = vi.hoisted(() => new Map<string, (event: unknown) => void>())
@@ -44,6 +44,11 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   replaceRetroColumns: vi.fn(),
   moveRetroPhase: vi.fn(),
 }))
+const toastWarning = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useToast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/composables/useToast')>()
+  return { ...actual, useToast: () => ({ ...actual.useToast(), warning: toastWarning }) }
+})
 vi.mock('@/api/billing', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/billing')>()),
   getSubscription: vi.fn(),
@@ -392,6 +397,45 @@ describe('preparing a retro', () => {
     expect(moveRetroPhase).toHaveBeenCalledWith('acme', 'r1', 'write', 8)
     expect(wrapper.find('[data-testid="retro-columns-editor"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-testid="retro-column"]')).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('saves against the version its rows came from, and takes the server’s columns when that is stale', async () => {
+    const wrapper = await render()
+    const inputs = () => wrapper.findAll('[data-testid="retro-columns-editor"] input')
+    await inputs()[0]!.setValue('Mine')
+
+    // Someone else's change arrives while these edits are unsaved: the edits stay.
+    const theirs = board({
+      version: 8,
+      columns: [
+        { id: 'c1', name: 'Theirs', position: 0, cardCount: 0, cards: [] },
+        { id: 'c2', name: 'To improve', position: 1, cardCount: 0, cards: [] },
+      ],
+    })
+    client.setQueryData(['retro', 'acme', 'r1'], theirs)
+    await flushPromises()
+    expect((inputs()[0]!.element as HTMLInputElement).value).toBe('Mine')
+
+    vi.mocked(replaceRetroColumns).mockRejectedValue(
+      new ConflictError(409, 'The retrospective was changed by someone else.', {
+        type: 'https://aictiq.com/problems/conflict',
+      }),
+    )
+    vi.mocked(getRetro).mockResolvedValue(theirs)
+    await wrapper.find('[data-testid="retro-columns-editor"] form').trigger('submit')
+    await flushPromises()
+
+    expect(vi.mocked(replaceRetroColumns).mock.calls[0]![3]).toBe(7)
+    expect(inputs().map((input) => (input.element as HTMLInputElement).value)).toEqual([
+      'Theirs',
+      'To improve',
+    ])
+    expect(toastWarning).toHaveBeenCalledWith(
+      'Someone else changed the retro first.',
+      expect.stringContaining('Your column edits were replaced'),
+    )
+    expect(button(wrapper, 'Start writing').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
 

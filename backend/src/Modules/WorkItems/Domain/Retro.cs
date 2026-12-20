@@ -41,11 +41,13 @@ public sealed class Retro : TenantEntity
     public void Changed() => Raise(new RetroChanged(ProjectId, Id, TeamId, SprintId));
 }
 
-/// <summary>The phase rule every move follows: forward only, skipping allowed, and nothing after Done.</summary>
+/// <summary>
+/// The phase rule every move follows: forward only, skipping allowed, and nothing after Done.
+/// Both phases are defined ones; the endpoint refuses an unknown phase before asking.
+/// </summary>
 public static class RetroPhases
 {
-    public static bool CanMove(RetroPhase from, RetroPhase to) =>
-        from != RetroPhase.Done && to > from && Enum.IsDefined(to);
+    public static bool CanMove(RetroPhase from, RetroPhase to) => from != RetroPhase.Done && to > from;
 }
 
 /// <summary>

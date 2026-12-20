@@ -21,6 +21,13 @@ public sealed class RetroColumnsTests(PostgresFixture postgres, GarageFixture ga
 {
     private const string Org = "/api/v1/orgs/work-items";
 
+    /// <summary>
+    /// Requests run as the row-level-security bound role, as in production, so the count
+    /// trigger is exercised under RLS by every start and save. Raw SQL below runs on the admin
+    /// connection unless it says otherwise.
+    /// </summary>
+    protected override bool AppRole => true;
+
     [Fact]
     public async Task the_built_in_templates_are_listed_with_the_default_first()
     {
@@ -106,9 +113,16 @@ public sealed class RetroColumnsTests(PostgresFixture postgres, GarageFixture ga
         retro = (await (await ReplaceAsync(retro.Id, retro.Version, new(retro.Columns[0].Id, "One"), new(retro.Columns[1].Id, "Two")))
             .Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!;
 
+        // The admin connection bypasses RLS, so this is the trigger's own refusal.
         var tooFew = await Assert.ThrowsAsync<PostgresException>(() =>
             ScalarAsync("DELETE FROM work.retro_columns WHERE id = @id", retro.Columns[0].Id));
         Assert.Equal((PostgresErrorCodes.RaiseException, DatabaseSignals.RetroColumnCount), (tooFew.SqlState, tooFew.MessageText));
+        // As the application role, bound by RLS, the trigger still finds its retro and refuses:
+        // a retro hidden from it would skip the check instead.
+        var tooFewAsApp = await Assert.ThrowsAsync<PostgresException>(() =>
+            AsAppRoleAsync("DELETE FROM work.retro_columns WHERE id = @id", retro.Columns[0].Id));
+        Assert.Equal(DatabaseSignals.RetroColumnCount, tooFewAsApp.MessageText);
+        Assert.Equal(2L, (long)(await ScalarAsync("SELECT count(*) FROM work.retro_columns WHERE retro_id = @id", retro.Id))!);
 
         // Six is the most, however they arrive.
         await ScalarAsync("""
@@ -153,6 +167,31 @@ public sealed class RetroColumnsTests(PostgresFixture postgres, GarageFixture ga
         Assert.Contains("retro-phase", await late.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
         Assert.Equal(["Went well", "To improve", "Actions"],
             (await Client.GetFromJsonAsync<RetroBoardView>($"{Org}/retros/{retro.Id}", ApiTestContext.Json, CancellationToken))!.Columns.Select(x => x.Name));
+    }
+
+    [Fact]
+    public async Task another_organization_cannot_change_a_retro_s_columns_or_phase()
+    {
+        var retro = await NewRetroAsync();
+        var columns = retro.Columns.Select(x => new RetroColumnInput(x.Id, "Taken over " + x.Position)).ToArray();
+        var strangerAuth = await Context.RegisterAsync($"stranger-{Guid.NewGuid():N}@test.local");
+        using var stranger = Context.ClientFor(strangerAuth);
+        var slug = $"other-{Guid.NewGuid():N}"[..14];
+        (await stranger.PostAsJsonAsync("/api/v1/orgs", new CreateOrganizationRequest("Elsewhere", slug, null, null), ApiTestContext.Json, CancellationToken))
+            .EnsureSuccessStatusCode();
+
+        // Through their own organization, and through this one, which they do not belong to.
+        foreach (var org in new[] { $"/api/v1/orgs/{slug}", Org })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await stranger.PutAsJsonAsync($"{org}/retros/{retro.Id}/columns",
+                new ReplaceRetroColumnsRequest(columns, retro.Version), ApiTestContext.Json, CancellationToken)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsJsonAsync($"{org}/retros/{retro.Id}/phase",
+                new MoveRetroPhaseRequest(RetroPhase.Write, retro.Version), ApiTestContext.Json, CancellationToken)).StatusCode);
+        }
+
+        var after = (await Client.GetFromJsonAsync<RetroBoardView>($"{Org}/retros/{retro.Id}", ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal((RetroPhase.Setup, retro.Version), (after.Phase, after.Version));
+        Assert.Equal(retro.Columns.Select(x => x.Name), after.Columns.Select(x => x.Name));
     }
 
     [Fact]
@@ -248,6 +287,21 @@ public sealed class RetroColumnsTests(PostgresFixture postgres, GarageFixture ga
             await command.ExecuteNonQueryAsync(CancellationToken);
         }
         return (auth.User.Id, Context.ClientFor(auth));
+    }
+
+    /// <summary>Runs SQL as <c>aictiq_app</c> in this organization, the way the API's own statements run.</summary>
+    private async Task AsAppRoleAsync(string sql, Guid id)
+    {
+        await using var connection = new NpgsqlConnection(Context.ConnectionString);
+        await connection.OpenAsync(CancellationToken);
+        await using (var role = new NpgsqlCommand("SET ROLE aictiq_app; SELECT set_config('app.org_id', @org, false);", connection))
+        {
+            role.Parameters.AddWithValue("org", Organization.Id.ToString());
+            await role.ExecuteNonQueryAsync(CancellationToken);
+        }
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("id", id);
+        await command.ExecuteNonQueryAsync(CancellationToken);
     }
 
     private async Task<object?> ScalarAsync(string sql, Guid id)

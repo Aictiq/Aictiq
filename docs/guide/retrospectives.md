@@ -32,7 +32,8 @@ in the project takes part.
 
 A new retro opens in **Prepare**. While everyone else waits, the facilitator can rename,
 add, remove and reorder the columns: a retro has 2 to 6 columns, each with a name of up to
-60 characters. Choose **Save columns** to keep the changes, then **Start writing** to open
+60 characters, and no two columns can have the same name (capitals do not count, so "Actions"
+and "actions" are the same). Choose **Save columns** to keep the changes, then **Start writing** to open
 the board. The columns are fixed from then on.
 
 A retro only moves forward through its phases; it never goes back to an earlier one.
