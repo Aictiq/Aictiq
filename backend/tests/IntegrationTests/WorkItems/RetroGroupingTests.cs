@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Aictiq.IntegrationTests.Storage;
+using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
@@ -168,6 +169,11 @@ public sealed class RetroGroupingTests(PostgresFixture postgres, GarageFixture g
         var guest = await JoinAsync(OrgRole.Member, "Grace");
         (await Client.PutAsJsonAsync($"{Org}/projects/{Project.Key}/members/{guest.Id}", new UpdateProjectMemberRequest(ProjectRole.Guest),
             ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        // Private, so the explicit Guest role is Grace's effective one: in a project the whole
+        // organization sees, an organization Member stays a project Member whatever role is set.
+        var project = (await Client.GetFromJsonAsync<ProjectView>($"{Org}/projects/{Project.Key}", ApiTestContext.Json, CancellationToken))!;
+        (await Client.PatchAsJsonAsync($"{Org}/projects/{Project.Key}", new UpdateProjectRequest(null, null, ProjectVisibility.Private, null, null, project.Version),
+            ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
 
         // The organization role passes the route; the project role is what refuses.
         Assert.Equal(HttpStatusCode.OK, (await guest.Client.GetAsync($"{Org}/retros/{s.RetroId}", CancellationToken)).StatusCode);
@@ -284,7 +290,9 @@ public sealed class RetroGroupingTests(PostgresFixture postgres, GarageFixture g
         await MoveAsync(s.RetroId, RetroPhase.Done);
         await AssertRefusedAsync("retro-done");
         var after = await BoardAsync(Client, s.RetroId);
-        Assert.Equal(group, Assert.Single(after.Groups));
+        // The group as it was; only its total now shows (nobody voted), as it does from Discuss on.
+        var kept = Assert.Single(after.Groups);
+        Assert.Equal(group with { Votes = 0 }, kept);
         Assert.Equal([group.Id, group.Id, null], Members(after, a, b, c));
 
         async Task AssertRefusedAsync(string problem)
