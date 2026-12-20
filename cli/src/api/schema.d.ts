@@ -600,6 +600,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/notification-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/me/notification-channels/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getMeNotificationChannels"];
+        put?: never;
+        /**
+         * POST api/v1/me/notification-channels/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postMeNotificationChannels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notification-channels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * DELETE api/v1/me/notification-channels/{id:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteMeNotificationChannelsById:guid"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notification-channels/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/me/notification-channels/{id:guid}/test
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postMeNotificationChannelsById:guidTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/notification-preferences": {
         parameters: {
             query?: never;
@@ -1500,6 +1564,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/fleet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/fleet/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugFleet"];
+        /**
+         * PUT api/v1/orgs/{orgSlug}/fleet/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugFleet"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/fleet/enroll-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/fleet/enroll-token
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugFleetEnrollToken"];
+        /**
+         * DELETE api/v1/orgs/{orgSlug}/fleet/enroll-token
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteOrgsByOrgSlugFleetEnrollToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/fleet/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/fleet/status
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugFleetStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/fleet/webhook-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/fleet/webhook-secret
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugFleetWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/invitations": {
         parameters: {
             query?: never;
@@ -1586,8 +1738,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * PATCH api/v1/orgs/{orgSlug}/items/{itemKey}
-         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         * Updates the fields the body names; every other field keeps its value.
+         * @description A partial update. A property left out of the body is unchanged. assigneeId, teamId, parentId, points, estimateHours, remainingHours, completedHours and dueDate are cleared by an explicit null. For type, title, descriptionMarkdown, stateId and priority null also means unchanged; labelIds replaces the item's labels when given ([] removes them all). version is required: echo the one last read, or get 409. A new teamId takes the item out of its sprint; a sprint is changed through /move, not here. Error responses use RFC 9457 problem details and include a traceId for support.
          */
         patch: operations["patchOrgsByOrgSlugItemsByItemKey"];
         trace?: never;
@@ -1800,6 +1952,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/items/{itemKey}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/items/{itemKey}/duplicate
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugItemsByItemKeyDuplicate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/items/{itemKey}/github/branch": {
         parameters: {
             query?: never;
@@ -1962,6 +2134,50 @@ export interface paths {
          * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
          */
         post: operations["postOrgsByOrgSlugItemsByItemKeyMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/items/{itemKey}/refinement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/items/{itemKey}/refinement/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugItemsByItemKeyRefinement"];
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/items/{itemKey}/refinement/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugItemsByItemKeyRefinement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/items/{itemKey}/refinement/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/items/{itemKey}/refinement/confirm
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugItemsByItemKeyRefinementConfirm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2167,6 +2383,98 @@ export interface paths {
          * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
          */
         delete: operations["deleteOrgsByOrgSlugMembersByUserId"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/notification-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/notification-channels
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugNotificationChannels"];
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/notification-channels
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugNotificationChannels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/notification-channels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * DELETE api/v1/orgs/{orgSlug}/notification-channels/{id:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteOrgsByOrgSlugNotificationChannelsById:guid"];
+        options?: never;
+        head?: never;
+        /**
+         * PATCH api/v1/orgs/{orgSlug}/notification-channels/{id:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        patch: operations["patchOrgsByOrgSlugNotificationChannelsById:guid"];
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/notification-channels/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/notification-channels/{id:guid}/test
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugNotificationChannelsById:guidTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/notification-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/notification-defaults
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugNotificationDefaults"];
+        /**
+         * PUT api/v1/orgs/{orgSlug}/notification-defaults
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugNotificationDefaults"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2408,6 +2716,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/projects/{projectKey}/chat/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugProjectsByProjectKeyChat"];
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/projects/{projectKey}/chat/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugProjectsByProjectKeyChat"];
+        /**
+         * DELETE api/v1/orgs/{orgSlug}/projects/{projectKey}/chat/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteOrgsByOrgSlugProjectsByProjectKeyChat"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/chat/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/projects/{projectKey}/chat/attachments
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugProjectsByProjectKeyChatAttachments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/projects/{projectKey}/cycle-time": {
         parameters: {
             query?: never;
@@ -2580,6 +2936,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/import/jira": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/projects/{projectKey}/import/jira
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugProjectsByProjectKeyImportJira"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/import/jira/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/projects/{projectKey}/import/jira/connect
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugProjectsByProjectKeyImportJiraConnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/import/jira/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/projects/{projectKey}/import/jira/preview
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugProjectsByProjectKeyImportJiraPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/imports/jira": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/projects/{projectKey}/imports/jira
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugProjectsByProjectKeyImportsJira"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/imports/jira/{jobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/projects/{projectKey}/imports/jira/{jobId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugProjectsByProjectKeyImportsJiraByJobId:guid"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/projects/{projectKey}/imports/{jobId}": {
         parameters: {
             query?: never;
@@ -2726,6 +3182,66 @@ export interface paths {
          * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
          */
         post: operations["postOrgsByOrgSlugProjectsByProjectKeyLabelsByLabelId:guidMergeIntoByTargetId:guid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/member-runners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/projects/{projectKey}/member-runners/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugProjectsByProjectKeyMemberRunners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/member-runners/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/projects/{projectKey}/member-runners/me
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugProjectsByProjectKeyMemberRunnersMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/member-runners/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * PUT api/v1/orgs/{orgSlug}/projects/{projectKey}/member-runners/{userId}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugProjectsByProjectKeyMemberRunnersByUserId"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2888,6 +3404,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/playbooks/{playbookId}/stages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * PUT api/v1/orgs/{orgSlug}/projects/{projectKey}/playbooks/{playbookId:guid}/stages
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugProjectsByProjectKeyPlaybooksByPlaybookId:guidStages"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/projects/{projectKey}/portfolio": {
         parameters: {
             query?: never;
@@ -2902,6 +3438,70 @@ export interface paths {
         get: operations["getOrgsByOrgSlugProjectsByProjectKeyPortfolio"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/refinement-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/projects/{projectKey}/refinement-settings/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugProjectsByProjectKeyRefinementSettings"];
+        /**
+         * PUT api/v1/orgs/{orgSlug}/projects/{projectKey}/refinement-settings/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugProjectsByProjectKeyRefinementSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/refinement-settings/starter-playbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/projects/{projectKey}/refinement-settings/starter-playbook
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugProjectsByProjectKeyRefinementSettingsStarterPlaybook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/retro-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/projects/{projectKey}/retro-templates/
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugProjectsByProjectKeyRetroTemplates"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3232,6 +3832,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/projects/{projectKey}/wiki/retros/{retroId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/projects/{projectKey}/wiki/retros/{retroId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugProjectsByProjectKeyWikiRetrosByRetroId:guid"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/projects/{projectKey}/wiki/tree": {
         parameters: {
             query?: never;
@@ -3312,6 +3932,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/retro-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/retro-templates
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugRetroTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retro-templates/{templateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * DELETE api/v1/orgs/{orgSlug}/retro-templates/{templateId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteOrgsByOrgSlugRetroTemplatesByTemplateId:guid"];
+        options?: never;
+        head?: never;
+        /**
+         * PATCH api/v1/orgs/{orgSlug}/retro-templates/{templateId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        patch: operations["patchOrgsByOrgSlugRetroTemplatesByTemplateId:guid"];
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/retros/{retroId}": {
         parameters: {
             query?: never;
@@ -3329,7 +3993,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * PATCH api/v1/orgs/{orgSlug}/retros/{retroId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        patch: operations["patchOrgsByOrgSlugRetrosByRetroId:guid"];
         trace?: never;
     };
     "/api/v1/orgs/{orgSlug}/retros/{retroId}/actions": {
@@ -3345,6 +4013,378 @@ export interface paths {
          */
         get: operations["getOrgsByOrgSlugRetrosByRetroId:guidActions"];
         put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/retros/{retroId:guid}/actions
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRetrosByRetroId:guidActions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/actions/{actionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * DELETE api/v1/orgs/{orgSlug}/retros/{retroId:guid}/actions/{actionId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteOrgsByOrgSlugRetrosByRetroId:guidActionsByActionId:guid"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/retros/{retroId:guid}/cards
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRetrosByRetroId:guidCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/cards/{cardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * DELETE api/v1/orgs/{orgSlug}/retros/{retroId:guid}/cards/{cardId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteOrgsByOrgSlugRetrosByRetroId:guidCardsByCardId:guid"];
+        options?: never;
+        head?: never;
+        /**
+         * PATCH api/v1/orgs/{orgSlug}/retros/{retroId:guid}/cards/{cardId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        patch: operations["patchOrgsByOrgSlugRetrosByRetroId:guidCardsByCardId:guid"];
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/cards/{cardId}/group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/retros/{retroId:guid}/cards/{cardId:guid}/group
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRetrosByRetroId:guidCardsByCardId:guidGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/cards/{cardId}/ungroup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/retros/{retroId:guid}/cards/{cardId:guid}/ungroup
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRetrosByRetroId:guidCardsByCardId:guidUngroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * PUT api/v1/orgs/{orgSlug}/retros/{retroId:guid}/columns
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugRetrosByRetroId:guidColumns"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/retros/{retroId:guid}/comments
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRetrosByRetroId:guidComments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/comments/{commentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * DELETE api/v1/orgs/{orgSlug}/retros/{retroId:guid}/comments/{commentId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteOrgsByOrgSlugRetrosByRetroId:guidCommentsByCommentId:guid"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/discussion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/retros/{retroId:guid}/discussion
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugRetrosByRetroId:guidDiscussion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/retros/{retroId:guid}/export
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugRetrosByRetroId:guidExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/facilitator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/retros/{retroId:guid}/facilitator
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRetrosByRetroId:guidFacilitator"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/groups/{groupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * PATCH api/v1/orgs/{orgSlug}/retros/{retroId:guid}/groups/{groupId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        patch: operations["patchOrgsByOrgSlugRetrosByRetroId:guidGroupsByGroupId:guid"];
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/mood": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/retros/{retroId:guid}/mood
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugRetrosByRetroId:guidMood"];
+        /**
+         * PUT api/v1/orgs/{orgSlug}/retros/{retroId:guid}/mood
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugRetrosByRetroId:guidMood"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/phase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/retros/{retroId:guid}/phase
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRetrosByRetroId:guidPhase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * PUT api/v1/orgs/{orgSlug}/retros/{retroId:guid}/reactions
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugRetrosByRetroId:guidReactions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/retros/{retroId:guid}/summary
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRetrosByRetroId:guidSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * PUT api/v1/orgs/{orgSlug}/retros/{retroId:guid}/timer
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugRetrosByRetroId:guidTimer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/retros/{retroId}/votes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * PUT api/v1/orgs/{orgSlug}/retros/{retroId:guid}/votes
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        put: operations["putOrgsByOrgSlugRetrosByRetroId:guidVotes"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3390,6 +4430,66 @@ export interface paths {
          * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
          */
         post: operations["postOrgsByOrgSlugRunners"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/runners/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/runners/choices
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugRunnersChoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/runners/elsewhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/runners/elsewhere
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugRunnersElsewhere"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/runners/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/runners/load
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugRunnersLoad"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3460,6 +4560,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/runs/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/runs/stats
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugRunsStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/runs/{runId}": {
         parameters: {
             query?: never;
@@ -3500,6 +4620,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/runs/{runId}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/runs/{runId:guid}/continue
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRunsByRunId:guidContinue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/runs/{runId}/log": {
         parameters: {
             query?: never;
@@ -3514,6 +4654,46 @@ export interface paths {
         get: operations["getOrgsByOrgSlugRunsByRunId:guidLog"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/runs/{runId}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/runs/{runId:guid}/reschedule
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRunsByRunId:guidReschedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/runs/{runId}/start-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/runs/{runId:guid}/start-now
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugRunsByRunId:guidStartNow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3554,7 +4734,11 @@ export interface paths {
         get: operations["getOrgsByOrgSlugSprintsBySprintId:guid"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * DELETE api/v1/orgs/{orgSlug}/sprints/{sprintId:guid}
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        delete: operations["deleteOrgsByOrgSlugSprintsBySprintId:guid"];
         options?: never;
         head?: never;
         /**
@@ -3701,7 +4885,11 @@ export interface paths {
          */
         get: operations["getOrgsByOrgSlugSprintsBySprintId:guidRetro"];
         put?: never;
-        post?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/sprints/{sprintId:guid}/retro
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugSprintsBySprintId:guidRetro"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3785,6 +4973,26 @@ export interface paths {
          * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
          */
         put: operations["putOrgsByOrgSlugTeamsByTeamId:guidBoard"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgSlug}/teams/{teamId}/retro-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GET api/v1/orgs/{orgSlug}/teams/{teamId:guid}/retro-templates
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        get: operations["getOrgsByOrgSlugTeamsByTeamId:guidRetroTemplates"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4016,6 +5224,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgSlug}/wiki/pages/{pageId}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/orgs/{orgSlug}/wiki/pages/{pageId:guid}/duplicate
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postOrgsByOrgSlugWikiPagesByPageId:guidDuplicate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgSlug}/wiki/pages/{pageId}/move": {
         parameters: {
             query?: never;
@@ -4114,6 +5342,46 @@ export interface paths {
          * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
          */
         post: operations["postOrgsByOrgSlugWikiPagesByPageId:guidRevisionsByNumber:intRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runner/deregister": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/runner/deregister
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postRunnerDeregister"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runner/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/runner/enroll
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postRunnerEnroll"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4240,6 +5508,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runner/runs/{runId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * POST api/v1/runner/runs/{runId:guid}/release
+         * @description Use the documented request and response shapes. Error responses use RFC 9457 problem details and include a traceId for support.
+         */
+        post: operations["postRunnerRunsByRunId:guidRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runner/runs/{runId}/repo-token": {
         parameters: {
             query?: never;
@@ -4309,6 +5597,18 @@ export interface components {
             name: null | string;
             ticket: null | string;
         };
+        AddRetroCardRequest: {
+            /** Format: uuid */
+            columnId: string;
+            text: null | string;
+        };
+        AddRetroCommentRequest: {
+            /** Format: uuid */
+            cardId: null | string;
+            /** Format: uuid */
+            groupId: null | string;
+            text: null | string;
+        };
         ArchiveImportFailure: {
             kind: string;
             project: null | string;
@@ -4357,6 +5657,10 @@ export interface components {
         };
         /** @enum {unknown} */
         ArchiveScope: "project" | "organization";
+        AskProjectChatRequest: {
+            attachmentIds?: null | string[];
+            question: null | string;
+        };
         AvatarCommitRequest: {
             key: null | string;
         };
@@ -4392,7 +5696,11 @@ export interface components {
             addLabels: null | string[];
             assigneeId: null | string;
             priority: null | components["schemas"]["WorkItemPriority"];
+            /** @default false */
+            removeAssignee: boolean;
             removeLabels: null | string[];
+            /** @default false */
+            removeSprint: boolean;
             /** Format: uuid */
             sprintId: null | string;
             /** Format: uuid */
@@ -4415,6 +5723,8 @@ export interface components {
             currentPassword: null | string;
             newPassword: null | string;
         };
+        /** @enum {unknown} */
+        ChatChannelType: "telegram" | "slack" | "discord" | null;
         CheckoutRequest: {
             plan: null | string;
         };
@@ -4445,6 +5755,8 @@ export interface components {
             id: string;
         };
         CommentView: {
+            ambiguousMentions?: null | string[];
+            attachmentWarnings?: null | string[];
             author: components["schemas"]["CommentAuthorView"];
             bodyHtml: string;
             bodyMarkdown: string;
@@ -4482,6 +5794,17 @@ export interface components {
         };
         ConfirmEmailChangeRequest: {
             token: null | string;
+        };
+        ConfirmRefinementRequest: {
+            /** Format: uint32 */
+            itemVersion?: null | number | string;
+            /** Format: uint32 */
+            version: number | string;
+        };
+        ConnectChatChannelRequest: {
+            name?: null | string;
+            type: null | components["schemas"]["ChatChannelType"];
+            webhookUrl: null | string;
         };
         CreateAccessTokenRequest: {
             /** Format: int32 */
@@ -4560,6 +5883,8 @@ export interface components {
             onSuccessColumnId?: null | string;
             /** Format: uuid */
             onSuccessStateId: null | string;
+            repositorySteps?: null | components["schemas"]["RepositoryStep"][];
+            requiredTags?: null | string[];
             /** Format: uuid */
             wikiPageId: null | string;
             /** @default false */
@@ -4573,6 +5898,29 @@ export interface components {
             name: null | string;
             visibility: null | components["schemas"]["ProjectVisibility"];
         };
+        CreateRetroActionRequest: {
+            assigneeId?: null | string;
+            /** Format: uuid */
+            cardId: null | string;
+            /** Format: date */
+            dueDate?: null | string;
+            /** Format: uuid */
+            groupId: null | string;
+            parentKey?: null | string;
+            sprint?: null | string;
+            title: null | string;
+            type?: components["schemas"]["WorkItemType"];
+        };
+        CreateRetroTemplateRequest: {
+            columns: null | string[];
+            /** Format: int32 */
+            maxVotesPerTarget?: null | number | string;
+            name: null | string;
+            /** Format: uuid */
+            teamId: null | string;
+            /** Format: int32 */
+            votesPerPerson?: null | number | string;
+        };
         CreateRuleRequest: {
             agentId: null | string;
             /** @default true */
@@ -4582,11 +5930,14 @@ export interface components {
             playbookId: null | string;
             /** Format: uuid */
             requiredLabelId: null | string;
+            requiredTags?: null | string[];
             /** Format: uuid */
             triggerStateId: null | string;
         };
         CreateRunnerRequest: {
             name: null | string;
+            /** Format: uuid */
+            sameMachineAs?: null | string;
         };
         CreateSavedViewRequest: {
             columns: null | string[];
@@ -4677,6 +6028,16 @@ export interface components {
             agentId: null | string;
             /** Format: uuid */
             playbookId: null | string;
+            requiredTags?: null | string[];
+            /** Format: uuid */
+            runnerId?: null | string;
+            /** Format: date-time */
+            scheduledFor?: null | string;
+        };
+        EditRetroCardRequest: {
+            text: null | string;
+            /** Format: uint32 */
+            version: number | string;
         };
         /** @enum {unknown} */
         EmailNotificationMode: "off" | "immediate" | "digest";
@@ -4688,10 +6049,34 @@ export interface components {
         ForgotPasswordRequest: {
             email: null | string;
         };
+        GroupRetroCardRequest: {
+            /** Format: uuid */
+            expectedGroupId: null | string;
+            /** Format: uuid */
+            expectedTargetGroupId: null | string;
+            /** Format: uuid */
+            targetCardId: string;
+        };
+        HandOffRetroRequest: {
+            userId: null | string;
+            /** Format: uint32 */
+            version: number | string;
+        };
         /** Format: binary */
         IFormFile: string;
         /** @enum {unknown} */
         ItemRelationKind: "related" | "blocks" | "duplicates";
+        JiraConnectRequest: {
+            apiToken: null | string;
+            email: null | string;
+            siteUrl: null | string;
+        };
+        JiraPreviewRequest: {
+            apiToken: null | string;
+            email: null | string;
+            jiraProjectKey: null | string;
+            siteUrl: null | string;
+        };
         JsonElement: unknown;
         LogTimeRequest: {
             /** Format: double */
@@ -4721,6 +6106,11 @@ export interface components {
             /** Format: uint32 */
             version: number | string;
         };
+        MoveRetroPhaseRequest: {
+            phase: components["schemas"]["RetroPhase"];
+            /** Format: uint32 */
+            version: number | string;
+        };
         MoveWikiPageRequest: {
             /** Format: uuid */
             parentId: null | string;
@@ -4736,11 +6126,14 @@ export interface components {
             isAgent: boolean;
         };
         /** @enum {unknown} */
-        NotificationKind: "assigned" | "mentioned" | "commented" | "transitioned" | "claimed" | "sprintStarted" | "sprintCompleted" | "wikiMentioned" | "inviteAccepted" | "replied" | "reacted";
+        NotificationKind: "assigned" | "mentioned" | "commented" | "transitioned" | "claimed" | "sprintStarted" | "sprintCompleted" | "wikiMentioned" | "inviteAccepted" | "replied" | "reacted" | "runSucceeded" | "runFailed" | "runNeedsInput" | "runRefined" | "sprintEnding" | "retroCompleted";
         NotificationPreferenceView: {
+            discord?: null | components["schemas"]["EmailNotificationMode"];
             email?: components["schemas"]["EmailNotificationMode"];
             inApp?: boolean;
             kind?: components["schemas"]["NotificationKind"];
+            slack?: null | components["schemas"]["EmailNotificationMode"];
+            telegram?: null | components["schemas"]["EmailNotificationMode"];
         };
         NotificationView: {
             actor?: null | components["schemas"]["NotificationActorView"];
@@ -4762,11 +6155,23 @@ export interface components {
             organizationId?: null | string;
             /** Format: uuid */
             projectId: null | string;
+            projectKey?: null | string;
             /** Format: date-time */
             readAt: null | string;
             /** Format: uuid */
             runId?: null | string;
+            /** Format: uuid */
+            sprintId?: null | string;
+            /** Format: uuid */
+            teamId?: null | string;
             toState?: null | string;
+        };
+        OrgNotificationDefaultView: {
+            discord: null | components["schemas"]["EmailNotificationMode"];
+            email: null | components["schemas"]["EmailNotificationMode"];
+            kind: components["schemas"]["NotificationKind"];
+            slack: null | components["schemas"]["EmailNotificationMode"];
+            telegram: null | components["schemas"]["EmailNotificationMode"];
         };
         /** @enum {unknown} */
         OrgRole: "owner" | "admin" | "member" | "guest" | null;
@@ -4785,6 +6190,15 @@ export interface components {
             credential: components["schemas"]["JsonElement"];
             ticket: null | string;
         };
+        ProjectRepositoryView: {
+            alias: string;
+            defaultBranch: null | string;
+            localPathHint: null | string;
+            repoFullName: null | string;
+            /** Format: int16 */
+            repoSource: number | string;
+            workingDirectory: null | string;
+        };
         /** @enum {unknown} */
         ProjectRole: "admin" | "member" | "guest" | null;
         /** @enum {unknown} */
@@ -4798,8 +6212,25 @@ export interface components {
         PutNotificationPreferencesRequest: {
             preferences: null | components["schemas"]["NotificationPreferenceView"][];
         };
+        PutOrgNotificationDefaultsRequest: {
+            defaults: null | components["schemas"]["OrgNotificationDefaultView"][];
+        };
+        PutPlaybookStagesRequest: {
+            stagePlaybookIds: null | string[];
+        };
         ReactToCommentRequest: {
             emoji: null | string;
+        };
+        RefineItemRequest: {
+            answers?: null | components["schemas"]["RefinementAnswer"][];
+            feedback?: null | string;
+            harness?: null | string;
+            /** Format: uuid */
+            runnerId?: null | string;
+        };
+        RefinementAnswer: {
+            answer: null | string;
+            question: null | string;
         };
         RegisterRequest: {
             email: null | string;
@@ -4815,6 +6246,11 @@ export interface components {
         RenamePasskeyRequest: {
             name: null | string;
         };
+        RenameRetroGroupRequest: {
+            title: null | string;
+            /** Format: uint32 */
+            version: number | string;
+        };
         ReopenSprintRequest: {
             /** @default false */
             pullBackCarriedOver: boolean;
@@ -4829,6 +6265,11 @@ export interface components {
             /** Format: uint32 */
             version: number | string;
         };
+        ReplaceRetroColumnsRequest: {
+            columns: null | components["schemas"]["RetroColumnInput"][];
+            /** Format: uint32 */
+            version: number | string;
+        };
         ReplaceWikiPagePermissionsRequest: {
             rules: null | components["schemas"]["WikiPagePermissionView"][];
         };
@@ -4839,6 +6280,17 @@ export interface components {
             /** Format: uint32 */
             version: number | string;
         };
+        RepositoryStep: {
+            after?: null | string[];
+            alias: string;
+            /** @default false */
+            waitForMerge: boolean;
+            workingDirectory?: null | string;
+        };
+        RescheduleRunRequest: {
+            /** Format: date-time */
+            scheduledFor: string;
+        };
         ResendConfirmationRequest: {
             email: null | string;
         };
@@ -4846,17 +6298,35 @@ export interface components {
             newPassword: null | string;
             token: null | string;
         };
+        RetroColumnInput: {
+            /** Format: uuid */
+            id: null | string;
+            name: null | string;
+        };
+        /** @enum {unknown} */
+        RetroPhase: "setup" | "write" | "group" | "vote" | "discuss" | "done";
         /** @enum {unknown} */
         RunLogStream: "stdout" | "stderr" | "event";
         RunnerCapabilities: {
             arch: null | string;
+            claudeUsagePoll?: null | boolean;
             cliVersion: null | string;
             harnesses: components["schemas"]["RunnerHarness"][];
+            machineId?: null | string;
             /** Format: int32 */
             maxParallel: number | string;
+            missingHarnesses?: null | components["schemas"]["RunnerMissingHarness"][];
+            multiRepo?: null | boolean;
             os: null | string;
+            path?: null | string;
+            repoRoots?: null | string[];
+            service?: null | boolean;
+            tags?: null | string[];
+            updateFailure?: null | components["schemas"]["RunnerUpdateFailure"];
+            usageLimits?: null | components["schemas"]["RunnerUsageLimits"][];
             /** Format: int32 */
             v: number | string;
+            workspaces?: null | string[];
         };
         RunnerClaimRequest: {
             harnesses: null | string[];
@@ -4866,7 +6336,12 @@ export interface components {
              */
             slots: number | string;
         };
+        RunnerEnrollRequest: {
+            name: null | string;
+            tags: null | string[];
+        };
         RunnerFinishRequest: {
+            branchName?: null | string;
             /** Format: double */
             costUsd: null | number | string;
             /** Format: int32 */
@@ -4878,7 +6353,10 @@ export interface components {
             /** Format: int64 */
             outputTokens: null | number | string;
             pullRequestUrl: null | string;
+            pullRequestUrls?: null | string[];
+            sessionId?: null | string;
             summary: null | string;
+            workspacePath?: null | string;
         };
         RunnerHarness: {
             name: string;
@@ -4901,6 +6379,68 @@ export interface components {
         RunnerLogRequest: {
             chunks: null | components["schemas"]["RunnerLogChunk"][];
         };
+        RunnerMissingHarness: {
+            command: string;
+            name: string;
+            reason: string;
+        };
+        RunnerReleaseRequest: {
+            reason: null | string;
+            repository?: null | string;
+        };
+        RunnerRepoTokenRequest: {
+            alias: null | string;
+        };
+        RunnerUpdateFailure: {
+            /** Format: date-time */
+            at: string;
+            error: string;
+            version: string;
+        };
+        RunnerUsageLimits: {
+            fiveHour: null | components["schemas"]["RunnerUsageWindow"];
+            harness: string;
+            /** Format: date-time */
+            observedAt: string;
+            weekly: null | components["schemas"]["RunnerUsageWindow"];
+        };
+        RunnerUsageWindow: {
+            /** Format: date-time */
+            resetsAt: null | string;
+            /** Format: double */
+            usedPercent: number | string;
+        };
+        SetMemberRunnerRequest: {
+            /** Format: uuid */
+            runnerId: null | string;
+        };
+        SetRetroMoodRequest: {
+            /** Format: int32 */
+            score: number | string;
+        };
+        SetRetroReactionRequest: {
+            /** Format: uuid */
+            cardId: null | string;
+            emoji: null | string;
+            /** Format: uuid */
+            groupId: null | string;
+            /** @default true */
+            reacted: boolean;
+        };
+        SetRetroTimerRequest: {
+            /** Format: int32 */
+            seconds: null | number | string;
+            /** Format: uint32 */
+            version: number | string;
+        };
+        SetRetroVoteRequest: {
+            /** Format: uuid */
+            cardId: null | string;
+            /** Format: int32 */
+            count: number | string;
+            /** Format: uuid */
+            groupId: null | string;
+        };
         SprintCapacityMemberRequest: {
             /** Format: int32 */
             daysOff: number | string;
@@ -4912,6 +6452,29 @@ export interface components {
             keys: null | {
                 [key: string]: string;
             };
+        };
+        StartJiraImportRequest: {
+            apiToken: null | string;
+            email: null | string;
+            issueTypes: null | {
+                [key: string]: components["schemas"]["WorkItemType"];
+            };
+            jiraProjectKey: null | string;
+            siteUrl: null | string;
+            statuses: null | {
+                [key: string]: string;
+            };
+        };
+        StartRetroRequest: {
+            template?: null | string;
+            /** Format: uuid */
+            templateId?: null | string;
+        };
+        StartSprintRequest: {
+            /** Format: date */
+            endsOn: null | string;
+            /** Format: date */
+            startsOn: null | string;
         };
         TransitionRequest: {
             /** Format: uuid */
@@ -4927,6 +6490,10 @@ export interface components {
         TwoFactorProofRequest: {
             code: null | string;
             currentPassword: null | string;
+        };
+        UngroupRetroCardRequest: {
+            /** Format: uuid */
+            expectedGroupId: null | string;
         };
         UpdateAgentRequest: {
             displayName: null | string;
@@ -4949,14 +6516,28 @@ export interface components {
             bodyMarkdown: null | string;
         };
         UpdateFactorySettingsRequest: {
+            additionalRepositories?: null | components["schemas"]["ProjectRepositoryView"][];
             defaultAgentId: null | string;
             defaultBranch: null | string;
+            /** Format: uuid */
+            defaultRunnerId?: null | string;
             localPathHint: null | string;
+            multiRepoEnabled?: null | boolean;
+            primaryAlias?: null | string;
+            primaryWorkingDirectory?: null | string;
             repoFullName: null | string;
             /** Format: int16 */
             repoSource: number | string;
             /** Format: uint32 */
             version: number | string;
+        };
+        UpdateFleetRequest: {
+            enabled: null | boolean;
+            /** Format: int32 */
+            scaleAfterSeconds?: null | number | string;
+            /** Format: int32 */
+            scaleCooldownSeconds?: null | number | string;
+            scaleWebhookUrl?: null | string;
         };
         UpdateItemTemplateRequest: {
             defaultLabelIds: null | string[];
@@ -4985,6 +6566,12 @@ export interface components {
             /** Format: uint32 */
             version: number | string;
         };
+        UpdateOrgChatChannelRequest: {
+            modes: null | {
+                [key: string]: components["schemas"]["EmailNotificationMode"];
+            };
+            name: null | string;
+        };
         UpdateOrganizationRequest: {
             membersCanCreateProjects: null | boolean;
             name: null | string;
@@ -5007,6 +6594,8 @@ export interface components {
             onSuccessColumnId?: null | string;
             /** Format: uuid */
             onSuccessStateId?: null | string;
+            repositorySteps?: null | components["schemas"]["RepositoryStep"][];
+            requiredTags?: null | string[];
             /** Format: uint32 */
             version?: number | string;
             /** Format: uuid */
@@ -5030,6 +6619,40 @@ export interface components {
             version: number | string;
             visibility: null | components["schemas"]["ProjectVisibility"];
         };
+        UpdateRefinementSettingsRequest: {
+            agentId: null | string;
+            namingConventions: null | string;
+            platforms: null | string;
+            /** Format: uuid */
+            playbookId: null | string;
+            productDescription: null | string;
+            /** Format: uuid */
+            refinedStateId: null | string;
+            /** Format: uint32 */
+            version: number | string;
+            writingInstructions: null | string;
+        };
+        UpdateRetroSettingsRequest: {
+            hideCardsWhileWriting: null | boolean;
+            isAnonymous: null | boolean;
+            /** Format: int32 */
+            maxVotesPerTarget: null | number | string;
+            moodCheck?: null | boolean;
+            /** Format: uint32 */
+            version: number | string;
+            /** Format: int32 */
+            votesPerPerson: null | number | string;
+        };
+        UpdateRetroTemplateRequest: {
+            columns: null | string[];
+            /** Format: int32 */
+            maxVotesPerTarget: null | number | string;
+            name: null | string;
+            /** Format: uint32 */
+            version: number | string;
+            /** Format: int32 */
+            votesPerPerson: null | number | string;
+        };
         UpdateRuleRequest: {
             agentId?: null | string;
             enabled?: null | boolean;
@@ -5038,6 +6661,7 @@ export interface components {
             playbookId?: null | string;
             /** Format: uuid */
             requiredLabelId?: null | string;
+            requiredTags?: null | string[];
             /** Format: uuid */
             triggerStateId?: null | string;
             /** Format: uint32 */
@@ -5046,6 +6670,7 @@ export interface components {
         UpdateRunnerRequest: {
             disabled: null | boolean;
             name: null | string;
+            tags?: null | string[];
         };
         UpdateSavedViewRequest: {
             columns: null | string[];
@@ -5079,8 +6704,11 @@ export interface components {
             estimationUnit: null | components["schemas"]["EstimationUnit"];
             isDefault: null | boolean;
             name: null | string;
+            sprintCompletionSummary?: null | boolean;
+            sprintEndingReminder?: null | boolean;
             /** Format: int32 */
             sprintLengthDays: null | number | string;
+            sprintStartNotice?: null | boolean;
             timeZone: null | string;
             /** Format: uint32 */
             version: number | string;
@@ -5101,28 +6729,28 @@ export interface components {
             version: number | string;
         };
         UpdateWorkItemRequest: {
-            assigneeId: null | string;
+            assigneeId?: null | string;
             /** Format: double */
-            completedHours: null | number | string;
-            descriptionMarkdown: null | string;
+            completedHours?: null | number | string;
+            descriptionMarkdown?: null | string;
             /** Format: date */
-            dueDate: null | string;
+            dueDate?: null | string;
             /** Format: double */
-            estimateHours: null | number | string;
-            labelIds: null | string[];
+            estimateHours?: null | number | string;
+            labelIds?: null | string[];
             /** Format: uuid */
-            parentId: null | string;
+            parentId?: null | string;
             /** Format: double */
-            points: null | number | string;
-            priority: null | components["schemas"]["WorkItemPriority"];
+            points?: null | number | string;
+            priority?: null | components["schemas"]["WorkItemPriority"];
             /** Format: double */
-            remainingHours: null | number | string;
+            remainingHours?: null | number | string;
             /** Format: uuid */
-            stateId: null | string;
+            stateId?: null | string;
             /** Format: uuid */
-            teamId: null | string;
-            title: null | string;
-            type: null | components["schemas"]["WorkItemType"];
+            teamId?: null | string;
+            title?: null | string;
+            type?: null | components["schemas"]["WorkItemType"];
             /** Format: uint32 */
             version: number | string;
         };
@@ -5140,7 +6768,10 @@ export interface components {
         WikiPermissionSubjectKind: "team" | "user" | "projectRole";
         /** @enum {unknown} */
         WorkItemPriority: "none" | "low" | "medium" | "high" | "urgent" | null;
-        /** @enum {unknown} */
+        /**
+         * @default story
+         * @enum {unknown}
+         */
         WorkItemType: "epic" | "feature" | "story" | "task" | "bug";
         /** @enum {unknown} */
         WorkflowStateCategory: "proposed" | "active" | "resolved" | "completed" | "removed";
@@ -10468,6 +12099,664 @@ export interface operations {
             path: {
                 /** @example github */
                 provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getMeNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postMeNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectChatChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "deleteMeNotificationChannelsById:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postMeNotificationChannelsById:guidTest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                id: string;
             };
             cookie?: never;
         };
@@ -16226,6 +18515,8 @@ export interface operations {
             path: {
                 /** @example 11111111-1111-1111-1111-111111111111 */
                 agentId: string;
+                /** @example acme */
+                orgSlug: string;
             };
             cookie?: never;
         };
@@ -16391,6 +18682,8 @@ export interface operations {
             path: {
                 /** @example 11111111-1111-1111-1111-111111111111 */
                 agentId: string;
+                /** @example acme */
+                orgSlug: string;
             };
             cookie?: never;
         };
@@ -20049,6 +22342,982 @@ export interface operations {
             };
         };
     };
+    getOrgsByOrgSlugFleet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    putOrgsByOrgSlugFleet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFleetRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugFleetEnrollToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    deleteOrgsByOrgSlugFleetEnrollToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugFleetStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugFleetWebhookSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     getOrgsByOrgSlugInvitations: {
         parameters: {
             query?: never;
@@ -22049,6 +25318,8 @@ export interface operations {
                 page?: number | string;
                 /** @example example */
                 pageSize?: number | string;
+                /** @example example */
+                order?: string;
             };
             header?: never;
             path: {
@@ -22219,6 +25490,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @example acme */
+                orgSlug: string;
                 /** @example ACME-123 */
                 itemKey: string;
             };
@@ -22230,13 +25503,6 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description Created */
             201: {
                 headers: {
@@ -23073,6 +26339,171 @@ export interface operations {
         };
     };
     getOrgsByOrgSlugItemsByItemKeyDeletePreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example ACME-123 */
+                itemKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugItemsByItemKeyDuplicate: {
         parameters: {
             query?: never;
             header?: never;
@@ -24245,6 +27676,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @example acme */
+                orgSlug: string;
                 /** @example ACME-123 */
                 itemKey: string;
             };
@@ -24758,6 +28191,509 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MoveItemRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugItemsByItemKeyRefinement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example ACME-123 */
+                itemKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugItemsByItemKeyRefinement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example ACME-123 */
+                itemKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefineItemRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugItemsByItemKeyRefinementConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example ACME-123 */
+                itemKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRefinementRequest"];
             };
         };
         responses: {
@@ -27428,6 +31364,1161 @@ export interface operations {
             };
         };
     };
+    getOrgsByOrgSlugNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectChatChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "deleteOrgsByOrgSlugNotificationChannelsById:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "patchOrgsByOrgSlugNotificationChannelsById:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOrgChatChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugNotificationChannelsById:guidTest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugNotificationDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    putOrgsByOrgSlugNotificationDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutOrgNotificationDefaultsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     getOrgsByOrgSlugOverview: {
         parameters: {
             query?: never;
@@ -29586,7 +34677,10 @@ export interface operations {
     };
     postOrgsByOrgSlugProjectsByProjectKeyAttachments: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @example example */
+                purpose?: string;
+            };
             header?: never;
             path: {
                 /** @example AICTIQ */
@@ -29761,6 +34855,661 @@ export interface operations {
                 /** @example example */
                 level?: string;
             };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugProjectsByProjectKeyChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugProjectsByProjectKeyChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example acme */
+                orgSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskProjectChatRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    deleteOrgsByOrgSlugProjectsByProjectKeyChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugProjectsByProjectKeyChatAttachments: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -31746,6 +37495,831 @@ export interface operations {
             };
         };
     };
+    postOrgsByOrgSlugProjectsByProjectKeyImportJira: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartJiraImportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugProjectsByProjectKeyImportJiraConnect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JiraConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugProjectsByProjectKeyImportJiraPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JiraPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugProjectsByProjectKeyImportsJira: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "getOrgsByOrgSlugProjectsByProjectKeyImportsJiraByJobId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     "getOrgsByOrgSlugProjectsByProjectKeyImportsByJobId:guid": {
         parameters: {
             query?: never;
@@ -33256,6 +39830,499 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugProjectsByProjectKeyMemberRunners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugProjectsByProjectKeyMemberRunnersMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    putOrgsByOrgSlugProjectsByProjectKeyMemberRunnersByUserId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMemberRunnerRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -35229,6 +42296,175 @@ export interface operations {
             };
         };
     };
+    "putOrgsByOrgSlugProjectsByProjectKeyPlaybooksByPlaybookId:guidStages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                playbookId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutPlaybookStagesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     getOrgsByOrgSlugProjectsByProjectKeyPortfolio: {
         parameters: {
             query?: never;
@@ -35237,6 +42473,662 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugProjectsByProjectKeyRefinementSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    putOrgsByOrgSlugProjectsByProjectKeyRefinementSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRefinementSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugProjectsByProjectKeyRefinementSettingsStarterPlaybook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postOrgsByOrgSlugProjectsByProjectKeyRetroTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRetroTemplateRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -39542,6 +47434,171 @@ export interface operations {
             };
         };
     };
+    "getOrgsByOrgSlugProjectsByProjectKeyWikiRetrosByRetroId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     getOrgsByOrgSlugProjectsByProjectKeyWikiTree: {
         parameters: {
             query?: never;
@@ -40204,6 +48261,505 @@ export interface operations {
             };
         };
     };
+    getOrgsByOrgSlugRetroTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "deleteOrgsByOrgSlugRetroTemplatesByTemplateId:guid": {
+        parameters: {
+            query?: {
+                /** @example example */
+                version?: number | string;
+            };
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                templateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "patchOrgsByOrgSlugRetroTemplatesByTemplateId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                templateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRetroTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     "getOrgsByOrgSlugRetrosByRetroId:guid": {
         parameters: {
             query?: never;
@@ -40369,6 +48925,175 @@ export interface operations {
             };
         };
     };
+    "patchOrgsByOrgSlugRetrosByRetroId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRetroSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     "getOrgsByOrgSlugRetrosByRetroId:guidActions": {
         parameters: {
             query?: never;
@@ -40380,6 +49105,3544 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRetrosByRetroId:guidActions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRetroActionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "deleteOrgsByOrgSlugRetrosByRetroId:guidActionsByActionId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRetrosByRetroId:guidCards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddRetroCardRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "deleteOrgsByOrgSlugRetrosByRetroId:guidCardsByCardId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "patchOrgsByOrgSlugRetrosByRetroId:guidCardsByCardId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditRetroCardRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRetrosByRetroId:guidCardsByCardId:guidGroup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupRetroCardRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRetrosByRetroId:guidCardsByCardId:guidUngroup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UngroupRetroCardRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "putOrgsByOrgSlugRetrosByRetroId:guidColumns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceRetroColumnsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRetrosByRetroId:guidComments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddRetroCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "deleteOrgsByOrgSlugRetrosByRetroId:guidCommentsByCommentId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                commentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "getOrgsByOrgSlugRetrosByRetroId:guidDiscussion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "getOrgsByOrgSlugRetrosByRetroId:guidExport": {
+        parameters: {
+            query?: {
+                /** @example example */
+                format?: string;
+            };
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRetrosByRetroId:guidFacilitator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandOffRetroRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "patchOrgsByOrgSlugRetrosByRetroId:guidGroupsByGroupId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameRetroGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "getOrgsByOrgSlugRetrosByRetroId:guidMood": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "putOrgsByOrgSlugRetrosByRetroId:guidMood": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRetroMoodRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRetrosByRetroId:guidPhase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveRetroPhaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "putOrgsByOrgSlugRetrosByRetroId:guidReactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRetroReactionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRetrosByRetroId:guidSummary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "putOrgsByOrgSlugRetrosByRetroId:guidTimer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRetroTimerRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "putOrgsByOrgSlugRetrosByRetroId:guidVotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                retroId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRetroVoteRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -40873,6 +53136,492 @@ export interface operations {
                 "application/json": components["schemas"]["CreateRunnerRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugRunnersChoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugRunnersElsewhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugRunnersLoad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -41530,17 +54279,216 @@ export interface operations {
         parameters: {
             query?: {
                 /** @example example */
-                project?: string;
+                Project?: string;
                 /** @example example */
-                agent?: string;
+                Agent?: string;
                 /** @example example */
-                status?: string;
+                Status?: string;
                 /** @example example */
-                item?: string;
+                Item?: string;
+                /** @example example */
+                Kind?: string;
+                /** @example example */
+                Playbook?: string;
+                /** @example example */
+                Runner?: string;
+                /** @example example */
+                From?: string;
+                /** @example example */
+                To?: string;
+                /** @example example */
+                Failure?: string;
                 /** @example example */
                 page?: number | string;
                 /** @example example */
                 pageSize?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    getOrgsByOrgSlugRunsStats: {
+        parameters: {
+            query?: {
+                /** @example example */
+                Project?: string;
+                /** @example example */
+                Agent?: string;
+                /** @example example */
+                Status?: string;
+                /** @example example */
+                Item?: string;
+                /** @example example */
+                Kind?: string;
+                /** @example example */
+                Playbook?: string;
+                /** @example example */
+                Runner?: string;
+                /** @example example */
+                From?: string;
+                /** @example example */
+                To?: string;
+                /** @example example */
+                Failure?: string;
+                /** @example example */
+                groupBy?: string;
+                /** @example example */
+                tz?: string;
             };
             header?: never;
             path?: never;
@@ -42031,6 +54979,173 @@ export interface operations {
             };
         };
     };
+    "postOrgsByOrgSlugRunsByRunId:guidContinue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example acme */
+                orgSlug: string;
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     "getOrgsByOrgSlugRunsByRunId:guidLog": {
         parameters: {
             query?: {
@@ -42039,6 +55154,340 @@ export interface operations {
                 /** @example example */
                 pageSize?: number | string;
             };
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRunsByRunId:guidReschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleRunRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "postOrgsByOrgSlugRunsByRunId:guidStartNow": {
+        parameters: {
+            query?: never;
             header?: never;
             path: {
                 /** @example 11111111-1111-1111-1111-111111111111 */
@@ -42371,6 +55820,171 @@ export interface operations {
         };
     };
     "getOrgsByOrgSlugSprintsBySprintId:guid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                sprintId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "deleteOrgsByOrgSlugSprintsBySprintId:guid": {
         parameters: {
             query?: never;
             header?: never;
@@ -43552,7 +57166,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["ReopenSprintRequest"];
+                "application/json": null | components["schemas"]["ReopenSprintRequest"];
             };
         };
         responses: {
@@ -44039,6 +57653,175 @@ export interface operations {
             };
         };
     };
+    "postOrgsByOrgSlugSprintsBySprintId:guidRetro": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                sprintId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["StartRetroRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     "postOrgsByOrgSlugSprintsBySprintId:guidStart": {
         parameters: {
             query?: never;
@@ -44049,7 +57832,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["StartSprintRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -44209,6 +57996,8 @@ export interface operations {
             query?: {
                 /** @example example */
                 stateIds?: string;
+                /** @example example */
+                columns?: string;
             };
             header?: never;
             path: {
@@ -44737,6 +58526,171 @@ export interface operations {
                 "application/json": components["schemas"]["UpdateBoardRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    "getOrgsByOrgSlugTeamsByTeamId:guidRetroTemplates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -47556,6 +61510,171 @@ export interface operations {
             };
         };
     };
+    "postOrgsByOrgSlugWikiPagesByPageId:guidDuplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                pageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     "postOrgsByOrgSlugWikiPagesByPageId:guidMove": {
         parameters: {
             query?: never;
@@ -48409,6 +62528,334 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postRunnerDeregister: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
+    postRunnerEnroll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RunnerEnrollRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -49564,6 +64011,175 @@ export interface operations {
             };
         };
     };
+    "postRunnerRunsByRunId:guidRelease": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 11111111-1111-1111-1111-111111111111 */
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RunnerReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 400,
+                     *       "title": "Invalid request",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/invalid-request"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description Authentication is required or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 401,
+                     *       "title": "Unauthorized",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/unauthorized"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The credential lacks the required organization role or token scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 403,
+                     *       "title": "Forbidden",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/forbidden"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The requested resource does not exist or is not visible to this caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 404,
+                     *       "title": "Not found",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/not-found"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The resource changed since the supplied version, or a domain conflict exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 409,
+                     *       "title": "Conflict",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/conflict"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+            /** @description The rate limit was exceeded; retry after the current one-minute window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": 429,
+                     *       "title": "Too many requests",
+                     *       "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                     *       "type": "https://aictiq.com/problems/too-many-requests"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        detail?: null | string;
+                        instance?: null | string;
+                        /** Format: int32 */
+                        status?: null | number | string;
+                        title?: null | string;
+                        type?: null | string;
+                    };
+                };
+            };
+        };
+    };
     "postRunnerRunsByRunId:guidRepoToken": {
         parameters: {
             query?: never;
@@ -49574,7 +64190,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RunnerRepoTokenRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
