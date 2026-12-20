@@ -225,6 +225,38 @@ rules: while cards are hidden it holds only your own cards and how many others t
 before Discuss it has no vote totals. A cell that starts like a spreadsheet formula (`=`, `+`,
 `-`, `@`) is written with a leading apostrophe, so it opens as text.
 
+## Share the summary
+
+When the retro is done, Aictiq writes a summary page to the project's wiki, under a top-level
+page called **Retros** that it makes the first time (you can rename or move it; new summaries
+still go there). The page is called `Retro: {sprint} ({team})` and holds:
+
+- the team, the sprint's dates, the facilitator, when the retro was done, how many cards it had
+  (and whether they were anonymous), and the mood result when the retro shows one;
+- the sprint's numbers from the sprint report: committed, completed, carried over or still
+  open, added and removed after the start, cancelled (in points too when the team estimates in
+  points);
+- the five topics with the most votes, each with its cards' text;
+- the actions, with their state, owner and due date;
+- a link back to the retro.
+
+The page never says who wrote a card, in an anonymous retro or not. A **Wiki summary** link at
+the top of the done retro opens it; it appears a moment after the retro closes.
+
+There is one page per retro. Adding or unlinking an action after the retro is done rewrites it,
+as a new revision of the same page. When something else has changed, such as an action's owner
+or state, the facilitator can choose **Update summary** to rewrite the page from the retro as it
+is now; if nothing changed, no revision is added. A rewrite replaces any edit made to the page
+by hand, so add your own notes on another page.
+
+The retro can also be announced in your organization's shared chat channels (Slack, Discord or
+Telegram). An admin turns on **Retro completed** for a channel in the organization's
+notification settings; it is off until then. The message says which sprint and team, how many
+cards, topics and actions (and how many actions are open), the mood average when there is one,
+and links to the retro. It never carries card text, group titles or names, because people
+outside the project may be in the channel. It is sent once, when the retro is done; updating the
+summary later does not send it again.
+
 ## Let agents read the outcome
 
 Coding agents connected to Aictiq can read a retro's board and ranking (`get_retro`) and its

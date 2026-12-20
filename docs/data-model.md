@@ -82,7 +82,7 @@ parent, a Feature belongs to an Epic, a Task to a Story or Bug.
 
 | Table | Holds |
 | --- | --- |
-| `pages` | tree per project, slug unique per parent, current revision, search vector; `parent_id` cascades, so deleting a page deletes its subtree |
+| `pages` | tree per project, slug unique per parent, current revision, search vector; `parent_id` cascades, so deleting a page deletes its subtree. `is_retros_section` marks the project's one Retros page (`ux_pages_project_id_retros_section`, partial); `source_retro_id` is the done retro a page summarises, one page per retro (`ux_pages_source_retro` on `(organization_id, project_id, source_retro_id)`, partial). No foreign key to the retro: the Wiki module does not reference WorkItems, and a page outlives its retro as an ordinary page. An archive carries `is_retros_section` but not `source_retro_id` |
 | `page_revisions` | append-only; DELETE only while the delete-subtree function holds its flag |
 | `page_item_links` | page ↔ work item, at a revision |
 | `page_permissions` | team, user or project-role grants; absence inherits from the parent, then the project |
