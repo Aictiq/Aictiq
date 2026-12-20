@@ -28,8 +28,9 @@ public sealed record SetRetroTimerRequest(int? Seconds, uint Version);
 /// <param name="HideCardsWhileWriting">Whether each person sees only their own cards while writing. Setup phase only.</param>
 /// <param name="VotesPerPerson">How many votes each person has, 1 to 20. Before voting starts only.</param>
 /// <param name="MaxVotesPerTarget">The most votes one person puts on one card or group, 1 to <c>VotesPerPerson</c>. Before voting starts only.</param>
+/// <param name="MoodCheck">Whether the retro opens with a mood check (<see cref="RetroMoodEndpoints"/>). Setup phase only; turning it off clears the scores.</param>
 public sealed record UpdateRetroSettingsRequest(bool? IsAnonymous, bool? HideCardsWhileWriting, int? VotesPerPerson, int? MaxVotesPerTarget,
-    uint Version);
+    uint Version, bool? MoodCheck = null);
 public sealed record AddRetroCardRequest(Guid ColumnId, string? Text);
 public sealed record EditRetroCardRequest(string? Text, uint Version);
 /// <summary>
@@ -95,6 +96,7 @@ public static class RetroEndpoints
         api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(BuiltInRetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         api.MapRetroExportEndpoints();
+        api.MapRetroMoodEndpoints();
         return api;
     }
 
@@ -261,8 +263,8 @@ public static class RetroEndpoints
     }
 
     /// <summary>
-    /// The facilitator's settings. Anonymity and hiding cards while writing are chosen in Setup
-    /// only, before anyone writes, so nobody writes a card expecting one rule and gets another.
+    /// The facilitator's settings. Anonymity, hiding cards while writing and the mood check are
+    /// chosen in Setup only, before anyone writes, so nobody writes a card expecting one rule and gets another.
     /// The vote limits can change until voting starts, so no vote is ever cast under other
     /// limits than the rest. Sending a setting's current value is no change, and allowed in any
     /// phase but Done.
@@ -278,6 +280,10 @@ public static class RetroEndpoints
         var privacyChanges = anonymous != retro.IsAnonymous || hide != retro.HideCardsWhileWriting;
         if (RetroAccess.PhaseRefusal(retro, !privacyChanges || retro.Phase == RetroPhase.Setup,
             "Anonymity and hiding cards while writing can only change before writing starts.") is { } late) return late;
+        var moodCheck = request.MoodCheck ?? retro.MoodCheck;
+        var moodChanges = moodCheck != retro.MoodCheck;
+        if (RetroAccess.PhaseRefusal(retro, !moodChanges || retro.Phase == RetroPhase.Setup,
+            "The mood check can only be turned on or off before writing starts.") is { } moodLate) return moodLate;
         var perPerson = request.VotesPerPerson ?? retro.VotesPerPerson;
         var perTarget = request.MaxVotesPerTarget ?? retro.MaxVotesPerTarget;
         var limitsChange = perPerson != retro.VotesPerPerson || perTarget != retro.MaxVotesPerTarget;
@@ -289,13 +295,15 @@ public static class RetroEndpoints
             return Invalid("maxVotesPerTarget", "The most votes on one card or group is 1 to the votes each person has.");
         if (retro.Version != request.Version) return Stale();
 
-        if (privacyChanges || limitsChange)
+        if (privacyChanges || limitsChange || moodChanges)
         {
             retro.IsAnonymous = anonymous;
             retro.HideCardsWhileWriting = hide;
             retro.VotesPerPerson = (short)perPerson;
             retro.MaxVotesPerTarget = (short)perTarget;
-            await SaveRetroAsync(db, retro, request.Version, clock, ct);
+            retro.MoodCheck = moodCheck;
+            if (moodChanges && !moodCheck) await RetroMoodEndpoints.SaveTurningOffAsync(db, retro, request.Version, clock, ct);
+            else await SaveRetroAsync(db, retro, request.Version, clock, ct);
         }
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
     }
