@@ -22,6 +22,8 @@ import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroDiscussList from '@/components/retros/RetroDiscussList.vue'
 import RetroExportLinks from '@/components/retros/RetroExportLinks.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
+import RetroMoodPrompt from '@/components/retros/RetroMoodPrompt.vue'
+import RetroMoodResults from '@/components/retros/RetroMoodResults.vue'
 import RetroPhaseBar from '@/components/retros/RetroPhaseBar.vue'
 import RetroPreviousActions from '@/components/retros/RetroPreviousActions.vue'
 import RetroPrivacySettings from '@/components/retros/RetroPrivacySettings.vue'
@@ -210,6 +212,13 @@ function changed(updated: RetroBoard) {
         >
           {{ readOnly }}
         </p>
+        <!-- The mood check: scored while it is open, its result once grouping starts. -->
+        <RetroMoodPrompt
+          v-if="retro.moodCheck && (retro.phase === 'setup' || retro.phase === 'write')"
+          :slug="slug"
+          :retro="retro"
+        />
+        <RetroMoodResults v-else-if="retro.moodCheck" :slug="slug" :retro-id="retro.id" />
         <!-- The facts sit beside the board on a wide screen and under it on a narrow one. -->
         <div class="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_17rem]">
           <div class="min-w-0">

@@ -72,6 +72,7 @@ const board = (phase: RetroPhase): RetroBoard => ({
   facilitator: fay,
   isAnonymous: false,
   hideCardsWhileWriting: true,
+  moodCheck: false,
   voting: { votesPerPerson: 5, maxPerTarget: 3, remaining: 5, totalsVisible: phase === 'done' },
   timer: null,
   serverNow: '2030-01-14T10:00:00Z',

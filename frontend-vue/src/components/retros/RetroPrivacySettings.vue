@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useQueryClient } from '@tanstack/vue-query'
 
+import { retroMoodKey } from '@/api/retroMood'
 import { updateRetroSettings, type RetroBoard, type RetroSettings } from '@/api/retros'
 import { useToast } from '@/composables/useToast'
 import { ConflictError } from '@/utils/api'
 
 /**
- * The facilitator's two privacy choices, made in Prepare and fixed once writing starts, so
- * nobody writes a card under one rule and has it shown under another.
+ * The facilitator's privacy choices, made in Prepare and fixed once writing starts, so nobody
+ * writes a card (or scores the sprint) under one rule and has it shown under another.
  */
 const props = defineProps<{ slug: string; retro: RetroBoard }>()
 const emit = defineEmits<{ changed: [retro: RetroBoard]; stale: [] }>()
 const toast = useToast()
+const client = useQueryClient()
 const busy = ref(false)
-type PrivacySetting = keyof Pick<RetroSettings, 'isAnonymous' | 'hideCardsWhileWriting'>
+type PrivacySetting = keyof Pick<
+  RetroSettings,
+  'isAnonymous' | 'hideCardsWhileWriting' | 'moodCheck'
+>
 
 const options: { key: PrivacySetting; label: string; description: string }[] = [
   {
@@ -26,6 +32,12 @@ const options: { key: PrivacySetting; label: string; description: string }[] = [
     key: 'isAnonymous',
     label: 'Anonymous cards',
     description: 'Cards never show who wrote them, to anyone, their authors included.',
+  },
+  {
+    key: 'moodCheck',
+    label: 'Mood check',
+    description:
+      'Everyone scores the sprint 1 to 5 before grouping starts. Nobody sees a score, only the team’s average once at least 3 people have scored. Turning it off clears the scores.',
   },
 ]
 
@@ -41,6 +53,9 @@ async function toggle(key: PrivacySetting) {
         props.retro.version,
       ),
     )
+    // Turning the check off clears the scores; on, it starts empty.
+    if (key === 'moodCheck')
+      void client.invalidateQueries({ queryKey: retroMoodKey(props.slug, props.retro.id) })
   } catch (error) {
     if (error instanceof ConflictError) emit('stale')
     toast.error(error, 'The setting could not be changed.')
@@ -51,7 +66,7 @@ async function toggle(key: PrivacySetting) {
 </script>
 
 <template>
-  <section class="px-4 pt-4" aria-label="Card privacy" data-testid="retro-privacy-settings">
+  <section class="px-4 pt-4" aria-label="Privacy" data-testid="retro-privacy-settings">
     <ul class="max-w-xl space-y-3">
       <li v-for="option in options" :key="option.key" class="flex items-start gap-3">
         <button

@@ -94,6 +94,7 @@ const voting = (
   facilitator: person,
   isAnonymous: true,
   hideCardsWhileWriting: true,
+  moodCheck: false,
   voting: { votesPerPerson: 5, maxPerTarget: 3, remaining: 4, totalsVisible: false },
   timer: null,
   serverNow: '2030-01-01T00:00:00Z',
