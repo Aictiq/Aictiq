@@ -236,6 +236,10 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
             previous is null ? [] : await ActionViewsAsync(previous.Id, actionId: null, openOnly: true, ct));
     }
 
+    /// <summary>The retro's own actions, oldest first, as <see cref="ActionsAsync"/> shows them, without the previous retro's.</summary>
+    public Task<List<RetroActionView>> ActionListAsync(Retro retro, CancellationToken ct) =>
+        ActionViewsAsync(retro.Id, actionId: null, openOnly: false, ct);
+
     /// <summary>One of the retro's actions, as <see cref="ActionsAsync"/> shows it.</summary>
     public async Task<RetroActionView> ActionAsync(Retro retro, Guid actionId, CancellationToken ct) =>
         (await ActionViewsAsync(retro.Id, actionId, openOnly: false, ct)).Single();
