@@ -664,18 +664,31 @@ describe('writing cards', () => {
     wrapper.unmount()
   })
 
-  it('lets the facilitator reveal the cards, and nobody else', async () => {
+  it('lets the facilitator reveal hidden cards from the phase bar, and nobody else', async () => {
     vi.mocked(moveRetroPhase).mockResolvedValue(
       writing({ phase: 'group', version: 8, viewer: board().viewer }),
     )
     const wrapper = await render(writing())
+    const bar = (w: typeof wrapper) =>
+      w.findAll('[data-testid="retro-phase-bar"] button').map((b) => b.text())
 
-    await wrapper.find('[data-testid="retro-reveal"]').trigger('click')
+    expect(bar(wrapper)).toContain('Reveal cards')
+    expect(bar(wrapper)).not.toContain('Next: Group')
+    await wrapper
+      .findAll('[data-testid="retro-phase-bar"] button')
+      .find((b) => b.text() === 'Reveal cards')!
+      .trigger('click')
     await flushPromises()
     expect(moveRetroPhase).toHaveBeenCalledWith('acme', 'r1', 'group', 7)
-    expect(wrapper.find('[data-testid="retro-reveal"]').exists()).toBe(false)
+    expect(bar(wrapper)).toContain('Next: Vote')
     expect(wrapper.find('[data-testid="retro-card-composer"]').exists()).toBe(false)
     wrapper.unmount()
+
+    // Cards shown while writing have nothing to reveal: an ordinary step.
+    const shown = await render(writing({ hideCardsWhileWriting: false }))
+    expect(bar(shown)).toContain('Next: Group')
+    expect(bar(shown)).not.toContain('Reveal cards')
+    shown.unmount()
 
     const guest = await render(
       writing({
@@ -687,7 +700,7 @@ describe('writing cards', () => {
         },
       }),
     )
-    expect(guest.find('[data-testid="retro-reveal"]').exists()).toBe(false)
+    expect(bar(guest)).toEqual([])
     expect(guest.find('[data-testid="retro-card-composer"]').exists()).toBe(false)
     guest.unmount()
   })

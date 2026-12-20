@@ -30,6 +30,12 @@ const confirming = ref<RetroPhase | null>(null)
 
 const current = computed(() => retroPhaseOrder.indexOf(props.retro.phase))
 const next = computed(() => nextRetroPhase(props.retro.phase))
+// Leaving Write is when hidden cards show, so with hiding on the step says exactly that.
+const nextLabel = computed(() =>
+  props.retro.phase === 'write' && props.retro.hideCardsWhileWriting
+    ? 'Reveal cards'
+    : `Next: ${next.value ? retroPhaseLabels[next.value] : ''}`,
+)
 const controls = computed(
   () =>
     props.retro.viewer.isFacilitator &&
@@ -116,7 +122,7 @@ async function move(phase: RetroPhase) {
       </li>
     </ol>
     <Button v-if="controls && next" size="sm" :disabled="busy" @click="choose(next)">
-      Next: {{ retroPhaseLabels[next] }}
+      {{ nextLabel }}
     </Button>
 
     <Dialog

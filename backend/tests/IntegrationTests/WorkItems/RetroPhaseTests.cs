@@ -91,7 +91,12 @@ public sealed class RetroPhaseTests(PostgresFixture postgres, GarageFixture gara
     [Fact]
     public async Task done_refuses_every_write_but_handing_the_facilitator_role_on()
     {
-        var retro = await MovedAsync(await NewRetroAsync(), RetroPhase.Discuss);
+        var retro = await MovedAsync(await NewRetroAsync(), RetroPhase.Write);
+        var added = await Client.PostAsJsonAsync($"{Org}/retros/{retro.Id}/cards", new AddRetroCardRequest(retro.Columns[0].Id, "Kept as written"),
+            ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        var card = (await added.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!.Columns[0].Cards.Single();
+        retro = await MovedAsync(retro, RetroPhase.Discuss);
         retro = (await (await TimerAsync(retro.Id, 300, retro.Version)).Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!;
         retro = await MovedAsync(retro, RetroPhase.Done);
         Assert.Null(retro.Timer);
@@ -105,12 +110,22 @@ public sealed class RetroPhaseTests(PostgresFixture postgres, GarageFixture gara
             ("phase", await Client.PostAsJsonAsync($"{Org}/retros/{retro.Id}/phase", new MoveRetroPhaseRequest(RetroPhase.Done, retro.Version), ApiTestContext.Json, CancellationToken)),
             ("columns", await Client.PutAsJsonAsync($"{Org}/retros/{retro.Id}/columns",
                 new ReplaceRetroColumnsRequest([.. retro.Columns.Select(x => new RetroColumnInput(x.Id, x.Name))], retro.Version), ApiTestContext.Json, CancellationToken)),
+            ("settings", await Client.PatchAsJsonAsync($"{Org}/retros/{retro.Id}", new UpdateRetroSettingsRequest(true, false, retro.Version), ApiTestContext.Json, CancellationToken)),
+            ("unchanged settings", await Client.PatchAsJsonAsync($"{Org}/retros/{retro.Id}", new UpdateRetroSettingsRequest(retro.IsAnonymous, null, retro.Version),
+                ApiTestContext.Json, CancellationToken)),
+            ("add card", await Client.PostAsJsonAsync($"{Org}/retros/{retro.Id}/cards", new AddRetroCardRequest(retro.Columns[0].Id, "Too late"),
+                ApiTestContext.Json, CancellationToken)),
+            ("edit card", await Client.PatchAsJsonAsync($"{Org}/retros/{retro.Id}/cards/{card.Id}", new EditRetroCardRequest("Too late", card.Version),
+                ApiTestContext.Json, CancellationToken)),
+            ("delete card", await Client.DeleteAsync($"{Org}/retros/{retro.Id}/cards/{card.Id}", CancellationToken)),
         })
         {
             Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{write}: {response.StatusCode}");
             Assert.Contains("retro-done", await response.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
         }
-        Assert.Equal(retro.Version, (await GetAsync(retro.Id)).Version);
+        var after = await GetAsync(retro.Id);
+        Assert.Equal(retro.Version, after.Version);
+        Assert.Equal(("Kept as written", 1), (after.Columns[0].Cards.Single().Text, after.Columns.Sum(x => x.CardCount)));
 
         // Whoever follows the actions up can still take the retro over.
         var member = await JoinWithIdAsync(OrgRole.Member);

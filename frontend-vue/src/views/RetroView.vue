@@ -18,7 +18,6 @@ import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
 import RetroPhaseBar from '@/components/retros/RetroPhaseBar.vue'
 import RetroPrivacySettings from '@/components/retros/RetroPrivacySettings.vue'
-import RetroRevealButton from '@/components/retros/RetroRevealButton.vue'
 import RetroTimer from '@/components/retros/RetroTimer.vue'
 import { Badge } from '@/components/ui/badge'
 import AppShell from '@/components/shell/AppShell.vue'
@@ -86,13 +85,6 @@ const preparing = computed(
     retro.value.viewer.canParticipate,
 )
 
-// Ending the writing is the facilitator's; the full phase controls come with the phase bar.
-const canReveal = computed(
-  () =>
-    retro.value?.phase === 'write' &&
-    retro.value.viewer.isFacilitator &&
-    retro.value.viewer.canParticipate,
-)
 // Hiding only matters until the cards are revealed.
 const hidingCards = computed(
   () =>
@@ -208,21 +200,13 @@ function changed(updated: RetroBoard) {
               title="Getting ready"
               :description="waiting"
             />
-            <div
-              v-if="retro.phase === 'write' && (retro.viewer.canParticipate || canReveal)"
-              class="flex flex-wrap items-center justify-between gap-3 px-4 pt-4"
+            <p
+              v-if="retro.phase === 'write' && retro.viewer.canParticipate"
+              class="text-muted-foreground px-4 pt-4 text-sm"
+              data-testid="retro-writing-hint"
             >
-              <p class="text-muted-foreground text-sm" data-testid="retro-writing-hint">
-                {{ writingHint }}
-              </p>
-              <RetroRevealButton
-                v-if="canReveal"
-                :slug="slug"
-                :retro="retro"
-                @changed="changed"
-                @stale="query.refetch()"
-              />
-            </div>
+              {{ writingHint }}
+            </p>
             <RetroCardsBoard
               :slug="slug"
               :retro="retro"

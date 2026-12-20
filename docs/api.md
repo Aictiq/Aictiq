@@ -261,8 +261,9 @@ retro-phase` before or after it). A card has 1 to 500 characters of text (trimme
 in one of the retro's own columns; anything else is a `422`. Only a card's author can edit or
 delete it, until the retro moves on from `write`; for anyone else, the facilitator and admins
 included, the card does not exist (`404`). Editing is a compare-and-swap on the card's
-`version`. The facilitator chooses two settings, in `setup` only (`409 retro-phase` later,
-unless the value sent is the current one; `403` for anyone else):
+`version`. Once the retro is `done`, every card write is a `409 retro-done`. The facilitator
+chooses two settings, in `setup` only (`409 retro-phase` later, unless the value sent is the
+current one; `409 retro-done` in any case once done; `403` for anyone else):
 
 - `hideCardsWhileWriting`, on by default: while writing, each person's board holds only their
   own cards, and `cardCount` per column is the only sign of everyone else's. Moving to
