@@ -219,8 +219,12 @@ organization is read-only).
 | Method | Path | |
 |---|---|---|
 | `GET` | `/api/v1/orgs/{slug}/retro-templates` | `[{ key, name, columns }]`: the built-in templates, `went-well` (the default) first, then `start-stop-continue`, `mad-sad-glad` and `four-ls`. |
-| `POST` | `/api/v1/orgs/{slug}/sprints/{sprintId}/retro` | `{ template? }`, body optional. `201` with the new board, or `200` with the existing one: starting again, even concurrently, opens the sprint's retro. A planned sprint is a `409`; an unknown template a `422`. |
+| `POST` | `/api/v1/orgs/{slug}/sprints/{sprintId}/retro` | `{ template?, templateId? }`, body optional: a built-in template's key, or the id of a saved template of the sprint's team or project. `201` with the new board, or `200` with the existing one: starting again, even concurrently, opens the sprint's retro. A planned sprint is a `409`; an unknown template, a template of another team or project, or both fields at once a `422`. |
 | `GET` | `/api/v1/orgs/{slug}/sprints/{sprintId}/retro` | The sprint's retro, as `GET .../retros/{retroId}` returns it; `404` when the sprint has none or the caller cannot see it. |
+| `GET` | `/api/v1/orgs/{slug}/teams/{teamId}/retro-templates` | `{ templates: [{ id, key, scope, teamId, name, columns, votesPerPerson, maxVotesPerTarget, canManage, version }], canCreateTeamTemplate, canCreateProjectTemplate }`: what the team's retros can start from. `scope` is `builtIn` (with a `key`, no `id` or `version`), `team` or `project`; built-in ones first, then the team's, then the project's, each by name. |
+| `POST` | `/api/v1/orgs/{slug}/projects/{key}/retro-templates` | `{ teamId?, name, columns, votesPerPerson?, maxVotesPerTarget? }`: saves a template for one team of the project, or for every team when `teamId` is absent. `201` with the template. |
+| `PATCH` | `/api/v1/orgs/{slug}/retro-templates/{templateId}` | `{ name?, columns?, votesPerPerson?, maxVotesPerTarget?, version }`: an absent field stays as it is; its team or project never changes. Returns the template. |
+| `DELETE` | `/api/v1/orgs/{slug}/retro-templates/{templateId}?version=` | Deletes the template; retros started from it keep their columns. `204`. |
 | `GET` | `/api/v1/orgs/{slug}/teams/{teamId}/retros` | `[{ id, sprintId, sprintName, sprintStartsOn, sprintEndsOn, phase, facilitator, cardCount, actionCount, openActionCount, createdAt, completedAt }]`, newest sprint first. `openActionCount` counts the actions whose item is not completed or removed, when the list is read; `completedAt` is null until `done`. |
 | `GET` | `/api/v1/orgs/{slug}/retros/{retroId}` | The board. |
 | `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/export?format=md\|csv` | The caller's board as a file to download (`Content-Disposition: attachment`), Markdown (`text/markdown`, the default) or CSV (`text/csv`, UTF-8 with a byte order mark). Another `format` is a `422`. |
@@ -249,8 +253,18 @@ Admin or the team's lead can hand the role on, in any phase; anyone else gets `4
 facilitator must be a person (not an agent) who is a Member of the project, or the request is
 a `422`. A stale `version` is a `409`.
 
-**Columns and phases.** A retro starts with its own copy of a template's columns, so changing
-a template never changes an existing retro. Only the facilitator changes the columns or the
+**Templates.** Anyone who can see the project lists a team's templates; anyone else gets
+`404`, for a template's `PATCH` and `DELETE` too. A team's templates are managed by whoever
+manages the team, a project Admin or the team's lead; a project-wide one by a project Admin;
+anyone else gets `403`. A `teamId` that is not a team of the project is a `422`. A template
+has a name of 1 to 80 characters (trimmed), unique in its team or, without a team, in its
+project, ignoring case (`409` when taken), the column rules below and the vote limits of
+`PATCH .../retros/{retroId}` (5 and 3 when absent); anything else is a `422`. `PATCH` and
+`DELETE` need the `version` the caller read (`422` when `DELETE` has none, `409` when stale),
+and an archived project or a read-only organization refuses every change with `409`.
+
+**Columns and phases.** A retro starts with its own copy of a template's columns (and a saved
+template's vote limits), so changing a template never changes an existing retro. Only the facilitator changes the columns or the
 phase (`403` for anyone else). A retro has 2 to 6 columns, each named with 1 to 60
 characters (trimmed), no two with the same name; anything else is a `422`. The database
 enforces the 2 to 6 count too and answers `409` if a race ever got past the endpoint.

@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { getSubscription } from '@/api/billing'
 import { getProject, hasProjectRole } from '@/api/projects'
 import { listRetros, retrosKey, startRetro, type RetroSummary } from '@/api/retros'
+import type { RetroTemplateChoice } from '@/api/retroTemplates'
 import type { Sprint } from '@/api/sprints'
 import { useToast } from '@/composables/useToast'
 import { retroPath } from '@/router/paths'
@@ -64,11 +65,11 @@ export function useSprintRetros(
     choosing.value = sprint
   }
 
-  async function start(sprint: Pick<Sprint, 'id'>, template: string) {
+  async function start(sprint: Pick<Sprint, 'id'>, choice: RetroTemplateChoice) {
     if (starting.value) return
     starting.value = sprint.id
     try {
-      const retro = await startRetro(toValue(slug), sprint.id, template)
+      const retro = await startRetro(toValue(slug), sprint.id, choice)
       choosing.value = null
       client.setQueryData(['retro', toValue(slug), retro.id], retro)
       void client.invalidateQueries({ queryKey: retrosKey(toValue(slug), toValue(teamId)) })

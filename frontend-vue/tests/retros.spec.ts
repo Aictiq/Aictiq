@@ -13,7 +13,6 @@ import {
   editRetroCard,
   getRetro,
   listRetros,
-  listRetroTemplates,
   moveRetroPhase,
   replaceRetroColumns,
   startRetro,
@@ -22,7 +21,6 @@ import {
   type RetroCard,
   type RetroSummary,
 } from '@/api/retros'
-import RetroStartDialog from '@/components/retros/RetroStartDialog.vue'
 import { RETRO_THROTTLE_MS, useProjectRealtime } from '@/composables/useProjectRealtime'
 import { useSprintRetros } from '@/composables/useSprintRetros'
 import { canMoveRetro, hiddenCardCount, retroColumnsProblem } from '@/lib/retro'
@@ -49,7 +47,6 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   listRetroActions: vi.fn(async () => ({ actions: [], previousRetro: null, previous: [] })),
   listRetros: vi.fn(),
   startRetro: vi.fn(),
-  listRetroTemplates: vi.fn(),
   replaceRetroColumns: vi.fn(),
   moveRetroPhase: vi.fn(),
   updateRetroSettings: vi.fn(),
@@ -355,10 +352,10 @@ describe('sprint screens and their retros', () => {
 
     api.choose({ id: 's-done', name: 'Sprint 8' })
     expect(api.choosing.value?.id).toBe('s-done')
-    await api.start({ id: 's-done' }, 'mad-sad-glad')
+    await api.start({ id: 's-done' }, { template: 'mad-sad-glad' })
     await flushPromises()
 
-    expect(startRetro).toHaveBeenCalledWith('acme', 's-done', 'mad-sad-glad')
+    expect(startRetro).toHaveBeenCalledWith('acme', 's-done', { template: 'mad-sad-glad' })
     expect(api.choosing.value).toBeNull()
     expect(appRouter.currentRoute.value.path).toBe('/o/acme/p/WEB/teams/t1/retros/r9')
     expect(client.getQueryData(['retro', 'acme', 'r9'])).toMatchObject({ id: 'r9' })
@@ -512,33 +509,6 @@ describe('preparing a retro', () => {
     expect(wrapper.findAll('[data-testid="retro-column"]').map((c) => c.find('h2').text())).toEqual(
       ['Went well', 'To improve', 'Actions'],
     )
-    wrapper.unmount()
-  })
-})
-
-describe('the start dialog', () => {
-  it('offers the built-in templates, the first chosen, and starts from the one picked', async () => {
-    vi.mocked(listRetroTemplates).mockResolvedValue([
-      {
-        key: 'went-well',
-        name: 'Went well / To improve / Actions',
-        columns: ['Went well', 'To improve', 'Actions'],
-      },
-      { key: 'four-ls', name: '4Ls', columns: ['Liked', 'Learned', 'Lacked', 'Longed for'] },
-    ])
-    const wrapper = mount(RetroStartDialog, {
-      props: { slug: 'acme', sprintName: 'Sprint 7', starting: false, open: true },
-      global: { plugins: [[VueQueryPlugin, { queryClient: client }]] },
-    })
-    await flushPromises()
-
-    const radios = wrapper.findAll('input[type="radio"]')
-    expect(radios).toHaveLength(2)
-    expect((radios[0]!.element as HTMLInputElement).checked).toBe(true)
-    expect(wrapper.text()).toContain('Liked · Learned · Lacked · Longed for')
-    await radios[1]!.setValue()
-    await wrapper.find('form').trigger('submit')
-    expect(wrapper.emitted('start')).toEqual([['four-ls']])
     wrapper.unmount()
   })
 })

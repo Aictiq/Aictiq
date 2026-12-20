@@ -42,6 +42,28 @@ export function retroColumnsProblem(names: string[]): string | null {
   return null
 }
 
+export const RETRO_TEMPLATE_NAME_MAX = 80
+
+/**
+ * Why a retro template cannot be saved, or null when it can: a name of 1 to 80 characters,
+ * columns by the rules of a retro's own, and 1 to 20 votes each with at most that many on one
+ * card or group. The server applies the same rules.
+ */
+export function retroTemplateProblem(template: {
+  name: string
+  columns: string[]
+  votesPerPerson: number
+  maxVotesPerTarget: number
+}): string | null {
+  const name = template.name.trim()
+  if (!name || name.length > RETRO_TEMPLATE_NAME_MAX)
+    return `A template needs a name of 1 to ${RETRO_TEMPLATE_NAME_MAX} characters.`
+  return (
+    retroColumnsProblem(template.columns) ??
+    retroVoteLimitsProblem(template.votesPerPerson, template.maxVotesPerTarget)
+  )
+}
+
 /** The phase after this one, or null once the retro is done. */
 export function nextRetroPhase(phase: RetroPhase): RetroPhase | null {
   return retroPhaseOrder[retroPhaseOrder.indexOf(phase) + 1] ?? null

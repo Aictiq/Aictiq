@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from '@lucide/vue'
 
 import { moveRetroPhase, replaceRetroColumns, type RetroBoard } from '@/api/retros'
+import RetroSaveAsTemplate from '@/components/retros/RetroSaveAsTemplate.vue'
 import { useToast } from '@/composables/useToast'
 import {
   RETRO_COLUMN_NAME_MAX,
@@ -213,5 +214,6 @@ const startWriting = () =>
         </button>
       </div>
     </form>
+    <RetroSaveAsTemplate v-if="!dirty" :slug="slug" :retro="retro" />
   </section>
 </template>

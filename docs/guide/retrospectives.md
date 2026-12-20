@@ -23,7 +23,29 @@ When you start it, you choose the columns the board begins with:
 | Mad / Sad / Glad | Mad, Sad, Glad |
 | 4Ls | Liked, Learned, Lacked, Longed for |
 
+Next to these, the dialog lists the templates saved for the team (**This team**) and for the
+whole project (**This project**). A saved template carries vote limits too, and the retro
+starts with them; a built-in one starts with 5 votes per person and at most 3 on one card or
+group.
+
 The retro gets its own copy of the columns, so one retro's changes never reach another.
+
+### Save your own templates
+
+A team that always runs the same format can save it. Under the team's settings, the **Retros**
+tab lists the team's and the project's templates, and **New retro template** saves a name, 2 to
+6 columns and the vote limits. In **Prepare**, **Save as template** under the columns saves the
+board's saved columns and vote limits as a template of the team.
+
+- The team's templates are managed by a project Admin or the team's lead, the people who
+  manage the team's other settings.
+- A template for every team of the project (**For every team of the project**) needs a project
+  Admin.
+- Everyone else who can see the project sees the templates and starts retros from them.
+- A name is unique within the team, or within the project for a project-wide template,
+  ignoring capitals. A team template may share a name with a project one.
+- Changing or deleting a template changes no retro: each retro keeps the copy it started with.
+- In an archived project, templates stay listed and cannot change.
 
 The person who starts the retro is its **facilitator**. The facilitator runs it; everyone else
 in the project takes part.
@@ -256,4 +278,4 @@ and it never shows more than their own screen.
 The mood check shows the same result to everyone who can see the retro, Guests included, and
 never anyone's own score. Like card authors, scores are stored per person on the server.
 
-Retros are not included in project archives yet.
+Retros and retro templates are not included in project archives yet.

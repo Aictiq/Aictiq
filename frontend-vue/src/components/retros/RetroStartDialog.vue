@@ -2,31 +2,55 @@
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 
-import { listRetroTemplates, retroTemplatesKey } from '@/api/retros'
+import {
+  listTeamRetroTemplates,
+  retroTemplatesKey,
+  type RetroTemplate,
+  type RetroTemplateChoice,
+  type RetroTemplateScope,
+} from '@/api/retroTemplates'
 
 /**
- * Starts a sprint's retro from a built-in template. The retro copies the template's columns,
- * and the facilitator can still rename, add or remove them before writing starts.
+ * Starts a sprint's retro from a template: a built-in one, or one the team or the whole project
+ * saved. The retro copies the template's columns (and a saved one's vote limits), and the
+ * facilitator can still change them before writing starts.
  */
-const props = defineProps<{ slug: string; sprintName: string; starting: boolean }>()
+const props = defineProps<{ slug: string; teamId: string; sprintName: string; starting: boolean }>()
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ start: [template: string] }>()
+const emit = defineEmits<{ start: [choice: RetroTemplateChoice] }>()
 const chosen = ref<string | null>(null)
 
 const templates = useQuery({
-  queryKey: computed(() => retroTemplatesKey(props.slug)),
+  queryKey: computed(() => retroTemplatesKey(props.slug, props.teamId)),
   enabled: open,
-  staleTime: Infinity,
-  queryFn: () => listRetroTemplates(props.slug),
+  queryFn: () => listTeamRetroTemplates(props.slug, props.teamId),
 })
-const list = computed(() => templates.data.value ?? [])
+const list = computed(() => templates.data.value?.templates ?? [])
+
+/** One radio value per template: built-in keys and saved ids never collide. */
+const valueOf = (template: RetroTemplate) =>
+  template.key ? `key:${template.key}` : `id:${template.id}`
+
+const sections: { scope: RetroTemplateScope; title: string }[] = [
+  { scope: 'builtIn', title: 'Built-in' },
+  { scope: 'team', title: 'This team' },
+  { scope: 'project', title: 'This project' },
+]
+const groups = computed(() =>
+  sections
+    .map((section) => ({
+      ...section,
+      templates: list.value.filter((t) => t.scope === section.scope),
+    }))
+    .filter((section) => section.templates.length > 0),
+)
 
 // The first template is the default; a fresh opening starts from it again.
 watch(
   [open, list],
   ([isOpen, available]) => {
-    if (isOpen && (!chosen.value || !available.some((t) => t.key === chosen.value)))
-      chosen.value = available[0]?.key ?? null
+    if (isOpen && (!chosen.value || !available.some((t) => valueOf(t) === chosen.value)))
+      chosen.value = available[0] ? valueOf(available[0]) : null
   },
   { immediate: true },
 )
@@ -35,8 +59,16 @@ watch(open, (isOpen) => {
 })
 
 function submit() {
-  if (chosen.value && !props.starting) emit('start', chosen.value)
+  const template = list.value.find((t) => valueOf(t) === chosen.value)
+  if (!template || props.starting) return
+  emit('start', template.key ? { template: template.key } : { templateId: template.id! })
 }
+
+/** A saved template's own vote limits; a built-in one starts with the defaults. */
+const limits = (template: RetroTemplate) =>
+  template.scope === 'builtIn'
+    ? ''
+    : ` · ${template.votesPerPerson} votes, at most ${template.maxVotesPerTarget} on one card`
 </script>
 
 <template>
@@ -61,28 +93,30 @@ function submit() {
       <p v-else-if="templates.isError.value" class="text-destructive mt-4 text-sm">
         The templates could not be loaded.
       </p>
-      <fieldset v-else class="mt-4 space-y-2">
-        <legend class="sr-only">Template</legend>
-        <label
-          v-for="template in list"
-          :key="template.key"
-          class="border-input has-[:checked]:border-primary flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2"
-        >
-          <input
-            v-model="chosen"
-            type="radio"
-            name="retro-template"
-            class="mt-1"
-            :value="template.key"
-          />
-          <span>
-            <span class="block text-sm font-medium">{{ template.name }}</span>
-            <span class="text-muted-foreground block text-xs">{{
-              template.columns.join(' · ')
-            }}</span>
-          </span>
-        </label>
-      </fieldset>
+      <div v-else class="mt-4 max-h-[60vh] space-y-4 overflow-y-auto">
+        <fieldset v-for="group in groups" :key="group.scope" class="space-y-2">
+          <legend class="text-muted-foreground mb-1 text-xs font-medium">{{ group.title }}</legend>
+          <label
+            v-for="template in group.templates"
+            :key="valueOf(template)"
+            class="border-input has-[:checked]:border-primary flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2"
+          >
+            <input
+              v-model="chosen"
+              type="radio"
+              name="retro-template"
+              class="mt-1"
+              :value="valueOf(template)"
+            />
+            <span>
+              <span class="block text-sm font-medium">{{ template.name }}</span>
+              <span class="text-muted-foreground block text-xs"
+                >{{ template.columns.join(' · ') }}{{ limits(template) }}</span
+              >
+            </span>
+          </label>
+        </fieldset>
+      </div>
       <div class="mt-5 flex justify-end gap-2">
         <button
           type="button"
