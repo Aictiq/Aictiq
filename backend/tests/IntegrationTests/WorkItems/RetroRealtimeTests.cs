@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using Aictiq.IntegrationTests.Storage;
 using Aictiq.Modules.Tenancy.Endpoints;
+using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.Modules.WorkItems.Retros;
 using Aictiq.SharedKernel.Authorization;
@@ -50,6 +51,39 @@ public sealed class RetroRealtimeTests(PostgresFixture postgres, GarageFixture g
         (await Client.PostAsJsonAsync($"{Org}/retros/{retro.Id}/facilitator", new HandOffRetroRequest(member, retro.Version),
             ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
         AssertPushed(retro.Id, team.Id, sprint.Id, "hand-off");
+    }
+
+    [Fact]
+    public async Task moving_the_phase_and_setting_the_timer_push_retro_changed()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"{Org}/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))!.Single(x => x.IsDefault);
+        var created = await Client.PostAsJsonAsync($"{Org}/teams/{team.Id}/sprints",
+            new CreateSprintRequest("Phases", null, new DateOnly(2030, 3, 4), new DateOnly(2030, 3, 11)), ApiTestContext.Json, CancellationToken);
+        created.EnsureSuccessStatusCode();
+        var sprint = (await created.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+        (await Client.PostAsync($"{Org}/sprints/{sprint.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
+        var started = await Client.PostAsJsonAsync($"{Org}/sprints/{sprint.Id}/retro", new StartRetroRequest(), ApiTestContext.Json, CancellationToken);
+        started.EnsureSuccessStatusCode();
+        var retro = (await started.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!;
+        _realtime.Clear();
+
+        retro = await ReadAsync(await Client.PostAsJsonAsync($"{Org}/retros/{retro.Id}/phase",
+            new MoveRetroPhaseRequest(RetroPhase.Write, retro.Version), ApiTestContext.Json, CancellationToken));
+        AssertPushed(retro.Id, team.Id, sprint.Id, "phase");
+
+        retro = await ReadAsync(await Client.PutAsJsonAsync($"{Org}/retros/{retro.Id}/timer",
+            new SetRetroTimerRequest(300, retro.Version), ApiTestContext.Json, CancellationToken));
+        AssertPushed(retro.Id, team.Id, sprint.Id, "timer");
+
+        await ReadAsync(await Client.PutAsJsonAsync($"{Org}/retros/{retro.Id}/timer",
+            new SetRetroTimerRequest(null, retro.Version), ApiTestContext.Json, CancellationToken));
+        AssertPushed(retro.Id, team.Id, sprint.Id, "stop timer");
+    }
+
+    private async Task<RetroBoardView> ReadAsync(HttpResponseMessage response)
+    {
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(CancellationToken));
+        return (await response.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!;
     }
 
     private void AssertPushed(Guid retroId, Guid teamId, Guid sprintId, string step)

@@ -225,6 +225,7 @@ organization is read-only).
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/facilitator` | `{ userId, version }`: hands the facilitator role on. Returns the board. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/columns` | `{ columns: [{ id?, name }], version }`: the whole column list, in order. A listed `id` keeps that column (renamed if the name changed), an entry without one adds a column, and a column left out is removed. Setup phase only. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/phase` | `{ phase, version }`: moves the retro forward. Returns the board. |
+| `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/timer` | `{ seconds, version }`: starts the countdown (`30` to `3600` seconds) or stops it (`null`). Returns the board. |
 
 **Who may do what.** Starting a retro needs a project Member, as creating an item does; a
 Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
@@ -240,8 +241,16 @@ characters (trimmed), no two with the same name; anything else is a `422`. The d
 enforces the 2 to 6 count too and answers `409` if a race ever got past the endpoint.
 Columns change only in `setup`; later they are a `409 retro-phase`. Phases move forward
 only, and skipping is allowed: moving back or to the same phase is a `409 retro-phase`.
-`done` is final: every later change is a `409 retro-done`. A phase change ends any running
-timer, and moving to `done` records when the retro was completed.
+`done` is final: every later change is a `409 retro-done`, except handing the facilitator
+role on. A phase change ends any running timer, and moving to `done` records when the retro
+was completed.
+
+**The timer.** Only the facilitator sets it (`403` for anyone else), in any phase but `done`
+(`409 retro-done`). `seconds` outside `30` to `3600` is a `422`; a stale `version` is a
+`409`. The server sets `timer: { endsAt, seconds }` with `endsAt` = its own now + `seconds`,
+and every board carries `serverNow`, so each client counts down on the server's clock
+rather than its own. Reaching `endsAt` changes nothing: the timer never moves the phase.
+Setting it again restarts it from the server's now.
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },

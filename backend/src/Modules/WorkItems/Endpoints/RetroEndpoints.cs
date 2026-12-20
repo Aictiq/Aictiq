@@ -19,6 +19,8 @@ public sealed record RetroColumnInput(Guid? Id, string? Name);
 /// <summary>The retro's whole column list, in order: listed columns stay, unlisted ones go, new ones are added.</summary>
 public sealed record ReplaceRetroColumnsRequest(IReadOnlyList<RetroColumnInput>? Columns, uint Version);
 public sealed record MoveRetroPhaseRequest(RetroPhase Phase, uint Version);
+/// <param name="Seconds">How long the countdown runs, <see cref="Retro.MinTimerSeconds"/> to <see cref="Retro.MaxTimerSeconds"/>; null stops it.</param>
+public sealed record SetRetroTimerRequest(int? Seconds, uint Version);
 
 /// <summary>
 /// Sprint retrospectives. Routes follow the sprints': reads need an organization Guest and the
@@ -38,6 +40,7 @@ public static class RetroEndpoints
         retros.MapPost("/{retroId:guid}/facilitator", HandOff).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPut("/{retroId:guid}/columns", ReplaceColumns).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPost("/{retroId:guid}/phase", MovePhase).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPut("/{retroId:guid}/timer", SetTimer).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(RetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         return api;
@@ -177,6 +180,30 @@ public static class RetroEndpoints
         retro.PhaseChangedAt = now;
         retro.TimerEndsAt = null; retro.TimerSeconds = null;
         if (retro.Phase == RetroPhase.Done) retro.CompletedAt = now;
+        await SaveRetroAsync(db, retro, request.Version, clock, ct);
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>
+    /// Starts, restarts or stops the facilitator's countdown, in any phase but Done. The end
+    /// is a server time, so every client counts down to the same moment; reaching it changes
+    /// nothing, the facilitator still moves the phase on.
+    /// </summary>
+    private static async Task<IResult> SetTimer(Guid retroId, HttpContext http, SetRetroTimerRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
+    {
+        if (await access.FindAsync(retroId, track: true, ct) is not { } visible) return Results.NotFound();
+        if (await access.FacilitateRefusalAsync(http, visible, ct) is { } refusal) return refusal;
+        var retro = visible.Retro;
+        if (RetroAccess.PhaseRefusal(retro, allowedNow: true, "") is { } done) return done;
+        if (request.Seconds is < Retro.MinTimerSeconds or > Retro.MaxTimerSeconds)
+            return Invalid("seconds", $"A timer runs {Retro.MinTimerSeconds} to {Retro.MaxTimerSeconds} seconds.");
+        if (retro.Version != request.Version) return Stale();
+        // Stopping a timer that is not running changes nothing.
+        if (request.Seconds is null && retro.TimerSeconds is null) return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+
+        retro.TimerSeconds = request.Seconds;
+        retro.TimerEndsAt = request.Seconds is { } seconds ? clock.GetUtcNow().AddSeconds(seconds) : null;
         await SaveRetroAsync(db, retro, request.Version, clock, ct);
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
     }

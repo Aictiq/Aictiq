@@ -160,6 +160,21 @@ export const moveRetroPhase = (slug: string, retroId: string, phase: RetroPhase,
     body: { phase, version },
   })
 
+/**
+ * Starts the facilitator's countdown from the server's now (30 to 3600 seconds), or stops
+ * it with null. Reaching zero never moves the phase on.
+ */
+export const setRetroTimer = (
+  slug: string,
+  retroId: string,
+  seconds: number | null,
+  version: number,
+) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/timer`, {
+    method: 'PUT',
+    body: { seconds, version },
+  })
+
 /** The templates are built in and the same for every organization's retros. */
 export const retroTemplatesKey = (slug: string) => ['retro-templates', slug]
 /** The retro's own query key; realtime pushes invalidate it. */

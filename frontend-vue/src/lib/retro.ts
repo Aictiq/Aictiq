@@ -34,3 +34,26 @@ export function retroColumnsProblem(names: string[]): string | null {
     return 'Two columns cannot have the same name.'
   return null
 }
+
+/** The phase after this one, or null once the retro is done. */
+export function nextRetroPhase(phase: RetroPhase): RetroPhase | null {
+  return retroPhaseOrder[retroPhaseOrder.indexOf(phase) + 1] ?? null
+}
+
+/** The phases a move from `from` to `to` passes over without stopping. */
+export function skippedRetroPhases(from: RetroPhase, to: RetroPhase): RetroPhase[] {
+  return retroPhaseOrder.slice(retroPhaseOrder.indexOf(from) + 1, retroPhaseOrder.indexOf(to))
+}
+
+/** The countdowns the facilitator can start with one click, in seconds. */
+export const RETRO_TIMER_PRESETS = [180, 300, 600] as const
+
+/** Whole seconds left until `endsAt` at the given server time, never below zero. */
+export function retroTimerRemaining(endsAt: string, serverNowMs: number): number {
+  return Math.max(0, Math.ceil((Date.parse(endsAt) - serverNowMs) / 1000))
+}
+
+/** A countdown as minutes and seconds, such as 4:05. */
+export function formatRetroCountdown(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}

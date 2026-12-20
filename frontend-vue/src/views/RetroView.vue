@@ -8,7 +8,6 @@ import { avatarUrl } from '@/api/profile'
 import {
   getRetro,
   retroKey,
-  retroPhaseLabels,
   retrosKey,
   type RetroBoard,
   type RetroReadOnlyReason,
@@ -16,9 +15,12 @@ import {
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
+import RetroPhaseBar from '@/components/retros/RetroPhaseBar.vue'
+import RetroTimer from '@/components/retros/RetroTimer.vue'
 import AppShell from '@/components/shell/AppShell.vue'
 import UiPageState from '@/components/UiPageState.vue'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
+import { useServerClock } from '@/composables/useServerClock'
 import { retroPath, teamPath } from '@/router/paths'
 import { ApiError } from '@/utils/api'
 
@@ -35,10 +37,17 @@ useProjectRealtime(
   () => props.projectKey,
 )
 const handOffOpen = ref(false)
+const serverClock = useServerClock()
 
 const query = useQuery({
   queryKey: computed(() => retroKey(props.slug, props.retroId)),
-  queryFn: () => getRetro(props.slug, props.retroId),
+  // Each load is also a reading of the server's clock, which the timer counts down on.
+  queryFn: async () => {
+    const sentAt = Date.now()
+    const board = await getRetro(props.slug, props.retroId)
+    serverClock.sample(board.serverNow, sentAt, Date.now())
+    return board
+  },
 })
 const retro = computed(() => query.data.value ?? null)
 // A link can name the wrong team or project (the retro's id is what finds it): move to the
@@ -113,9 +122,6 @@ function changed(updated: RetroBoard) {
             </p>
           </div>
           <div class="flex flex-col items-end gap-2 text-sm">
-            <span class="bg-muted rounded px-2 py-0.5 text-xs" data-testid="retro-phase">{{
-              retroPhaseLabels[retro.phase]
-            }}</span>
             <span class="inline-flex items-center gap-1.5" data-testid="retro-facilitator">
               <span class="text-muted-foreground">Facilitator</span>
               <UserAvatar
@@ -135,6 +141,10 @@ function changed(updated: RetroBoard) {
             </button>
           </div>
         </header>
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <RetroPhaseBar :slug="slug" :retro="retro" @changed="changed" @stale="query.refetch()" />
+          <RetroTimer :slug="slug" :retro="retro" @changed="changed" @stale="query.refetch()" />
+        </div>
         <p
           v-if="readOnly"
           role="status"

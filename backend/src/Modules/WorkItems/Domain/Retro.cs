@@ -20,6 +20,10 @@ public enum RetroPhase : short { Setup = 0, Write = 1, Group = 2, Vote = 3, Disc
 /// </remarks>
 public sealed class Retro : TenantEntity
 {
+    /// <summary>The shortest and longest countdown, as <c>ck_retros_timer</c> allows.</summary>
+    public const int MinTimerSeconds = 30;
+    public const int MaxTimerSeconds = 3600;
+
     /// <summary>The team's project when the retro was started; kept so a project purge can find it.</summary>
     public Guid ProjectId { get; init; }
     public Guid TeamId { get; init; }

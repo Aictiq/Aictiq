@@ -36,7 +36,27 @@ add, remove and reorder the columns: a retro has 2 to 6 columns, each with a nam
 and "actions" are the same). Choose **Save columns** to keep the changes, then **Start writing** to open
 the board. The columns are fixed from then on.
 
-A retro only moves forward through its phases; it never goes back to an earlier one.
+## Move through the phases
+
+A retro goes through **Prepare**, **Write**, **Group**, **Vote**, **Discuss** and **Done**, in
+that order. The bar above the board shows every phase, with the current one highlighted. Only
+the facilitator moves the retro on, with **Next** (for example **Next: Group**). Everyone's
+screen follows within about a second.
+
+The facilitator can also skip ahead by choosing a later phase in the bar; skipping asks
+first. A retro only moves forward: it never goes back to an earlier phase.
+
+**Done** ends the retro, and asks first. A finished retro is read-only: its board, columns
+and timer no longer change, and it cannot be reopened. The facilitator role can still be
+handed on.
+
+## Use the timer
+
+The facilitator can start a countdown of **3 min**, **5 min** or **10 min** in any phase
+from Write on, start another one to restart it, or **Stop** it. Everyone sees the same time
+left, because it counts down on the server's clock rather than each device's. At zero it
+shows **Time's up** and stays there: the timer never moves the retro on by itself. Moving to
+another phase stops it.
 
 ## Find a team's retros
 
