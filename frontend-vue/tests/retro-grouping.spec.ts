@@ -248,7 +248,7 @@ describe('grouping cards', () => {
     const wrapper = await render(grouping())
     const open = async (text: string) => {
       await cardEl(wrapper, text)
-        .find('[aria-label="Group with…"]')
+        .find('[aria-label^="Group the card"]')
         .trigger('keydown', { key: 'Enter' })
       await nextTick()
       return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
@@ -313,7 +313,7 @@ describe('grouping cards', () => {
     let answer: (board: RetroBoard) => void = () => {}
     vi.mocked(groupRetroCard).mockReturnValue(new Promise((resolve) => (answer = resolve)))
     const wrapper = await render(grouping())
-    const menus = () => wrapper.findAll('[aria-label="Group with…"]')
+    const menus = () => wrapper.findAll('[aria-label^="Group the card"]')
 
     await cardEl(wrapper, 'Card k3').trigger('dragstart')
     await cardEl(wrapper, 'Card k1').trigger('drop')
@@ -407,7 +407,7 @@ describe('grouping cards', () => {
       const wrapper = await render(retro)
       expect(wrapper.find('[data-testid="retro-group-title"]').text()).toBe('Deploys')
       expect(cardEl(wrapper, 'Card k3').attributes('draggable')).toBeUndefined()
-      expect(wrapper.find('[aria-label="Group with…"]').exists()).toBe(false)
+      expect(wrapper.find('[aria-label^="Group the card"]').exists()).toBe(false)
       expect(wrapper.find('[aria-label="Edit group title"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="retro-grouping-hint"]').exists()).toBe(false)
       await cardEl(wrapper, 'Card k3').trigger('dragstart')

@@ -152,7 +152,7 @@ function onKeydown(event: KeyboardEvent) {
             <button
               type="button"
               class="hover:text-foreground rounded p-1 disabled:opacity-40"
-              aria-label="Group with…"
+              :aria-label="`Group ${retroCardLabel(card)} with…`"
               :disabled="regrouping"
               data-testid="retro-card-group-menu"
             >
