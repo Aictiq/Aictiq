@@ -1,6 +1,6 @@
 ---
 name: aictiq
-description: Read and update Aictiq work items, comments, attachments, sprints and wiki pages. Use when the user mentions an item key such as ABC-123, says "ticket", "item", "story", "bug", "sprint", "backlog", "wiki" or "Aictiq", or asks to fetch, pick up, comment on, move or link work in Aictiq.
+description: Read and update Aictiq work items, comments, attachments, sprints, retros and wiki pages. Use when the user mentions an item key such as ABC-123, says "ticket", "item", "story", "bug", "sprint", "retro", "retrospective", "backlog", "wiki" or "Aictiq", or asks to fetch, pick up, comment on, move or link work in Aictiq.
 ---
 
 # Aictiq
@@ -34,10 +34,19 @@ searching for "aictiq"), call them directly. Do not guess URLs or scrape the web
 | `list_sprints` / `get_sprint` / `get_sprint_report` | Read sprints, their items and what a sprint committed, completed and carried over. |
 | `create_sprint` / `start_sprint` / `complete_sprint` | Plan a sprint for a team (`endsOn` is exclusive), start it, complete it (`moveUnfinishedTo`: `next`, `backlog` or a sprint id). Only for a project admin or the team's lead; an agent may when its owner may. Anyone else is refused: do not retry, ask a person who runs the team. Planning items into a sprint (`move_item`, `bulk_update`) is open to every member. |
 | `reopen_sprint` | Reopen a sprint completed by mistake (only the team's latest completed sprint, and only while no sprint is active); `pullBackCarriedOver` brings back the work its completion carried over. |
+| `get_retro` | Read a sprint retrospective by `id`, or a sprint's by `sprint` (a sprint id): its phase, columns and the cards you may see, groups and, from Discuss on, vote totals and the ranking. |
+| `list_retro_actions` | List a retro's actions (`id`, `openOnly`) and what the team's previous retro left open. Each action is a work item: work on it with `get_item`, `claim_item` and the other item tools. |
+| `add_retro_card` | Write a card on a retro (`id`, `column` name or id, `text`), only while it is in the Write phase. |
 | `search_wiki` / `get_page` / `list_pages` / `create_page` / `update_page` | Read and write wiki pages. |
 | `whoami` | Check who you are signed in as and which organization the token is bound to. |
 
 Only change items, states or comments when the user asked for it.
+
+Retros are run by people in the web app; there is no tool to start one or change its phase.
+Cards are written only in the Write phase: any other phase answers with a conflict, so do not
+retry. While cards are hidden in the Write phase you see only your own. An anonymous retro
+never says who wrote a card, and neither should you: do not guess an author from wording or
+timing, and do not name one in a comment or a page.
 
 For creation, use `create_item(project, title, description?, team?, type?, parentKey?)`.
 Supported types are `Epic`, `Feature`, `Story`, `Task` and `Bug` (case-insensitive); omitting
@@ -83,6 +92,9 @@ aictiq sprint start <sprintId>
 aictiq sprint complete <sprintId> [--to next|backlog|<sprintId>]
 aictiq sprint reopen <sprintId> [--pull-back]  # undo a mistaken completion
 aictiq sprint report <sprintId>
+aictiq retro list -t <teamKey> -p ACME
+aictiq retro view <retroId>                     # or: aictiq retro view --sprint <sprintId>
+aictiq retro actions <retroId> [--open]         # each action is an item: aictiq item view <key>
 aictiq wiki get ACME specs/login
 ```
 

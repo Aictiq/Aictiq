@@ -340,7 +340,11 @@ function date(value: string, option: string): string {
 }
 
 /** A team id passes through; a key or name needs the project whose teams to search. */
-async function resolveTeamId(ctx: Context, team: string, projectKey?: string): Promise<string> {
+export async function resolveTeamId(
+  ctx: Context,
+  team: string,
+  projectKey?: string,
+): Promise<string> {
   if (guidPattern.test(team)) return team
   if (!projectKey) {
     throw new CliError(
