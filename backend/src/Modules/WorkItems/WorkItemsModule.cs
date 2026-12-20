@@ -67,6 +67,7 @@ public static class WorkItemsModule
         services.AddScoped<IWorkItemSnapshotSource, WorkItemSnapshotSource>();
         services.AddScoped<RetroAccess>();
         services.AddScoped<RetroReadModel>();
+        services.AddScoped<IRetroSummarySource>(provider => provider.GetRequiredService<RetroReadModel>());
         return services;
     }
     public static IServiceCollection AddWorkItemsWorkers(this IServiceCollection services)
@@ -95,7 +96,7 @@ public static class WorkItemsModule
         return services;
     }
     public static IEndpointRouteBuilder MapWorkItemsEndpoints(this IEndpointRouteBuilder api)
-    { api.MapWorkflowEndpoints(); api.MapItemWatchEndpoints(); api.MapSprintEndpoints(); api.MapRetroEndpoints(); api.MapBoardEndpoints(); api.MapWorkItemEndpoints(); api.MapCsvImportExportEndpoints(); api.MapJiraImportEndpoints(); api.MapArchiveEndpoints(); api.MapPortfolioEndpoints(); api.MapLabelEndpoints(); api.MapItemTemplateEndpoints(); api.MapSavedViewEndpoints(); api.MapCommentEndpoints(); api.MapAttachmentEndpoints(); api.MapItemRelationsEndpoints(); api.MapGitHubBranchEndpoints(); api.MapSearchEndpoints(); api.MapAgentActivityEndpoints(); return api; }
+    { api.MapWorkflowEndpoints(); api.MapItemWatchEndpoints(); api.MapSprintEndpoints(); api.MapRetroEndpoints(); api.MapRetroTemplateEndpoints(); api.MapBoardEndpoints(); api.MapWorkItemEndpoints(); api.MapCsvImportExportEndpoints(); api.MapJiraImportEndpoints(); api.MapArchiveEndpoints(); api.MapPortfolioEndpoints(); api.MapLabelEndpoints(); api.MapItemTemplateEndpoints(); api.MapSavedViewEndpoints(); api.MapCommentEndpoints(); api.MapAttachmentEndpoints(); api.MapItemRelationsEndpoints(); api.MapGitHubBranchEndpoints(); api.MapSearchEndpoints(); api.MapAgentActivityEndpoints(); return api; }
 }
 
 internal sealed class WorkItemsTeamUsage(WorkItemsDbContext db) : ITeamUsage

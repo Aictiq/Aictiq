@@ -20,14 +20,22 @@ public sealed record RetroRankView(Guid? GroupId, Guid? CardId, int Votes);
 /// A retrospective as one viewer sees it. Its shape is fixed; later phases fill fields that
 /// start empty (columns, groups, the timer, the ranking).
 /// </summary>
+/// <param name="MoodCheck">Whether the retro has a mood check; its state is <see cref="MoodAsync"/>'s, never on the board.</param>
 public sealed record RetroBoardView(Guid Id, string ProjectKey, Guid TeamId, Guid SprintId, string SprintName, SprintState SprintState,
-    RetroPhase Phase, UserSummary Facilitator, bool IsAnonymous, bool HideCardsWhileWriting, RetroVotingView Voting, RetroTimerView? Timer, DateTimeOffset ServerNow,
+    RetroPhase Phase, UserSummary Facilitator, bool IsAnonymous, bool HideCardsWhileWriting, bool MoodCheck, RetroVotingView Voting, RetroTimerView? Timer, DateTimeOffset ServerNow,
     RetroViewerView Viewer, IReadOnlyList<RetroColumnView> Columns, IReadOnlyList<RetroGroupView> Groups, IReadOnlyList<RetroRankView>? Ranking,
-    uint Version, DateTimeOffset CreatedAt);
+    uint Version, DateTimeOffset CreatedAt)
+{
+    /// <summary>When the retro moved to Done; null before. The page uses it to know whether its wiki summary is still on its way.</summary>
+    public DateTimeOffset? CompletedAt { get; init; }
+}
 
 /// <summary>A team's retro in its list: counts only, never a card.</summary>
+/// <param name="OpenActionCount">Actions whose item is neither completed nor removed, counted when the list is read.</param>
+/// <param name="CompletedAt">When it moved to Done; null while it runs.</param>
 public sealed record RetroSummaryView(Guid Id, Guid SprintId, string SprintName, DateOnly SprintStartsOn, DateOnly SprintEndsOn,
-    RetroPhase Phase, UserSummary Facilitator, int CardCount, int ActionCount, int OpenActionCount);
+    RetroPhase Phase, UserSummary Facilitator, int CardCount, int ActionCount, int OpenActionCount, DateTimeOffset CreatedAt,
+    DateTimeOffset? CompletedAt);
 
 /// <summary>A retro's action as the retro shows it: the item's live key, title, state and assignee.</summary>
 /// <param name="CardId">The card it was made from; null for a group.</param>
@@ -69,11 +77,19 @@ public sealed record RetroActionSource(string? GroupTitle, IReadOnlyList<string>
 /// Discuss; from then on they are filled and <see cref="RetroBoardView.Ranking"/> lists the groups
 /// and ungrouped cards by them. No board says who voted for what: other people's votes only
 /// ever leave the database summed per target, and only once voting is over.</para>
+/// <para>Partial: a feature's projections (its own view of the same retro) live in files of
+/// their own beside this one, <c>RetroReadModel.&lt;Feature&gt;.cs</c>, under the same rules.</para>
 /// </remarks>
-public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenancy, IUserDirectory directory, RetroAccess access, TimeProvider clock)
+public sealed partial class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenancy, IUserDirectory directory, RetroAccess access, TimeProvider clock)
 {
     /// <param name="viewerId">Whose board this is; null for no person, who sees no card text and may do nothing.</param>
-    public async Task<RetroBoardView> BuildAsync(Retro retro, string? viewerId, CancellationToken ct)
+    public Task<RetroBoardView> BuildAsync(Retro retro, string? viewerId, CancellationToken ct) => BuildAsync(retro, viewerId, authors: true, ct);
+
+    /// <param name="authors">
+    /// False names no card's author, whatever the retro's setting, and its query selects no
+    /// author id: for what people read later rather than on the board (the retro's summary).
+    /// </param>
+    internal async Task<RetroBoardView> BuildAsync(Retro retro, string? viewerId, bool authors, CancellationToken ct)
     {
         var sprint = await db.Sprints.AsNoTracking().Where(x => x.Id == retro.SprintId)
             .Select(x => new { x.Name, x.State }).SingleAsync(ct);
@@ -86,7 +102,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var timer = retro is { TimerEndsAt: { } endsAt, TimerSeconds: { } seconds } ? new RetroTimerView(endsAt, seconds) : null;
         var counts = await db.RetroCards.AsNoTracking().Where(x => x.RetroId == retro.Id).GroupBy(x => x.ColumnId)
             .Select(x => new { ColumnId = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.ColumnId, x => x.Count, ct);
-        var cards = await CardsAsync(retro, viewerId, viewer, votes, ct);
+        var cards = await CardsAsync(retro, viewerId, viewer, votes, authors, ct);
         var columns = await db.RetroColumns.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Position)
             .Select(x => new { x.Id, x.Name, x.Position }).ToListAsync(ct);
         // A group is its cards' column and a title: nothing in it says who grouped or titled it.
@@ -94,11 +110,11 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
                 .Select(x => new { x.Id, x.ColumnId, x.Title, x.Version }).ToListAsync(ct))
             .Select(x => new RetroGroupView(x.Id, x.ColumnId, x.Title, votes.Total(x.Id), votes.Mine.GetValueOrDefault(x.Id), x.Version)).ToList();
         return new RetroBoardView(retro.Id, projectKey, retro.TeamId, retro.SprintId, sprint.Name, sprint.State, retro.Phase,
-            facilitator[retro.FacilitatorId], retro.IsAnonymous, retro.HideCardsWhileWriting, voting, timer, clock.GetUtcNow(), viewer,
+            facilitator[retro.FacilitatorId], retro.IsAnonymous, retro.HideCardsWhileWriting, retro.MoodCheck, voting, timer, clock.GetUtcNow(), viewer,
             [.. columns.Select(x => new RetroColumnView(x.Id, x.Name, x.Position, counts.GetValueOrDefault(x.Id),
                 [.. cards.Where(card => card.ColumnId == x.Id)]))],
             groups, votes.Totals is null ? null : Ranking(cards, groups, columns.ToDictionary(x => x.Id, x => x.Position)),
-            retro.Version, retro.CreatedAt);
+            retro.Version, retro.CreatedAt) { CompletedAt = retro.CompletedAt };
     }
 
     /// <summary>
@@ -134,7 +150,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
     /// cards' writing order, or their random ids in an anonymous retro, so a tie never sorts
     /// anonymous cards by when they were written.
     /// </summary>
-    private static List<RetroRankView> Ranking(List<RetroCardView> cards, List<RetroGroupView> groups, Dictionary<Guid, int> columnPositions)
+    internal static List<RetroRankView> Ranking(List<RetroCardView> cards, List<RetroGroupView> groups, Dictionary<Guid, int> columnPositions)
     {
         var known = groups.ToDictionary(x => x.Id);
         var entries = new List<(RetroRankView Rank, int Column, int Place)>();
@@ -150,8 +166,12 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         return [.. entries.OrderByDescending(x => x.Rank.Votes).ThenBy(x => x.Column).ThenBy(x => x.Place).Select(x => x.Rank)];
     }
 
-    /// <summary>The cards this viewer may see, in board order, with an author only when the retro is not anonymous.</summary>
-    private async Task<List<RetroCardView>> CardsAsync(Retro retro, string? viewerId, RetroViewerView viewer, Votes votes, CancellationToken ct)
+    /// <summary>
+    /// The cards this viewer may see, in board order, with an author only when the retro is not
+    /// anonymous and <paramref name="authors"/> asks for them.
+    /// </summary>
+    private async Task<List<RetroCardView>> CardsAsync(Retro retro, string? viewerId, RetroViewerView viewer, Votes votes, bool authors,
+        CancellationToken ct)
     {
         if (retro.Phase == RetroPhase.Setup) return [];
         var onlyOwn = retro.Phase == RetroPhase.Write && retro.HideCardsWhileWriting;
@@ -164,16 +184,17 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         // sees only their own cards learns nothing from the order they wrote them in.
         query = retro.IsAnonymous && !onlyOwn ? query.OrderBy(x => x.Id) : query.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id);
         var anonymous = retro.IsAnonymous;
+        var named = !anonymous && authors;
         var rows = await query.Select(x => new
         {
             x.Id, x.ColumnId, x.GroupId, x.Text, x.Version,
             Mine = viewerId != null && x.AuthorId == viewerId,
-            AuthorId = anonymous ? null : x.AuthorId,
+            AuthorId = named ? x.AuthorId : null,
         }).ToListAsync(ct);
-        var authors = anonymous ? new Dictionary<string, UserSummary>() : await PeopleAsync([.. rows.Select(x => x.AuthorId!)], ct);
+        var people = named ? await PeopleAsync([.. rows.Select(x => x.AuthorId!)], ct) : new Dictionary<string, UserSummary>();
         var canEdit = retro.Phase == RetroPhase.Write && viewer.CanParticipate;
         return [.. rows.Select(x => new RetroCardView(x.Id, x.ColumnId, x.GroupId, x.Text,
-            x.AuthorId is null ? null : authors[x.AuthorId], x.Mine, x.Mine && canEdit, votes.Total(x.Id), votes.Mine.GetValueOrDefault(x.Id),
+            x.AuthorId is null ? null : people[x.AuthorId], x.Mine, x.Mine && canEdit, votes.Total(x.Id), votes.Mine.GetValueOrDefault(x.Id),
             anonymous && !x.Mine ? 0u : x.Version))];
     }
 
@@ -208,6 +229,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
             .Select(x => new
             {
                 x.Retro.Id, x.Retro.SprintId, x.Sprint.Name, x.Sprint.StartsOn, x.Sprint.EndsOn, x.Retro.Phase, x.Retro.FacilitatorId,
+                x.Retro.CreatedAt, x.Retro.CompletedAt,
                 CardCount = db.RetroCards.Count(card => card.RetroId == x.Retro.Id),
                 ActionCount = db.RetroActions.Count(action => action.RetroId == x.Retro.Id),
                 OpenActionCount = db.RetroActions.Count(action => action.RetroId == x.Retro.Id && db.Items.Any(item => item.Id == action.ItemId
@@ -217,7 +239,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
             .ToListAsync(ct);
         var people = await PeopleAsync([.. rows.Select(x => x.FacilitatorId)], ct);
         return rows.Select(x => new RetroSummaryView(x.Id, x.SprintId, x.Name, x.StartsOn, x.EndsOn, x.Phase, people[x.FacilitatorId],
-            x.CardCount, x.ActionCount, x.OpenActionCount)).ToList();
+            x.CardCount, x.ActionCount, x.OpenActionCount, x.CreatedAt, x.CompletedAt)).ToList();
     }
 
     /// <summary>
@@ -231,6 +253,10 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         return new RetroActionsView(actions, previous,
             previous is null ? [] : await ActionViewsAsync(previous.Id, actionId: null, openOnly: true, ct));
     }
+
+    /// <summary>The retro's own actions, oldest first, as <see cref="ActionsAsync"/> shows them, without the previous retro's.</summary>
+    public Task<List<RetroActionView>> ActionListAsync(Retro retro, CancellationToken ct) =>
+        ActionViewsAsync(retro.Id, actionId: null, openOnly: false, ct);
 
     /// <summary>One of the retro's actions, as <see cref="ActionsAsync"/> shows it.</summary>
     public async Task<RetroActionView> ActionAsync(Retro retro, Guid actionId, CancellationToken ct) =>

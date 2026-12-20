@@ -1,3 +1,4 @@
+using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Domain;
 using Aictiq.Modules.WorkItems.Contracts;
 
@@ -14,9 +15,11 @@ public enum RetroPhase : short { Setup = 0, Write = 1, Group = 2, Vote = 3, Disc
 /// with its sprint. Every setting a later phase needs is a column here from the start.
 /// </summary>
 /// <remarks>
-/// Deliberately not <c>IAudited</c>, and its event is not an integration event: the audit log
-/// records who wrote every row and the outbox feeds webhooks, and a retro's cards must not be
-/// traceable to their authors through either. See <c>RetroReadModel</c> for what a viewer sees.
+/// Deliberately not <c>IAudited</c>, and <see cref="RetroChanged"/> is not an integration event:
+/// the audit log records who wrote every row and the outbox feeds webhooks, and a retro's cards
+/// must not be traceable to their authors through either. See <c>RetroReadModel</c> for what a
+/// viewer sees. The one integration event a retro raises is <see cref="RetroSummaryRequested"/>,
+/// once it is done, and it carries ids only: the facilitator's, never a card's or its author's.
 /// </remarks>
 public sealed class Retro : TenantEntity
 {
@@ -36,6 +39,11 @@ public sealed class Retro : TenantEntity
     public bool IsAnonymous { get; set; }
     /// <summary>While writing, each person sees only their own cards (and a count of everyone's); on by default.</summary>
     public bool HideCardsWhileWriting { get; set; } = true;
+    /// <summary>
+    /// Whether the retro opens with a mood check: each person scores the sprint 1 to 5 in Setup
+    /// or Write (<see cref="RetroMood"/>). Off by default.
+    /// </summary>
+    public bool MoodCheck { get; set; }
     public short VotesPerPerson { get; set; } = 5;
     public short MaxVotesPerTarget { get; set; } = 3;
     public DateTimeOffset? TimerEndsAt { get; set; }
@@ -48,6 +56,15 @@ public sealed class Retro : TenantEntity
     public uint Version { get; private set; }
 
     public void Changed() => Raise(new RetroChanged(ProjectId, Id, TeamId, SprintId));
+
+    /// <summary>
+    /// Asks for the done retro's summary to be published: its wiki page written (or rewritten),
+    /// and with <paramref name="postToChat"/> a message to the shared chat channels. Saved with
+    /// the change that asks for it, in the same transaction.
+    /// </summary>
+    /// <param name="actorId">The facilitator: the wiki revision names them, as it would anyone who edits a page.</param>
+    public void SummaryRequested(string actorId, bool postToChat) =>
+        Raise(new RetroSummaryRequested(OrganizationId, ProjectId, Id, TeamId, SprintId, actorId, postToChat));
 }
 
 /// <summary>
@@ -179,15 +196,18 @@ public sealed class RetroAction : TenantEntity
     public required string CreatedBy { get; init; }
 }
 
-/// <summary>A built-in set of columns a retro can start from.</summary>
-public sealed record RetroTemplate(string Key, string Name, IReadOnlyList<string> Columns);
+/// <summary>
+/// A built-in set of columns a retro can start from. A team's or a project's own templates are
+/// rows (<see cref="RetroTemplate"/>).
+/// </summary>
+public sealed record BuiltInRetroTemplate(string Key, string Name, IReadOnlyList<string> Columns);
 
 /// <summary>The built-in templates. They live in code: a retro copies the columns when it starts.</summary>
-public static class RetroTemplates
+public static class BuiltInRetroTemplates
 {
     public const string DefaultKey = "went-well";
 
-    public static IReadOnlyList<RetroTemplate> All { get; } =
+    public static IReadOnlyList<BuiltInRetroTemplate> All { get; } =
     [
         new(DefaultKey, "Went well / To improve / Actions", ["Went well", "To improve", "Actions"]),
         new("start-stop-continue", "Start / Stop / Continue", ["Start", "Stop", "Continue"]),
@@ -196,6 +216,6 @@ public static class RetroTemplates
     ];
 
     /// <summary>The template with this key; a missing key means the default, an unknown one null.</summary>
-    public static RetroTemplate? Find(string? key) =>
+    public static BuiltInRetroTemplate? Find(string? key) =>
         string.IsNullOrWhiteSpace(key) ? All[0] : All.FirstOrDefault(x => x.Key == key.Trim());
 }

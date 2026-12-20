@@ -3,6 +3,7 @@ using Aictiq.Modules.Integrations;
 using Aictiq.Modules.Integrations.Domain;
 using Aictiq.Modules.Integrations.Workers;
 using Aictiq.Modules.WorkItems.Contracts;
+using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,5 +72,55 @@ public sealed class WebhookFanoutTests(PostgresFixture postgres, GarageFixture g
         await handler.HandleAsync(new ItemChanged(Guid.Empty, Guid.NewGuid(), Guid.NewGuid(), "OLD-1", "someone", ["created"]), ct);
 
         Assert.False(await db.WebhookDeliveries.IgnoreQueryFilters().AnyAsync(x => x.SubscriptionId == _subscriptionId, ct));
+    }
+
+    /// <summary>Every event a subscription may ask for (<c>WebhookEndpoints.SupportedEvents</c>).</summary>
+    private static readonly string[] EverySupportedEvent =
+    [
+        "item.created", "item.updated", "item.transitioned", "item.commented",
+        "sprint.started", "sprint.completed", "sprint.reopened", "wiki.page.updated", "agent.claimed",
+    ];
+
+    [Fact]
+    public async Task a_retro_summary_request_is_never_a_webhook_even_to_a_subscription_to_everything()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = _context.Factory.Services.CreateAsyncScope();
+        var tenant = scope.ServiceProvider.GetRequiredService<AmbientCurrentTenant>();
+        var db = scope.ServiceProvider.GetRequiredService<IntegrationsDbContext>();
+        Guid everything;
+        using (tenant.Use(_subscriberOrg))
+        {
+            var subscription = new WebhookSubscription
+            {
+                OrganizationId = _subscriberOrg, ProjectId = null, Url = "https://hooks.example.com/everything",
+                SecretHash = "hash", SecretProtected = "protected", Events = EverySupportedEvent,
+                CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            db.WebhookSubscriptions.Add(subscription);
+            await db.SaveChangesAsync(ct);
+            everything = subscription.Id;
+        }
+        var handler = new WebhookFanoutHandler(db, tenant, TimeProvider.System);
+
+        var projectId = Guid.NewGuid();
+        await handler.HandleAsync(new RetroSummaryRequested(_subscriberOrg, projectId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "facilitator", true), ct);
+        await handler.HandleAsync(new RetroSummaryRequested(_subscriberOrg, projectId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "facilitator", false), ct);
+        Assert.False(await db.WebhookDeliveries.IgnoreQueryFilters().AnyAsync(x => x.SubscriptionId == everything, ct));
+
+        // The subscription itself works: an item event reaches it.
+        await handler.HandleAsync(new ItemChanged(_subscriberOrg, projectId, Guid.NewGuid(), "MINE-2", "someone", ["created"]), ct);
+        Assert.Single(await db.WebhookDeliveries.IgnoreQueryFilters().Where(x => x.SubscriptionId == everything).ToListAsync(ct));
+    }
+
+    [Fact]
+    public void a_retro_summary_request_carries_ids_only()
+    {
+        // Ids, the facilitator's user id, a flag and the event's own time: no field that could
+        // hold a card, a group title or a card's author, should the event ever be exposed.
+        var allowed = new[] { typeof(Guid), typeof(string), typeof(bool), typeof(DateTimeOffset) };
+        var properties = typeof(RetroSummaryRequested).GetProperties();
+        Assert.All(properties, property => Assert.Contains(property.PropertyType, allowed));
+        Assert.Equal(["ActorId"], properties.Where(x => x.PropertyType == typeof(string)).Select(x => x.Name));
     }
 }

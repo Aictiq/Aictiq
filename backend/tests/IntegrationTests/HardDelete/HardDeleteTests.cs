@@ -243,8 +243,9 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
     /// <summary>
     /// A project with something in every place a project keeps things: an epic with a story
     /// below it (comment and its revision, label, relation, watcher, attachment), a wiki page
-    /// that links the story and has its own attachment, a started sprint with its retro, three cards, a group of two, votes and an action (a story under the epic, beside the first), and - written directly,
-    /// because they are fed by background work - analytics, notifications and integrations rows.
+    /// that links the story and has its own attachment, a started sprint with its retro, three cards, a group of two, votes and an action (a story under the epic, beside the first), the team's and the project's retro templates, and - written directly,
+    /// because they are fed by background work - analytics, notifications and integrations rows. The retro's mood score, comments
+    /// and reactions, and the templates, are written directly too, as their endpoints come with their own stories.
     /// </summary>
     private async Task<SeededProject> SeedProjectAsync(string name, string key, bool seedModules = true)
     {
@@ -289,8 +290,14 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
         (await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards", new AddRetroCardRequest(retroBoard.Columns[0].Id, "A card"), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
         (await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards", new AddRetroCardRequest(retroBoard.Columns[0].Id, "A related card"), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
         (await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards", new AddRetroCardRequest(retroBoard.Columns[1].Id, "A lone card"), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+        // A mood score, written directly: the check is turned on here, and a score is taken while writing.
+        await ExecuteAsync("""
+            UPDATE work.retros SET mood_check = true WHERE id = @retro;
+            INSERT INTO work.retro_moods (id, organization_id, retro_id, voter_id, score) VALUES (gen_random_uuid(), @org, @retro, @user, 4);
+            """, ("retro", retroId), ("org", _organization.Id), ("user", _userId));
+        var written = (await _client.GetFromJsonAsync<RetroBoardView>($"/api/v1/orgs/{Slug}/retros/{retroId}", ApiTestContext.Json, Ct))!;
         var grouping = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/phase",
-            new MoveRetroPhaseRequest(RetroPhase.Group, (await writing.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!.Version), ApiTestContext.Json, Ct);
+            new MoveRetroPhaseRequest(RetroPhase.Group, written.Version), ApiTestContext.Json, Ct);
         grouping.EnsureSuccessStatusCode();
         var cards = (await grouping.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!.Columns[0].Cards;
         var grouped = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards/{cards[0].Id}/group",
@@ -310,6 +317,24 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
         var discussing = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/phase",
             new MoveRetroPhaseRequest(RetroPhase.Discuss, (await voting.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!.Version), ApiTestContext.Json, Ct);
         discussing.EnsureSuccessStatusCode();
+        // The discussion, written directly: a comment and a reaction on the group and on the lone card.
+        await ExecuteAsync("""
+            INSERT INTO work.retro_comments (id, organization_id, retro_id, group_id, author_id, text, created_at)
+            VALUES (gen_random_uuid(), @org, @retro, @group, @user, 'Something only this retro says', now());
+            INSERT INTO work.retro_comments (id, organization_id, retro_id, card_id, author_id, text, created_at)
+            VALUES (gen_random_uuid(), @org, @retro, @card, @user, 'And this', now());
+            INSERT INTO work.retro_reactions (id, organization_id, retro_id, group_id, user_id, emoji)
+            VALUES (gen_random_uuid(), @org, @retro, @group, @user, '👍');
+            INSERT INTO work.retro_reactions (id, organization_id, retro_id, card_id, user_id, emoji)
+            VALUES (gen_random_uuid(), @org, @retro, @card, @user, '🎉');
+            """, ("retro", retroId), ("org", _organization.Id), ("user", _userId),
+            ("group", groupedBoard.Groups[0].Id), ("card", groupedBoard.Columns[1].Cards[0].Id));
+        // The team's own retro template and one for the whole project: they carry the project and team ids, not the retro's.
+        await ExecuteAsync("""
+            INSERT INTO work.retro_templates (id, organization_id, project_id, team_id, name, columns, votes_per_person, max_votes_per_target, created_by, created_at, updated_at)
+            VALUES (gen_random_uuid(), @org, @project, @team, 'Team format', ARRAY['Keep', 'Change'], 5, 3, @user, now(), now()),
+                   (gen_random_uuid(), @org, @project, NULL, 'Project format', ARRAY['Up', 'Down', 'Next'], 4, 2, @user, now(), now());
+            """, ("org", _organization.Id), ("project", project.Id), ("team", teams[0].Id), ("user", _userId));
         var action = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/actions",
             new CreateRetroActionRequest(groupedBoard.Columns[1].Cards[0].Id, null, $"{name} action", WorkItemType.Story, epic.Key), ApiTestContext.Json, Ct);
         Assert.True(action.IsSuccessStatusCode, await action.Content.ReadAsStringAsync(Ct));

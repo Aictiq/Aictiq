@@ -959,6 +959,8 @@ public sealed partial class McpTests(PostgresFixture postgres, GarageFixture gar
         "get_sprint" => new() { ["id"] = Guid.NewGuid() },
         "start_sprint" or "complete_sprint" or "reopen_sprint" or "get_sprint_report" => new() { ["id"] = Guid.NewGuid() },
         "create_sprint" => new() { ["team"] = Guid.NewGuid(), ["name"] = "Matrix sprint", ["startsOn"] = "2030-01-01", ["endsOn"] = "2030-01-15" },
+        "get_retro" or "list_retro_actions" => new() { ["id"] = Guid.NewGuid() },
+        "add_retro_card" => new() { ["id"] = Guid.NewGuid(), ["column"] = "Matrix", ["text"] = "matrix" },
         "search_wiki" => new() { ["project"] = project, ["q"] = "matrix" },
         "list_pages" => new() { ["project"] = project },
         "get_page" => new() { ["project"] = project, ["slugOrId"] = "matrix" },

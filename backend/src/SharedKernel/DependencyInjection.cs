@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.TryAddScoped<IWikiPageAttachments, NullWikiPageAttachments>();
         services.TryAddScoped<ILinkedUploads, NullLinkedUploads>();
         services.TryAddScoped<IFactoryPages, NullFactoryPages>();
+        services.TryAddScoped<IRetroSummarySource, NullRetroSummarySource>();
         services.TryAddScoped<IProjectWorkflowAccess, NullProjectWorkflowAccess>();
 
         // Deliberately permissive, unlike the stubs above: "no billing module" means the

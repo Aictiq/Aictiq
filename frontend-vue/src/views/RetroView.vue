@@ -20,7 +20,11 @@ import RetroActionsPanel from '@/components/retros/RetroActionsPanel.vue'
 import RetroCardsBoard from '@/components/retros/RetroBoard.vue'
 import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroDiscussList from '@/components/retros/RetroDiscussList.vue'
+import RetroExportLinks from '@/components/retros/RetroExportLinks.vue'
+import RetroSummaryLinks from '@/components/retros/RetroSummaryLinks.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
+import RetroMoodPrompt from '@/components/retros/RetroMoodPrompt.vue'
+import RetroMoodResults from '@/components/retros/RetroMoodResults.vue'
 import RetroPhaseBar from '@/components/retros/RetroPhaseBar.vue'
 import RetroPreviousActions from '@/components/retros/RetroPreviousActions.vue'
 import RetroPrivacySettings from '@/components/retros/RetroPrivacySettings.vue'
@@ -190,6 +194,22 @@ function changed(updated: RetroBoard) {
             >
               <UserRoundCog class="size-4" /> Hand off
             </button>
+            <!-- From Discuss on: before it, cards are still hidden or moving and votes uncounted. -->
+            <RetroExportLinks
+              v-if="retro.phase === 'discuss' || retro.phase === 'done'"
+              :slug="slug"
+              :retro-id="retro.id"
+            />
+            <!-- Written to the wiki once the retro is done; the facilitator may rewrite it. -->
+            <RetroSummaryLinks
+              v-if="retro.phase === 'done'"
+              :slug="slug"
+              :project-key="retro.projectKey"
+              :retro-id="retro.id"
+              :can-update="retro.viewer.isFacilitator && retro.viewer.readOnlyReason === 'done'"
+              :completed-at="retro.completedAt"
+              :server-now="retro.serverNow"
+            />
           </div>
         </header>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -203,6 +223,13 @@ function changed(updated: RetroBoard) {
         >
           {{ readOnly }}
         </p>
+        <!-- The mood check: scored while it is open, its result once grouping starts. -->
+        <RetroMoodPrompt
+          v-if="retro.moodCheck && (retro.phase === 'setup' || retro.phase === 'write')"
+          :slug="slug"
+          :retro="retro"
+        />
+        <RetroMoodResults v-else-if="retro.moodCheck" :slug="slug" :retro-id="retro.id" />
         <!-- The facts sit beside the board on a wide screen and under it on a narrow one. -->
         <div class="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_17rem]">
           <div class="min-w-0">
@@ -241,6 +268,7 @@ function changed(updated: RetroBoard) {
               </template>
               <template v-else-if="retro.ranking">
                 <RetroDiscussList
+                  :slug="slug"
                   :retro="retro"
                   :actions="actions.data.value?.actions ?? []"
                   :can-record="canRecord"

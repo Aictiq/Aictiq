@@ -70,6 +70,16 @@ public static class ExceptionProblems
             or PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroVoteTarget } =>
             (StatusCodes.Status422UnprocessableEntity, "Vote for an ungrouped card or a group of this retrospective.", ProblemTypes.Validation),
 
+        // A mood score and a discussion write are checked by triggers too (work.check_retro_mood(),
+        // work.check_retro_discussion()), so a phase move or the mood check being turned off
+        // cannot race them. A discussion write outside Discuss raises RetroPhase, above.
+        DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroMoodClosed } }
+            or PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroMoodClosed } =>
+            (StatusCodes.Status409Conflict, "The mood check is not open.", ProblemTypes.RetroMoodClosed),
+        DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroDiscussionTarget } }
+            or PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroDiscussionTarget } =>
+            (StatusCodes.Status422UnprocessableEntity, "Discuss a group or an ungrouped card of this retrospective.", ProblemTypes.Validation),
+
         // Optimistic-concurrency conflicts are expected under parallel edits (xmin token).
         DbUpdateConcurrencyException =>
             (StatusCodes.Status409Conflict,

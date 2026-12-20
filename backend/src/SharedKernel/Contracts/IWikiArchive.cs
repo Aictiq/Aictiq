@@ -13,7 +13,15 @@ public sealed record WikiArchivePermission(WikiArchiveSubject Subject, string Su
 /// </summary>
 public sealed record WikiArchivePage(
     Guid Id, Guid? ParentId, string Slug, string Title, int Position, bool IsFactorySection, string Markdown,
-    string CreatedBy, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<WikiArchivePermission> Permissions);
+    string CreatedBy, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<WikiArchivePermission> Permissions)
+{
+    /// <summary>
+    /// The root of the project's Retros section, where done retros publish their summaries.
+    /// False in an archive written before it existed. Which retro a page summarises is not
+    /// carried: a restored page is an ordinary copy, and the restored project's retros write their own.
+    /// </summary>
+    public bool IsRetrosSection { get; init; }
+}
 
 /// <summary>
 /// Reads a project's wiki for an export and writes one back for an import, answered by Wiki,

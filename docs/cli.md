@@ -75,6 +75,10 @@ aictiq sprint complete <sprintId> [--to next|backlog|<sprintId>]
 aictiq sprint reopen <sprintId> [--pull-back]  # a sprint completed by mistake; --pull-back brings carried-over work back
 aictiq sprint report <sprintId>
 
+aictiq retro list -t <teamKey> -p ACME      # or -t <teamId>: a team's retros, newest sprint first
+aictiq retro view <retroId>                 # or --sprint <sprintId>: columns, cards, groups, ranking
+aictiq retro actions <retroId> [--open]     # the actions' items, and what the previous retro left open
+
 aictiq wiki tree -p ACME
 aictiq wiki get ACME specs/login
 aictiq wiki put ACME specs/login --file page.md
@@ -95,6 +99,11 @@ aictiq skills install [--force]       # the Aictiq skill for coding harnesses, s
 `item claim` is a compare-and-swap: it sends the version it read, so two agents racing for
 the same item produce one claim and one `409` (exit code 3). Hold a claim by calling
 `item heartbeat` periodically - a claim whose heartbeat goes stale is reclaimable.
+
+`retro view` and `retro actions` show what the retro shows you in the web app: while cards are
+hidden in the Write phase only your own, a count of the rest, and in an anonymous retro no
+author. `retro view --json` leaves out `mine`, `canEdit` and card versions, which mark your own
+cards. Retros are run in the web app; the CLI only reads them.
 
 ### Output and exit codes
 

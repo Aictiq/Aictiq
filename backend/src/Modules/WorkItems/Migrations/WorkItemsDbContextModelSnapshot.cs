@@ -17,7 +17,7 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220063334_RetroActions";
+    public override string LastMigrationId => "20261220103618_RetroDiscussion";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1204,6 +1204,12 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue((short)3)
                     .HasColumnName("max_votes_per_target");
 
+                b.Property<bool>("MoodCheck")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("mood_check");
+
                 b.Property<Guid>("OrganizationId")
                     .HasColumnType("uuid")
                     .HasColumnName("organization_id");
@@ -1450,6 +1456,71 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroComment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("AuthorId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("author_id");
+
+                b.Property<Guid?>("CardId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("card_id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid?>("GroupId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("group_id");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("organization_id");
+
+                b.Property<Guid>("RetroId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("retro_id");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("text");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id")
+                    .HasName("pk_retro_comments");
+
+                b.HasIndex("CardId")
+                    .HasDatabaseName("ix_retro_comments_card");
+
+                b.HasIndex("GroupId")
+                    .HasDatabaseName("ix_retro_comments_group");
+
+                b.HasIndex("RetroId", "CreatedAt")
+                    .HasDatabaseName("ix_retro_comments_retro");
+
+                b.ToTable("retro_comments", "work", t =>
+                    {
+                        t.HasCheckConstraint("ck_retro_comments_target", "num_nonnulls(card_id, group_id) = 1");
+
+                        t.HasCheckConstraint("ck_retro_comments_text", "length(btrim(text)) BETWEEN 1 AND 1000");
+                    });
+            });
+
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroGroup", b =>
             {
                 b.Property<Guid>("Id")
@@ -1493,6 +1564,188 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_retro_groups_column");
 
                 b.ToTable("retro_groups", "work");
+            });
+
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroMood", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("organization_id");
+
+                b.Property<Guid>("RetroId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("retro_id");
+
+                b.Property<short>("Score")
+                    .HasColumnType("smallint")
+                    .HasColumnName("score");
+
+                b.Property<string>("VoterId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("voter_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_retro_moods");
+
+                b.HasIndex("RetroId")
+                    .HasDatabaseName("ix_retro_moods_retro");
+
+                b.HasIndex("OrganizationId", "RetroId", "VoterId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_retro_moods_voter");
+
+                b.ToTable("retro_moods", "work", t =>
+                    {
+                        t.HasCheckConstraint("ck_retro_moods_score", "score BETWEEN 1 AND 5");
+                    });
+            });
+
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroReaction", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("CardId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("card_id");
+
+                b.Property<string>("Emoji")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("emoji");
+
+                b.Property<Guid?>("GroupId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("group_id");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("organization_id");
+
+                b.Property<Guid>("RetroId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("retro_id");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_retro_reactions");
+
+                b.HasIndex("CardId")
+                    .HasDatabaseName("ix_retro_reactions_card");
+
+                b.HasIndex("GroupId")
+                    .HasDatabaseName("ix_retro_reactions_group");
+
+                b.HasIndex("RetroId")
+                    .HasDatabaseName("ix_retro_reactions_retro");
+
+                b.HasIndex("OrganizationId", "RetroId", "CardId", "UserId", "Emoji")
+                    .IsUnique()
+                    .HasDatabaseName("ux_retro_reactions_card")
+                    .HasFilter("card_id IS NOT NULL");
+
+                b.HasIndex("OrganizationId", "RetroId", "GroupId", "UserId", "Emoji")
+                    .IsUnique()
+                    .HasDatabaseName("ux_retro_reactions_group")
+                    .HasFilter("group_id IS NOT NULL");
+
+                b.ToTable("retro_reactions", "work", t =>
+                    {
+                        t.HasCheckConstraint("ck_retro_reactions_emoji", "emoji IN ('👍', '👎', '❤️', '🎉', '👀', '✅')");
+
+                        t.HasCheckConstraint("ck_retro_reactions_target", "num_nonnulls(card_id, group_id) = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroTemplate", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.PrimitiveCollection<string[]>("Columns")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("columns");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("created_by");
+
+                b.Property<short>("MaxVotesPerTarget")
+                    .HasColumnType("smallint")
+                    .HasColumnName("max_votes_per_target");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("name");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("organization_id");
+
+                b.Property<Guid>("ProjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("project_id");
+
+                b.Property<Guid?>("TeamId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("team_id");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<short>("VotesPerPerson")
+                    .HasColumnType("smallint")
+                    .HasColumnName("votes_per_person");
+
+                b.HasKey("Id")
+                    .HasName("pk_retro_templates");
+
+                b.HasIndex("ProjectId")
+                    .HasDatabaseName("ix_retro_templates_project");
+
+                b.ToTable("retro_templates", "work", t =>
+                    {
+                        t.HasCheckConstraint("ck_retro_templates_columns", "cardinality(columns) BETWEEN 2 AND 6 AND work.retro_column_names_ok(columns)");
+
+                        t.HasCheckConstraint("ck_retro_templates_max_votes_per_target", "max_votes_per_target BETWEEN 1 AND votes_per_person");
+
+                        t.HasCheckConstraint("ck_retro_templates_name", "length(btrim(name)) BETWEEN 1 AND 80");
+
+                        t.HasCheckConstraint("ck_retro_templates_votes_per_person", "votes_per_person BETWEEN 1 AND 20");
+                    });
             });
 
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroVote", b =>
@@ -2204,6 +2457,10 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("last_error");
 
+                b.Property<DateTimeOffset?>("NextAttemptAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_attempt_at");
+
                 b.Property<DateTimeOffset>("OccurredAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("occurred_at");
@@ -2486,6 +2743,28 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_retro_columns_retros_retro_id");
             });
 
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroComment", b =>
+            {
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.RetroCard", null)
+                    .WithMany()
+                    .HasForeignKey("CardId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_retro_comments_retro_cards_card_id");
+
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.RetroGroup", null)
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_retro_comments_retro_groups_group_id");
+
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.Retro", null)
+                    .WithMany()
+                    .HasForeignKey("RetroId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_retro_comments_retros_retro_id");
+            });
+
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroGroup", b =>
             {
                 b.HasOne("Aictiq.Modules.WorkItems.Domain.Retro", null)
@@ -2502,6 +2781,38 @@ partial class WorkItemsDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_retro_groups_retro_columns_retro_id_column_id");
+            });
+
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroMood", b =>
+            {
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.Retro", null)
+                    .WithMany()
+                    .HasForeignKey("RetroId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_retro_moods_retros_retro_id");
+            });
+
+        modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroReaction", b =>
+            {
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.RetroCard", null)
+                    .WithMany()
+                    .HasForeignKey("CardId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_retro_reactions_retro_cards_card_id");
+
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.RetroGroup", null)
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_retro_reactions_retro_groups_group_id");
+
+                b.HasOne("Aictiq.Modules.WorkItems.Domain.Retro", null)
+                    .WithMany()
+                    .HasForeignKey("RetroId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_retro_reactions_retros_retro_id");
             });
 
         modelBuilder.Entity("Aictiq.Modules.WorkItems.Domain.RetroVote", b =>

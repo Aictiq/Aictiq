@@ -1,5 +1,6 @@
 import { apiFetch } from '@/utils/api'
 import type { WorkItemType } from '@/api/items'
+import type { RetroTemplateChoice } from '@/api/retroTemplates'
 import type { SprintState } from '@/api/sprints'
 import type { StateCategory } from '@/components/common/StateBadge.vue'
 
@@ -76,6 +77,8 @@ export interface RetroBoard {
   isAnonymous: boolean
   /** While writing, each person sees only their own cards (and counts); on by default. */
   hideCardsWhileWriting: boolean
+  /** Whether the retro opens with an anonymous mood check; chosen in Prepare only. */
+  moodCheck: boolean
   voting: {
     votesPerPerson: number
     maxPerTarget: number
@@ -93,6 +96,8 @@ export interface RetroBoard {
   ranking: RetroRank[] | null
   version: number
   createdAt: string
+  /** When the retro moved to Done; null before. */
+  completedAt?: string | null
 }
 
 export interface RetroSummary {
@@ -105,7 +110,11 @@ export interface RetroSummary {
   facilitator: RetroPerson
   cardCount: number
   actionCount: number
+  /** Actions whose item is not completed or removed, counted when the list is read. */
   openActionCount: number
+  createdAt: string
+  /** When it moved to Done; null while it runs. */
+  completedAt: string | null
 }
 
 export const retroPhaseLabels: Record<RetroPhase, string> = {
@@ -124,11 +133,23 @@ export const listRetros = (slug: string, teamId: string) =>
 export const getRetro = (slug: string, retroId: string) =>
   apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}`)
 
-/** Starts the sprint's retro, or opens the one it already has. */
-export const startRetro = (slug: string, sprintId: string, template?: string) =>
+export type RetroExportFormat = 'md' | 'csv'
+
+/**
+ * Where the browser downloads the retro as a file: the caller's own board, so it never holds
+ * more than their screen. A plain same-origin link, which sends the session cookie.
+ */
+export const retroExportHref = (slug: string, retroId: string, format: RetroExportFormat) =>
+  `/api/v1/orgs/${slug}/retros/${retroId}/export?format=${format}`
+
+/**
+ * Starts the sprint's retro from a built-in or a saved template (the default built-in one when
+ * none is given), or opens the one it already has.
+ */
+export const startRetro = (slug: string, sprintId: string, choice?: RetroTemplateChoice) =>
   apiFetch<RetroBoard>(`/orgs/${slug}/sprints/${sprintId}/retro`, {
     method: 'POST',
-    body: template ? { template } : {},
+    body: choice ?? {},
   })
 
 export const handOffRetro = (slug: string, retroId: string, userId: string, version: number) =>
@@ -136,16 +157,6 @@ export const handOffRetro = (slug: string, retroId: string, userId: string, vers
     method: 'POST',
     body: { userId, version },
   })
-
-/** A built-in set of columns a retro starts from; the retro keeps its own copy. */
-export interface RetroTemplate {
-  key: string
-  name: string
-  columns: string[]
-}
-
-export const listRetroTemplates = (slug: string) =>
-  apiFetch<RetroTemplate[]>(`/orgs/${slug}/retro-templates`)
 
 /**
  * Replaces the retro's columns with this list, in order, before writing starts. A column
@@ -187,13 +198,15 @@ export const setRetroTimer = (
 export interface RetroSettings {
   isAnonymous?: boolean
   hideCardsWhileWriting?: boolean
+  /** Turning it off clears every score. */
+  moodCheck?: boolean
   votesPerPerson?: number
   maxVotesPerTarget?: number
 }
 
 /**
- * The facilitator's settings; anonymity and hiding change only in Prepare, the vote limits
- * until voting starts.
+ * The facilitator's settings; anonymity, hiding and the mood check change only in Prepare,
+ * the vote limits until voting starts.
  */
 export const updateRetroSettings = (
   slug: string,
@@ -356,8 +369,23 @@ export const addRetroAction = (slug: string, retroId: string, action: NewRetroAc
 export const removeRetroAction = (slug: string, retroId: string, actionId: string) =>
   apiFetch<void>(`/orgs/${slug}/retros/${retroId}/actions/${actionId}`, { method: 'DELETE' })
 
-/** The templates are built in and the same for every organization's retros. */
-export const retroTemplatesKey = (slug: string) => ['retro-templates', slug]
+/**
+ * Rewrites a done retro's wiki page from the retro as it is now, without a chat message; the
+ * facilitator's. Accepted at once: the page follows a moment later, written by the workers.
+ */
+export const updateRetroSummary = (slug: string, retroId: string) =>
+  apiFetch<void>(`/orgs/${slug}/retros/${retroId}/summary`, { method: 'POST' })
+
+/**
+ * A done retro's page in the project's wiki, or null while it is not written yet (or the viewer
+ * may not read it). Under the retro's key, so a `retro.changed` push refreshes it.
+ */
+export const retroWikiPageKey = (slug: string, retroId: string) => [
+  'retro',
+  slug,
+  retroId,
+  'wiki-page',
+]
 /** The retro's own query key; realtime pushes invalidate it. */
 export const retroKey = (slug: string, retroId: string) => ['retro', slug, retroId]
 /**

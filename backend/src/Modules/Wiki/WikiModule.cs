@@ -24,6 +24,7 @@ public static class WikiModule
         services.AddScoped<IWikiPageContent>(provider => provider.GetRequiredService<WikiPageContentService>());
         services.AddScoped<IWikiPageCreator>(provider => provider.GetRequiredService<WikiPageContentService>());
         services.AddScoped<IWikiArchive, WikiArchive>();
+        services.AddScoped<WikiRetroPages>();
         return services;
     }
 
@@ -33,12 +34,14 @@ public static class WikiModule
         services.AddScoped<IDomainEventHandler<WorkItemsDeleted>, WikiWorkItemsDeletedHandler>();
         services.AddScoped<IDomainEventHandler<ProjectDeleted>, WikiProjectDeletedHandler>();
         services.AddScoped<IDomainEventHandler<OrganizationDeleted>, WikiOrganizationDeletedHandler>();
+        services.AddScoped<IDomainEventHandler<RetroSummaryRequested>, RetroSummaryWikiHandler>();
         return services;
     }
 
     public static IEndpointRouteBuilder MapWikiEndpoints(this IEndpointRouteBuilder api)
     {
         api.MapWikiPageEndpoints();
+        api.MapWikiRetroEndpoints();
         return api;
     }
 }

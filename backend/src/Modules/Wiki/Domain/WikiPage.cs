@@ -18,6 +18,19 @@ public sealed class WikiPage : TenantEntity, IAudited
     /// ordinary page; at most one per project.
     /// </summary>
     public bool IsFactorySection { get; init; }
+    /// <summary>
+    /// The root of the project's Retros section, where a done retro publishes its summary.
+    /// Like <see cref="IsFactorySection"/> a flag, at most one per project
+    /// (<c>ux_pages_project_id_retros_section</c>), created the first time a retro is done.
+    /// </summary>
+    public bool IsRetrosSection { get; init; }
+    /// <summary>
+    /// The retro this page summarises; null for every other page. At most one page per retro
+    /// (<c>ux_pages_source_retro</c>), so publishing a retro again rewrites its page and two
+    /// publications racing for the first one end up with one page. Not a foreign key: retros
+    /// are WorkItems' rows.
+    /// </summary>
+    public Guid? SourceRetroId { get; init; }
     public required string CreatedBy { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }

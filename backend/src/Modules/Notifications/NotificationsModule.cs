@@ -88,6 +88,7 @@ public static class NotificationsModule
         services.AddScoped<IDomainEventHandler<SprintStarted>, SprintStartedNotificationHandler>();
         services.AddScoped<IDomainEventHandler<SprintEndingSoon>, SprintEndingNotificationHandler>();
         services.AddScoped<IDomainEventHandler<SprintCompleted>, SprintCompletedNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<RetroSummaryRequested>, RetroSummaryChatHandler>();
         services.AddScoped<IDomainEventHandler<WorkItemsDeleted>, NotificationsWorkItemsDeletedHandler>();
         services.AddScoped<IDomainEventHandler<ProjectDeleted>, NotificationsProjectDeletedHandler>();
         services.AddScoped<IDomainEventHandler<OrganizationDeleted>, NotificationsOrganizationDeletedHandler>();

@@ -13,8 +13,12 @@ using Aictiq.SharedKernel.Tenancy;
 
 namespace Aictiq.Modules.WorkItems.Endpoints;
 
-/// <param name="Template">The template whose columns the retro starts with; absent means <see cref="RetroTemplates.DefaultKey"/>.</param>
-public sealed record StartRetroRequest(string? Template = null);
+/// <param name="Template">The built-in template whose columns the retro starts with; absent means <see cref="BuiltInRetroTemplates.DefaultKey"/>.</param>
+/// <param name="TemplateId">
+/// Instead, a saved template of the sprint's team or of its project as a whole, whose columns
+/// and vote limits the retro starts with (<see cref="RetroTemplateEndpoints"/>).
+/// </param>
+public sealed record StartRetroRequest(string? Template = null, Guid? TemplateId = null);
 public sealed record HandOffRetroRequest(string? UserId, uint Version);
 /// <param name="Id">An existing column of this retro, kept (and renamed); absent for a new one.</param>
 public sealed record RetroColumnInput(Guid? Id, string? Name);
@@ -28,8 +32,9 @@ public sealed record SetRetroTimerRequest(int? Seconds, uint Version);
 /// <param name="HideCardsWhileWriting">Whether each person sees only their own cards while writing. Setup phase only.</param>
 /// <param name="VotesPerPerson">How many votes each person has, 1 to 20. Before voting starts only.</param>
 /// <param name="MaxVotesPerTarget">The most votes one person puts on one card or group, 1 to <c>VotesPerPerson</c>. Before voting starts only.</param>
+/// <param name="MoodCheck">Whether the retro opens with a mood check (<see cref="RetroMoodEndpoints"/>). Setup phase only; turning it off clears the scores.</param>
 public sealed record UpdateRetroSettingsRequest(bool? IsAnonymous, bool? HideCardsWhileWriting, int? VotesPerPerson, int? MaxVotesPerTarget,
-    uint Version);
+    uint Version, bool? MoodCheck = null);
 public sealed record AddRetroCardRequest(Guid ColumnId, string? Text);
 public sealed record EditRetroCardRequest(string? Text, uint Version);
 /// <summary>
@@ -62,12 +67,18 @@ public sealed record CreateRetroActionRequest(Guid? CardId, Guid? GroupId, strin
 /// read scope, writes a Member and the write scope, and the project-level rules are
 /// <see cref="RetroAccess"/>'s. Every board a route returns comes from <see cref="RetroReadModel"/>.
 /// </summary>
+/// <remarks>
+/// The helpers other retro endpoint classes share (saving and committing a retro write, the
+/// usual refusals) and the handlers the MCP tools run are <c>internal</c>, so a feature adds
+/// its own endpoint class beside this one rather than growing it.
+/// </remarks>
 public static class RetroEndpoints
 {
     public static IEndpointRouteBuilder MapRetroEndpoints(this IEndpointRouteBuilder api)
     {
         var sprints = api.MapGroup("/orgs/{orgSlug}/sprints").WithTags("Retrospectives").RequireAuthorization();
         sprints.MapPost("/{sprintId:guid}/retro", Start).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        sprints.MapGet("/{sprintId:guid}/retro", GetForSprint).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         var teams = api.MapGroup("/orgs/{orgSlug}/teams").WithTags("Retrospectives").RequireAuthorization();
         teams.MapGet("/{teamId:guid}/retros", List).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         var retros = api.MapGroup("/orgs/{orgSlug}/retros").WithTags("Retrospectives").RequireAuthorization();
@@ -87,8 +98,12 @@ public static class RetroEndpoints
         retros.MapGet("/{retroId:guid}/actions", ListActions).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         retros.MapPost("/{retroId:guid}/actions", AddAction).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapDelete("/{retroId:guid}/actions/{actionId:guid}", RemoveAction).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
-        api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(RetroTemplates.All)).WithTags("Retrospectives")
+        api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(BuiltInRetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
+        api.MapRetroExportEndpoints();
+        api.MapRetroMoodEndpoints();
+        api.MapRetroDiscussionEndpoints();
+        api.MapRetroSummaryEndpoints();
         return api;
     }
 
@@ -105,9 +120,11 @@ public static class RetroEndpoints
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.RoleAsync(team.ProjectId, ct) is not { } role) return Results.NotFound();
         if (await access.StartRefusalAsync(http, team.ProjectId, role, ct) is { } refusal) return refusal;
-        if (RetroTemplates.Find(request?.Template) is not { } template)
-            return Invalid("template", $"Choose one of: {string.Join(", ", RetroTemplates.All.Select(x => x.Key))}.");
+        // Starting again always opens the sprint's retro, whatever template is named: the one it
+        // started from may have been deleted since.
         if (await ExistingAsync(db, sprintId, ct) is { } existing) return Results.Ok(await board.BuildAsync(existing, user.UserId, ct));
+        var (template, invalid) = await RetroTemplateEndpoints.ForStartAsync(db, request, team.ProjectId, team.Id, ct);
+        if (invalid is not null) return invalid;
         if (sprint.State is not (SprintState.Active or SprintState.Completed))
             return Results.Problem(title: "The sprint has not started.", detail: "A retrospective starts from an active or completed sprint.",
                 type: ProblemTypes.Conflict, statusCode: StatusCodes.Status409Conflict);
@@ -116,11 +133,12 @@ public static class RetroEndpoints
         var retro = new Retro
         {
             OrganizationId = tenant.OrganizationId!.Value, ProjectId = team.ProjectId, TeamId = team.Id, SprintId = sprint.Id,
-            FacilitatorId = user.UserId!, CreatedBy = user.UserId!, CreatedAt = now, UpdatedAt = now, PhaseChangedAt = now
+            FacilitatorId = user.UserId!, CreatedBy = user.UserId!, CreatedAt = now, UpdatedAt = now, PhaseChangedAt = now,
+            VotesPerPerson = template!.VotesPerPerson, MaxVotesPerTarget = template.MaxVotesPerTarget,
         };
         retro.Changed();
         db.Retros.Add(retro);
-        // Copies, not references: a retro's columns are its own from here on.
+        // Copies, not references: a retro's columns and limits are its own from here on.
         db.RetroColumns.AddRange(template.Columns.Select((name, position) =>
             new RetroColumn { OrganizationId = retro.OrganizationId, RetroId = retro.Id, Name = name, Position = position }));
         try { await db.SaveChangesAsync(ct); }
@@ -140,9 +158,16 @@ public static class RetroEndpoints
         return Results.Ok(await board.ListAsync(teamId, ct));
     }
 
-    private static async Task<IResult> Get(Guid retroId, RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct) =>
+    internal static async Task<IResult> Get(Guid retroId, RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct) =>
         await access.FindAsync(retroId, track: false, ct) is { } visible
             ? Results.Ok(await board.BuildAsync(visible.Retro, user.UserId, ct))
+            : Results.NotFound();
+
+    /// <summary>The sprint's retro, as <see cref="Get"/> shows it; 404 when the sprint has none or the caller cannot see it.</summary>
+    internal static async Task<IResult> GetForSprint(Guid sprintId, WorkItemsDbContext db, RetroAccess access, RetroReadModel board,
+        ICurrentUser user, CancellationToken ct) =>
+        await ExistingAsync(db, sprintId, ct) is { } retro
+            ? await Get(retro.Id, access, board, user, ct)
             : Results.NotFound();
 
     /// <summary>
@@ -208,7 +233,8 @@ public static class RetroEndpoints
 
     /// <summary>
     /// Moves the retro on: forward only, skipping allowed, and Done is final. A move ends any
-    /// running timer; Done records when the retro was completed.
+    /// running timer; Done records when the retro was completed and asks for its summary (the
+    /// wiki page and the chat message) in the same commit.
     /// </summary>
     private static async Task<IResult> MovePhase(Guid retroId, HttpContext http, MoveRetroPhaseRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
@@ -225,7 +251,11 @@ public static class RetroEndpoints
         retro.Phase = request.Phase;
         retro.PhaseChangedAt = now;
         retro.TimerEndsAt = null; retro.TimerSeconds = null;
-        if (retro.Phase == RetroPhase.Done) retro.CompletedAt = now;
+        if (retro.Phase == RetroPhase.Done)
+        {
+            retro.CompletedAt = now;
+            retro.SummaryRequested(user.UserId!, postToChat: true);
+        }
         await SaveRetroAsync(db, retro, request.Version, clock, ct);
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
     }
@@ -255,8 +285,8 @@ public static class RetroEndpoints
     }
 
     /// <summary>
-    /// The facilitator's settings. Anonymity and hiding cards while writing are chosen in Setup
-    /// only, before anyone writes, so nobody writes a card expecting one rule and gets another.
+    /// The facilitator's settings. Anonymity, hiding cards while writing and the mood check are
+    /// chosen in Setup only, before anyone writes, so nobody writes a card expecting one rule and gets another.
     /// The vote limits can change until voting starts, so no vote is ever cast under other
     /// limits than the rest. Sending a setting's current value is no change, and allowed in any
     /// phase but Done.
@@ -272,6 +302,10 @@ public static class RetroEndpoints
         var privacyChanges = anonymous != retro.IsAnonymous || hide != retro.HideCardsWhileWriting;
         if (RetroAccess.PhaseRefusal(retro, !privacyChanges || retro.Phase == RetroPhase.Setup,
             "Anonymity and hiding cards while writing can only change before writing starts.") is { } late) return late;
+        var moodCheck = request.MoodCheck ?? retro.MoodCheck;
+        var moodChanges = moodCheck != retro.MoodCheck;
+        if (RetroAccess.PhaseRefusal(retro, !moodChanges || retro.Phase == RetroPhase.Setup,
+            "The mood check can only be turned on or off before writing starts.") is { } moodLate) return moodLate;
         var perPerson = request.VotesPerPerson ?? retro.VotesPerPerson;
         var perTarget = request.MaxVotesPerTarget ?? retro.MaxVotesPerTarget;
         var limitsChange = perPerson != retro.VotesPerPerson || perTarget != retro.MaxVotesPerTarget;
@@ -283,13 +317,15 @@ public static class RetroEndpoints
             return Invalid("maxVotesPerTarget", "The most votes on one card or group is 1 to the votes each person has.");
         if (retro.Version != request.Version) return Stale();
 
-        if (privacyChanges || limitsChange)
+        if (privacyChanges || limitsChange || moodChanges)
         {
             retro.IsAnonymous = anonymous;
             retro.HideCardsWhileWriting = hide;
             retro.VotesPerPerson = (short)perPerson;
             retro.MaxVotesPerTarget = (short)perTarget;
-            await SaveRetroAsync(db, retro, request.Version, clock, ct);
+            retro.MoodCheck = moodCheck;
+            if (moodChanges && !moodCheck) await RetroMoodEndpoints.SaveTurningOffAsync(db, retro, request.Version, clock, ct);
+            else await SaveRetroAsync(db, retro, request.Version, clock, ct);
         }
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
     }
@@ -298,7 +334,7 @@ public static class RetroEndpoints
     /// Adds the caller's card to a column, in the Write phase. The response is the board as the
     /// caller sees it, so it shows other people's cards only when the retro shows them anyway.
     /// </summary>
-    private static async Task<IResult> AddCard(Guid retroId, HttpContext http, AddRetroCardRequest request, WorkItemsDbContext db,
+    internal static async Task<IResult> AddCard(Guid retroId, HttpContext http, AddRetroCardRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
         if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
@@ -532,7 +568,7 @@ public static class RetroEndpoints
     /// The retro's actions and, in every phase, the open actions of the team's previous retro, so a
     /// new retro starts from what the last one left unfinished. Anyone who can see the retro may read them.
     /// </summary>
-    private static async Task<IResult> ListActions(Guid retroId, RetroAccess access, RetroReadModel board, CancellationToken ct) =>
+    internal static async Task<IResult> ListActions(Guid retroId, RetroAccess access, RetroReadModel board, CancellationToken ct) =>
         await access.FindAsync(retroId, track: false, ct) is { } visible
             ? Results.Ok(await board.ActionsAsync(visible.Retro, ct))
             : Results.NotFound();
@@ -617,14 +653,19 @@ public static class RetroEndpoints
             CreatedAt = now, CreatedBy = user.UserId!,
         };
         db.RetroActions.Add(action);
+        // A done retro's summary lists its actions: rewrite the page, without a second chat message.
+        if (retro.Phase == RetroPhase.Done) retro.SummaryRequested(user.UserId!, postToChat: false);
         await CommitCardWriteAsync(db, transaction, retro, ct);
         var view = await board.ActionAsync(retro, action.Id, ct);
         return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/retros/{retro.Id}/actions/{action.Id}", view);
     }
 
-    /// <summary>Unlinks an action from the retro, while discussing or once done. The item stays as it is.</summary>
+    /// <summary>
+    /// Unlinks an action from the retro, while discussing or once done. The item stays as it is.
+    /// A done retro's summary is rewritten without it.
+    /// </summary>
     private static async Task<IResult> RemoveAction(Guid retroId, Guid actionId, HttpContext http, WorkItemsDbContext db,
-        RetroAccess access, CancellationToken ct)
+        RetroAccess access, ICurrentUser user, CancellationToken ct)
     {
         if (await access.FindAsync(retroId, track: true, ct) is not { } visible) return Results.NotFound();
         if (await access.FacilitateRefusalAsync(http, visible, ct) is { } refusal) return refusal;
@@ -633,7 +674,9 @@ public static class RetroEndpoints
         var action = await db.RetroActions.FirstOrDefaultAsync(x => x.Id == actionId && x.RetroId == retro.Id, ct);
         if (action is null) return Results.NotFound();
         db.RetroActions.Remove(action);
-        // One save and no transaction of its own: the push goes out once the unlink is committed.
+        // One save and no transaction of its own: the push goes out once the unlink is committed,
+        // and the summary request commits with it.
+        if (retro.Phase == RetroPhase.Done) retro.SummaryRequested(user.UserId!, postToChat: false);
         retro.Changed();
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
@@ -781,7 +824,7 @@ public static class RetroEndpoints
     /// inside the transaction would dispatch the event before the commit, and a client that
     /// refetched on it could miss the very card it was told about.
     /// </summary>
-    private static async Task CommitCardWriteAsync(WorkItemsDbContext db, IDbContextTransaction transaction, Retro retro, CancellationToken ct)
+    internal static async Task CommitCardWriteAsync(WorkItemsDbContext db, IDbContextTransaction transaction, Retro retro, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -804,7 +847,7 @@ public static class RetroEndpoints
     /// two facilitator writes based on the same board the second is a 409, never an overwrite.
     /// The retro row is always updated, even when only its columns changed.
     /// </summary>
-    private static async Task SaveRetroAsync(WorkItemsDbContext db, Retro retro, uint version, TimeProvider clock, CancellationToken ct)
+    internal static async Task SaveRetroAsync(WorkItemsDbContext db, Retro retro, uint version, TimeProvider clock, CancellationToken ct)
     {
         var entry = db.Entry(retro);
         entry.Property(x => x.Version).OriginalValue = version;
@@ -814,11 +857,11 @@ public static class RetroEndpoints
         await db.SaveChangesAsync(ct);
     }
 
-    private static IResult Invalid(string field, string message) =>
+    internal static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] },
             statusCode: StatusCodes.Status422UnprocessableEntity, type: ProblemTypes.Validation);
 
-    private static IResult Stale() =>
+    internal static IResult Stale() =>
         Results.Problem("The retrospective was changed by someone else.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
 
     private static Task<Retro?> ExistingAsync(WorkItemsDbContext db, Guid sprintId, CancellationToken ct) =>

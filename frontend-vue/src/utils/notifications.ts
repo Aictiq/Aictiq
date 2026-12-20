@@ -15,7 +15,10 @@ import { ApiError } from '@/utils/api'
  * label table is not something a mock should have to repeat.
  */
 
-/** Every kind, in the order the settings tables list them. */
+/**
+ * Every kind a person can get, in the order the settings tables list them. `retroCompleted` is
+ * not one: it goes only to shared chat channels, whose kinds the server lists.
+ */
 export const notificationKinds: NotificationKind[] = [
   'assigned',
   'mentioned',
@@ -52,6 +55,7 @@ const kindLabels: Record<NotificationKind, string> = {
   runFailed: 'Run failed',
   runNeedsInput: 'Run needs input',
   runRefined: 'Refinement ready',
+  retroCompleted: 'Retro completed',
 }
 
 /** A kind the API added after this build still reads as something rather than nothing. */

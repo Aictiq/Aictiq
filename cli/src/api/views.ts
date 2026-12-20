@@ -272,6 +272,100 @@ export interface SprintReportView {
   items: SprintReportItem[]
 }
 
+export type RetroPhase = 'setup' | 'write' | 'group' | 'vote' | 'discuss' | 'done'
+
+export interface RetroPerson {
+  id: string
+  displayName: string
+}
+
+export interface RetroCardView {
+  id: string
+  columnId: string
+  groupId: string | null
+  text: string
+  /** Null in an anonymous retro, for everyone, the author included. */
+  author: RetroPerson | null
+  /** Vote totals show from Discuss on; null before. */
+  votes: number | null
+}
+
+export interface RetroColumnView {
+  id: string
+  name: string
+  position: number
+  /** While cards are hidden, the only sign of other people's cards. */
+  cardCount: number
+  cards: RetroCardView[]
+}
+
+export interface RetroGroupView {
+  id: string
+  columnId: string
+  title: string
+  votes: number | null
+}
+
+/** A group or an ungrouped card (exactly one id is set), most votes first. */
+export interface RetroRankView {
+  groupId: string | null
+  cardId: string | null
+  votes: number
+}
+
+/** A retro as the caller sees it: the server leaves out what the caller may not see. */
+export interface RetroBoardView {
+  id: string
+  projectKey: string
+  teamId: string
+  sprintId: string
+  sprintName: string
+  phase: RetroPhase
+  facilitator: RetroPerson
+  isAnonymous: boolean
+  hideCardsWhileWriting: boolean
+  columns: RetroColumnView[]
+  groups: RetroGroupView[]
+  /** Null until Discuss. */
+  ranking: RetroRankView[] | null
+}
+
+export interface RetroSummaryView {
+  id: string
+  sprintId: string
+  sprintName: string
+  sprintStartsOn: string
+  sprintEndsOn: string
+  phase: RetroPhase
+  facilitator: RetroPerson
+  cardCount: number
+  actionCount: number
+  openActionCount: number
+}
+
+/** An action is a work item; key, title, state and assignee are the item's, as it is now. */
+export interface RetroActionView {
+  id: string
+  itemId: string
+  itemKey: string
+  type: WorkItemType
+  title: string
+  stateName: string
+  stateCategory: WorkflowStateCategory
+  assignee: RetroPerson | null
+  dueDate: string | null
+  sprintId: string | null
+  cardId: string | null
+  groupId: string | null
+}
+
+export interface RetroActionsView {
+  actions: RetroActionView[]
+  previousRetro: { id: string; sprintId: string; sprintName: string } | null
+  /** The previous retro's actions that are still open. */
+  previous: RetroActionView[]
+}
+
 export interface WikiTreePageView {
   id: string
   slug: string

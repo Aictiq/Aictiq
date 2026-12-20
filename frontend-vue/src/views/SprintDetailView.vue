@@ -999,6 +999,7 @@ async function reopen() {
       v-if="choosingRetro"
       :open="true"
       :slug="slug"
+      :team-id="teamId"
       :sprint-name="choosingRetro.name"
       :starting="startingRetro !== null"
       @update:open="closeRetroChoice"

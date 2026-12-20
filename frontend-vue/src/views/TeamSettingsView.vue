@@ -17,6 +17,7 @@ import {
   type TeamMember,
 } from '@/api/teams'
 import EmptyState from '@/components/common/EmptyState.vue'
+import RetroTemplatesPanel from '@/components/retros/RetroTemplatesPanel.vue'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import UiPageState from '@/components/UiPageState.vue'
 import { Button } from '@/components/ui/button'
@@ -61,7 +62,7 @@ const saving = ref(false)
 const removing = ref(false)
 const busyUserId = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string[]>>({})
-const tab = ref<'planning' | 'members'>('planning')
+const tab = ref<'planning' | 'members' | 'retros'>('planning')
 
 const name = ref('')
 const sprintLengthDays = ref(14)
@@ -296,7 +297,7 @@ async function removeMember(member: TeamMember) {
 
       <div class="border-border flex items-center gap-4 border-b" role="tablist">
         <button
-          v-for="option in (['planning', 'members'] as const)"
+          v-for="option in (['planning', 'members', 'retros'] as const)"
           :key="option"
           type="button"
           role="tab"
@@ -497,7 +498,7 @@ async function removeMember(member: TeamMember) {
         </section>
       </template>
 
-      <template v-else>
+      <template v-else-if="tab === 'members'">
         <div v-if="mayManage" class="py-3">
           <label for="team-add-member" class="sr-only">Add someone to this team</label>
           <select
@@ -610,5 +611,12 @@ async function removeMember(member: TeamMember) {
           project.
         </p>
       </template>
+
+      <RetroTemplatesPanel
+        v-else-if="slug"
+        :slug="slug"
+        :project-key="projectKey"
+        :team-id="team.id"
+      />
   </div>
 </template>
