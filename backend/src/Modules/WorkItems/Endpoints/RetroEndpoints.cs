@@ -301,10 +301,9 @@ public static class RetroEndpoints
     private static async Task<IResult> AddCard(Guid retroId, HttpContext http, AddRetroCardRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
+        if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await access.FindLockedAsync(retroId, ct) is not { } visible) return Results.NotFound();
-        var retro = visible.Retro;
-        if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return refusal;
+        if (await access.LockAsync(retroId, exclusive: false, ct) is not { } retro) return Results.NotFound();
         if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Write, "Cards are written in the Write phase.") is { } late) return late;
         if (CardText(request.Text) is not { } text) return InvalidText();
         if (!await db.RetroColumns.AnyAsync(x => x.Id == request.ColumnId && x.RetroId == retro.Id, ct))
@@ -327,9 +326,10 @@ public static class RetroEndpoints
     private static async Task<IResult> EditCard(Guid retroId, Guid cardId, HttpContext http, EditRetroCardRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
     {
+        if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (own, refusal) = await OwnCardAsync(db, access, http, user, retroId, cardId, ct);
-        if (own is null) return refusal!;
+        var (own, missing) = await OwnCardAsync(db, access, user, retroId, cardId, ct);
+        if (own is null) return missing!;
         var (retro, card) = own;
         if (CardText(request.Text) is not { } text) return InvalidText();
         if (card.Version != request.Version) return StaleCard();
@@ -348,9 +348,10 @@ public static class RetroEndpoints
     private static async Task<IResult> DeleteCard(Guid retroId, Guid cardId, HttpContext http, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
     {
+        if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (own, refusal) = await OwnCardAsync(db, access, http, user, retroId, cardId, ct);
-        if (own is null) return refusal!;
+        var (own, missing) = await OwnCardAsync(db, access, user, retroId, cardId, ct);
+        if (own is null) return missing!;
         var (retro, card) = own;
 
         db.RetroCards.Remove(card);
@@ -361,17 +362,15 @@ public static class RetroEndpoints
     private sealed record OwnCard(Retro Retro, RetroCard Card);
 
     /// <summary>
-    /// The caller's own card, under the retro's share lock, or the refusal to changing it, in
-    /// order: 404 when the retro is not visible, 403 or 409 for the caller or the project, 404
-    /// when the card is not the caller's (whether someone else's exists is not their business),
-    /// then 409 once grouping has started.
+    /// The caller's own card, under the retro's share lock, or the refusal to changing it, once
+    /// <see cref="RetroAccess.ParticipationRefusalAsync"/> has let the caller take part: 404
+    /// when the retro is gone or the card is not the caller's (whether someone else's exists is
+    /// not their business), then 409 once grouping has started.
     /// </summary>
     private static async Task<(OwnCard? Own, IResult? Refusal)> OwnCardAsync(WorkItemsDbContext db, RetroAccess access,
-        HttpContext http, ICurrentUser user, Guid retroId, Guid cardId, CancellationToken ct)
+        ICurrentUser user, Guid retroId, Guid cardId, CancellationToken ct)
     {
-        if (await access.FindLockedAsync(retroId, ct) is not { } visible) return (null, Results.NotFound());
-        var retro = visible.Retro;
-        if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return (null, refusal);
+        if (await access.LockAsync(retroId, exclusive: false, ct) is not { } retro) return (null, Results.NotFound());
         var card = await db.RetroCards.FirstOrDefaultAsync(x => x.Id == cardId && x.RetroId == retro.Id && x.AuthorId == user.UserId, ct);
         if (card is null) return (null, Results.NotFound());
         if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Write, "Cards can be changed until grouping starts.") is { } late)
@@ -389,9 +388,10 @@ public static class RetroEndpoints
     private static async Task<IResult> GroupCard(Guid retroId, Guid cardId, HttpContext http, GroupRetroCardRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
     {
+        if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (retro, refusal) = await GroupingRetroAsync(access, http, retroId, ct);
-        if (retro is null) return refusal!;
+        var (retro, wrong) = await GroupingRetroAsync(access, retroId, ct);
+        if (retro is null) return wrong!;
         if (await ColumnOfAsync(db, retro, cardId, ct) is not { } columnId) return Results.NotFound();
         if (request.TargetCardId == cardId) return Invalid("targetCardId", "A card cannot be grouped with itself.");
         if (await ColumnOfAsync(db, retro, request.TargetCardId, ct) != columnId)
@@ -418,9 +418,10 @@ public static class RetroEndpoints
     private static async Task<IResult> UngroupCard(Guid retroId, Guid cardId, HttpContext http, UngroupRetroCardRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
     {
+        if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (retro, refusal) = await GroupingRetroAsync(access, http, retroId, ct);
-        if (retro is null) return refusal!;
+        var (retro, wrong) = await GroupingRetroAsync(access, retroId, ct);
+        if (retro is null) return wrong!;
         if (await ColumnOfAsync(db, retro, cardId, ct) is not { } columnId) return Results.NotFound();
 
         var cards = await LockColumnAsync(db, retro, columnId, ct);
@@ -441,9 +442,10 @@ public static class RetroEndpoints
     private static async Task<IResult> RenameGroup(Guid retroId, Guid groupId, HttpContext http, RenameRetroGroupRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
     {
+        if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (retro, refusal) = await GroupingRetroAsync(access, http, retroId, ct);
-        if (retro is null) return refusal!;
+        var (retro, wrong) = await GroupingRetroAsync(access, retroId, ct);
+        if (retro is null) return wrong!;
         var group = await db.RetroGroups.FirstOrDefaultAsync(x => x.Id == groupId && x.RetroId == retro.Id, ct);
         if (group is null) return Results.NotFound();
         var title = request.Title?.Trim() ?? "";
@@ -470,17 +472,18 @@ public static class RetroEndpoints
     /// or over the votes the caller has left, is a 409 <c>retro-vote-limit</c>, however many votes
     /// arrive at once. The retro row is locked <c>FOR NO KEY UPDATE</c> first, the lock the trigger
     /// takes, so the votes of one retro queue up instead of deadlocking on an upgrade from a share
-    /// lock, and the phase cannot move on until this vote is committed. No version: like a
+    /// lock, and the phase cannot move on until this vote is committed. Who may vote is checked
+    /// before that, outside the transaction, so a vote holding the lock needs no second pooled
+    /// connection and the votes queued behind it cannot starve it of one. No version: like a
     /// reaction, the request says the result it wants, not a change to something seen. A vote
     /// pushes no <c>retro.changed</c>.
     /// </remarks>
     private static async Task<IResult> SetVote(Guid retroId, HttpContext http, SetRetroVoteRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
     {
+        if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await access.FindLockedAsync(retroId, exclusive: true, ct) is not { } visible) return Results.NotFound();
-        var retro = visible.Retro;
-        if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return refusal;
+        if (await access.LockAsync(retroId, exclusive: true, ct) is not { } retro) return Results.NotFound();
         if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Vote, "Votes are cast in the Vote phase.") is { } wrong) return wrong;
         if ((request.CardId is null) == (request.GroupId is null)) return Invalid("cardId", "Vote for exactly one card or one group.");
         if (request.Count is < 0 or > Retro.MaxVotesPerPerson) return Invalid("count", $"A vote count is 0 to {Retro.MaxVotesPerPerson}.");
@@ -693,16 +696,14 @@ public static class RetroEndpoints
         .Replace("[", "\\[", StringComparison.Ordinal).Replace("]", "\\]", StringComparison.Ordinal);
 
     /// <summary>
-    /// The retro under its share lock, when the caller may group its cards now, or the refusal,
-    /// in order: 404 when the retro is not visible, 403 or 409 for the caller or the project,
-    /// then 409 outside the Group phase. The share lock keeps the phase from moving on until
-    /// the write commits, so groups never change once voting has started.
+    /// The retro under its share lock, when its cards may be grouped now, or the refusal, once
+    /// <see cref="RetroAccess.ParticipationRefusalAsync"/> has let the caller take part: 404 when
+    /// the retro is gone, then 409 outside the Group phase. The share lock keeps the phase from
+    /// moving on until the write commits, so groups never change once voting has started.
     /// </summary>
-    private static async Task<(Retro? Retro, IResult? Refusal)> GroupingRetroAsync(RetroAccess access, HttpContext http, Guid retroId, CancellationToken ct)
+    private static async Task<(Retro? Retro, IResult? Refusal)> GroupingRetroAsync(RetroAccess access, Guid retroId, CancellationToken ct)
     {
-        if (await access.FindLockedAsync(retroId, ct) is not { } visible) return (null, Results.NotFound());
-        var retro = visible.Retro;
-        if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return (null, refusal);
+        if (await access.LockAsync(retroId, exclusive: false, ct) is not { } retro) return (null, Results.NotFound());
         if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Group, "Cards are grouped in the Group phase.") is { } wrong)
             return (null, wrong);
         return (retro, null);

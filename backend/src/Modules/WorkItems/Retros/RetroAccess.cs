@@ -44,20 +44,42 @@ public sealed class RetroAccess(WorkItemsDbContext db, TenancyDbContext tenancy,
     }
 
     /// <summary>
-    /// <see cref="FindAsync"/>, tracked, under a share lock on the retro row that lasts until the
-    /// caller's transaction ends. A write that must happen in the right phase (a card, a group)
-    /// checks the phase after this: a phase change updates the row, so it waits for every
-    /// share lock, and no card lands in a phase that does not allow it.
+    /// Whether the caller may take part in a retro now: 404 when they cannot see it, 403 below
+    /// project Member, 409 for an archived project or a read-only organization; null when they may.
+    /// A write that then locks the retro (<see cref="LockAsync"/>) asks this first, before it
+    /// opens its transaction.
     /// </summary>
-    public Task<VisibleRetro?> FindLockedAsync(Guid retroId, CancellationToken ct) => FindLockedAsync(retroId, exclusive: false, ct);
+    /// <remarks>
+    /// These checks read the tenancy schema through a connection of their own. Asked under the
+    /// retro lock, they made the lock holder wait for a second pooled connection while every
+    /// other connection belonged to a request queued behind that very lock: a burst of votes on
+    /// one retro starved the pool, and the requests failed when the pool's wait timed out.
+    /// </remarks>
+    public async Task<IResult?> ParticipationRefusalAsync(HttpContext http, Guid retroId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not null)
+            throw new InvalidOperationException("Check who may take part before the transaction opens: it holds a connection.");
+        if (await FindAsync(retroId, track: false, ct) is not { } visible) return Results.NotFound();
+        return await ParticipateRefusalAsync(http, visible.Retro.ProjectId, visible.Role, ct);
+    }
 
-    /// <inheritdoc cref="FindLockedAsync(Guid, CancellationToken)"/>
+    /// <summary>
+    /// The retro, tracked, under a share lock on its row that lasts until the caller's
+    /// transaction ends; null when it is gone. A write that must happen in the right phase (a
+    /// card, a group) checks the phase after this: a phase change updates the row, so it waits
+    /// for every share lock, and no card lands in a phase that does not allow it.
+    /// </summary>
+    /// <remarks>
+    /// Who may write is not decided here: ask <see cref="ParticipationRefusalAsync"/> before the
+    /// transaction. Under the lock a write uses only its own connection, so whoever holds the
+    /// lock never waits for the pool, and those queued behind it always get their turn.
+    /// </remarks>
     /// <param name="exclusive">
     /// Take <c>FOR NO KEY UPDATE</c> instead, which queues writes to the same retro one behind
     /// the other. Votes need it: the vote trigger takes that lock itself, and a share lock taken
     /// first would deadlock two voters upgrading it.
     /// </param>
-    public async Task<VisibleRetro?> FindLockedAsync(Guid retroId, bool exclusive, CancellationToken ct)
+    public async Task<Retro?> LockAsync(Guid retroId, bool exclusive, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("A retro lock lasts only as long as its transaction: open one first.");
@@ -67,7 +89,7 @@ public sealed class RetroAccess(WorkItemsDbContext db, TenancyDbContext tenancy,
         else
             await db.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM work.retros WHERE id = {retroId} AND organization_id = {tenant.OrganizationId} FOR SHARE", ct);
-        return await FindAsync(retroId, track: true, ct);
+        return await db.Retros.FirstOrDefaultAsync(x => x.Id == retroId, ct);
     }
 
     /// <summary>The caller's effective role on a project; null means they cannot see it.</summary>
