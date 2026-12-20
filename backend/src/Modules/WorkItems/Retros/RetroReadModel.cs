@@ -20,8 +20,9 @@ public sealed record RetroRankView(Guid? GroupId, Guid? CardId, int Votes);
 /// A retrospective as one viewer sees it. Its shape is fixed; later phases fill fields that
 /// start empty (columns, groups, the timer, the ranking).
 /// </summary>
+/// <param name="MoodCheck">Whether the retro has a mood check; its state is <see cref="MoodAsync"/>'s, never on the board.</param>
 public sealed record RetroBoardView(Guid Id, string ProjectKey, Guid TeamId, Guid SprintId, string SprintName, SprintState SprintState,
-    RetroPhase Phase, UserSummary Facilitator, bool IsAnonymous, bool HideCardsWhileWriting, RetroVotingView Voting, RetroTimerView? Timer, DateTimeOffset ServerNow,
+    RetroPhase Phase, UserSummary Facilitator, bool IsAnonymous, bool HideCardsWhileWriting, bool MoodCheck, RetroVotingView Voting, RetroTimerView? Timer, DateTimeOffset ServerNow,
     RetroViewerView Viewer, IReadOnlyList<RetroColumnView> Columns, IReadOnlyList<RetroGroupView> Groups, IReadOnlyList<RetroRankView>? Ranking,
     uint Version, DateTimeOffset CreatedAt);
 
@@ -105,7 +106,7 @@ public sealed partial class RetroReadModel(WorkItemsDbContext db, TenancyDbConte
                 .Select(x => new { x.Id, x.ColumnId, x.Title, x.Version }).ToListAsync(ct))
             .Select(x => new RetroGroupView(x.Id, x.ColumnId, x.Title, votes.Total(x.Id), votes.Mine.GetValueOrDefault(x.Id), x.Version)).ToList();
         return new RetroBoardView(retro.Id, projectKey, retro.TeamId, retro.SprintId, sprint.Name, sprint.State, retro.Phase,
-            facilitator[retro.FacilitatorId], retro.IsAnonymous, retro.HideCardsWhileWriting, voting, timer, clock.GetUtcNow(), viewer,
+            facilitator[retro.FacilitatorId], retro.IsAnonymous, retro.HideCardsWhileWriting, retro.MoodCheck, voting, timer, clock.GetUtcNow(), viewer,
             [.. columns.Select(x => new RetroColumnView(x.Id, x.Name, x.Position, counts.GetValueOrDefault(x.Id),
                 [.. cards.Where(card => card.ColumnId == x.Id)]))],
             groups, votes.Totals is null ? null : Ranking(cards, groups, columns.ToDictionary(x => x.Id, x => x.Position)),

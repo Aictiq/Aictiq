@@ -76,6 +76,8 @@ export interface RetroBoard {
   isAnonymous: boolean
   /** While writing, each person sees only their own cards (and counts); on by default. */
   hideCardsWhileWriting: boolean
+  /** Whether the retro opens with an anonymous mood check; chosen in Prepare only. */
+  moodCheck: boolean
   voting: {
     votesPerPerson: number
     maxPerTarget: number
@@ -200,13 +202,15 @@ export const setRetroTimer = (
 export interface RetroSettings {
   isAnonymous?: boolean
   hideCardsWhileWriting?: boolean
+  /** Turning it off clears every score. */
+  moodCheck?: boolean
   votesPerPerson?: number
   maxVotesPerTarget?: number
 }
 
 /**
- * The facilitator's settings; anonymity and hiding change only in Prepare, the vote limits
- * until voting starts.
+ * The facilitator's settings; anonymity, hiding and the mood check change only in Prepare,
+ * the vote limits until voting starts.
  */
 export const updateRetroSettings = (
   slug: string,

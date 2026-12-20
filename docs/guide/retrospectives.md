@@ -48,10 +48,29 @@ In Prepare the facilitator also chooses how private the cards are:
 Both choices are fixed once writing starts, so nobody writes a card under one rule and has it
 shown under another. The retro shows them as badges under its title.
 
+The facilitator can also turn on a **Mood check** (off by default): see
+[Check the team's mood](#check-the-team-s-mood). It too is chosen in Prepare only. Turning it off
+clears every score given so far, so turning it back on starts empty.
+
 Under **Voting** the facilitator sets how many votes each person gets (**Votes per person**, 5
 by default, up to 20) and how many of them can go on one card or group (**Most on one card
 or group**, 3 by default), then chooses **Save limits**. The limits can change until voting
 starts (through the API, also while writing and grouping) and are fixed from then on.
+
+## Check the team's mood
+
+With the mood check on, everyone who can work in the project is asked **How did this sprint
+feel?** above the board, from 1 (Rough) to 5 (Great), while the retro is in Prepare or Write.
+Scoring is optional: choose **Skip** to leave it. You can change your score with **Change**
+until grouping starts; it replaces the one you gave. Guests and agents cannot score.
+
+Your score is anonymous, also to you: after you score, Aictiq says only that your score is in,
+never what it was. While scoring is open, everyone sees how many people have scored, and
+nothing more.
+
+Once the facilitator moves on to Group, scoring closes and **Team mood** shows the team's average
+and how many people gave each score. It shows only when at least 3 people scored; with fewer,
+it says how many scored and nothing else, so nobody can work out a colleague's score.
 
 ## Write cards
 
@@ -233,5 +252,8 @@ whoever runs the Aictiq server: the database still records who wrote each card.
 
 An export follows the same rules as the board: anyone who can see the retro can download it,
 and it never shows more than their own screen.
+
+The mood check shows the same result to everyone who can see the retro, Guests included, and
+never anyone's own score. Like card authors, scores are stored per person on the server.
 
 Retros are not included in project archives yet.
