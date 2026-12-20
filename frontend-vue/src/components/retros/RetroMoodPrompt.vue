@@ -99,6 +99,9 @@ async function score(value: number) {
           Skip
         </button>
       </div>
+      <p class="text-muted-foreground mt-2" data-testid="retro-mood-voters">
+        {{ retroMoodVotersText(mood.voters) }} scored so far.
+      </p>
     </template>
     <p v-else class="flex flex-wrap items-baseline gap-x-2 gap-y-1" role="status">
       <span v-if="canScore && mood.myVoteCast">Your mood score is in, anonymously.</span>

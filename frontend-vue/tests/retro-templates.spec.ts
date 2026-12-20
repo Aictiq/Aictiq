@@ -158,8 +158,9 @@ describe('the team settings templates panel', () => {
       .find((b) => b.text() === 'New retro template')!
       .trigger('click')
     const save = () => wrapper.findAll('button').find((b) => b.text() === 'Save template')!
-    // Blank to begin with: nothing is sent until it follows the rules.
+    // Blank to begin with: nothing is sent until it follows the rules, and no complaint yet.
     expect(save().attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
 
     await wrapper.find('#retro-template-name').setValue('  Starfish ')
     const columns = wrapper.findAll('input[aria-label^="Column"]')

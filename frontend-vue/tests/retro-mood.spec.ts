@@ -144,6 +144,10 @@ describe('the mood prompt', () => {
       '4 of 5: Good',
       '5 of 5: Great',
     ])
+    // Someone yet to score sees how many have, as everyone does.
+    expect(wrapper.find('[data-testid="retro-mood-voters"]').text()).toBe(
+      '1 person has scored so far.',
+    )
     await wrapper.find('[aria-label="4 of 5: Good"]').trigger('click')
     await flushPromises()
 

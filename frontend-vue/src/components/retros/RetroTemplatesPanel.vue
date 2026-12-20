@@ -57,6 +57,8 @@ const editing = ref<RetroTemplate | null>(null)
 const form = ref<Form | null>(null)
 const busy = ref(false)
 const fieldErrors = ref<Record<string, string[]>>({})
+// The form's own complaint waits for the first edit, so a fresh form does not open on an error.
+const touched = ref(false)
 
 const problem = computed(() =>
   form.value
@@ -72,6 +74,7 @@ const problem = computed(() =>
 function open(template: RetroTemplate | null) {
   editing.value = template
   fieldErrors.value = {}
+  touched.value = false
   const columns = template?.columns ?? ['', '']
   form.value = {
     name: template?.name ?? '',
@@ -177,7 +180,7 @@ const errorsFor = (field: string) => fieldErrors.value[field] ?? []
       <div
         v-for="group in [
           { title: 'This team', templates: teamTemplates },
-          { title: 'Whole project', templates: projectTemplates },
+          { title: 'This project', templates: projectTemplates },
         ]"
         :key="group.title"
         class="space-y-2"
@@ -218,6 +221,7 @@ const errorsFor = (field: string) => fieldErrors.value[field] ?? []
         class="border-border grid max-w-xl gap-3 rounded-lg border p-3"
         aria-labelledby="retro-template-form-title"
         @submit.prevent="save"
+        @input="touched = true"
       >
         <h3 id="retro-template-form-title" class="text-sm font-medium">
           {{ editing ? `Edit ${editing.name}` : 'New retro template' }}
@@ -295,7 +299,7 @@ const errorsFor = (field: string) => fieldErrors.value[field] ?? []
           <input v-model="form.wholeProject" type="checkbox" />
           For every team of the project
         </label>
-        <p v-if="problem" class="text-destructive text-xs" role="alert">{{ problem }}</p>
+        <p v-if="problem && touched" class="text-destructive text-xs" role="alert">{{ problem }}</p>
         <div class="flex gap-2">
           <Button type="submit" size="sm" :disabled="busy || problem !== null">{{
             busy ? 'Saving…' : 'Save template'
