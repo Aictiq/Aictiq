@@ -54,7 +54,7 @@ public sealed record SetRetroVoteRequest(Guid? CardId, Guid? GroupId, int Count)
 /// <param name="ParentKey">The item it goes under, in the same project: a story or bug for a task, an epic or feature for a story.</param>
 /// <param name="AssigneeId">Who owns it: someone who can see the project, or nobody.</param>
 /// <param name="Sprint"><c>next</c> puts it in the team's earliest planned sprint; absent leaves it in the backlog.</param>
-public sealed record CreateRetroActionRequest(Guid? CardId, Guid? GroupId, string? Title, WorkItemType? Type = null, string? ParentKey = null,
+public sealed record CreateRetroActionRequest(Guid? CardId, Guid? GroupId, string? Title, WorkItemType Type = WorkItemType.Story, string? ParentKey = null,
     string? AssigneeId = null, DateOnly? DueDate = null, string? Sprint = null);
 
 /// <summary>
@@ -557,7 +557,7 @@ public static class RetroEndpoints
             return request.CardId is null
                 ? Invalid("groupId", "The group must be one of this retrospective's groups.")
                 : Invalid("cardId", "The card must be one of this retrospective's cards.");
-        var type = request.Type ?? WorkItemType.Story;
+        var type = request.Type;
         if (type is not (WorkItemType.Story or WorkItemType.Task)) return Invalid("type", "An action is a story or a task.");
 
         Guid? parentId = null;
