@@ -243,7 +243,7 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
     /// <summary>
     /// A project with something in every place a project keeps things: an epic with a story
     /// below it (comment and its revision, label, relation, watcher, attachment), a wiki page
-    /// that links the story and has its own attachment, a started sprint with its retro, three cards, a group of two, votes and an action (a task under the story), and - written directly,
+    /// that links the story and has its own attachment, a started sprint with its retro, three cards, a group of two, votes and an action (a story under the epic, beside the first), and - written directly,
     /// because they are fed by background work - analytics, notifications and integrations rows.
     /// </summary>
     private async Task<SeededProject> SeedProjectAsync(string name, string key, bool seedModules = true)
@@ -304,12 +304,14 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
             var voted = await _client.PutAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/votes", vote, ApiTestContext.Json, Ct);
             Assert.True(voted.IsSuccessStatusCode, await voted.Content.ReadAsStringAsync(Ct));
         }
-        // An action from the lone card: a task under the story, so deleting the epic takes it, and its link, too.
+        // An action from the lone card: a second story under the epic, so deleting the epic takes it, and its
+        // link, too. Not under the first story: that one must stay a leaf, or deleting it directly would hit
+        // the parent foreign key before the append-only rule the history test is about.
         var discussing = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/phase",
             new MoveRetroPhaseRequest(RetroPhase.Discuss, (await voting.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!.Version), ApiTestContext.Json, Ct);
         discussing.EnsureSuccessStatusCode();
         var action = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/actions",
-            new CreateRetroActionRequest(groupedBoard.Columns[1].Cards[0].Id, null, $"{name} action", WorkItemType.Task, story.Key), ApiTestContext.Json, Ct);
+            new CreateRetroActionRequest(groupedBoard.Columns[1].Cards[0].Id, null, $"{name} action", WorkItemType.Story, epic.Key), ApiTestContext.Json, Ct);
         Assert.True(action.IsSuccessStatusCode, await action.Content.ReadAsStringAsync(Ct));
         var retroAction = (await action.Content.ReadFromJsonAsync<RetroActionView>(ApiTestContext.Json, Ct))!;
 
