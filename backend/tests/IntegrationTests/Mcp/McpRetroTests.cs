@@ -1,5 +1,7 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.SharedKernel.Authorization;
@@ -40,8 +42,6 @@ public sealed partial class McpTests
         }));
         Assert.Contains("Pairing helped", added, StringComparison.Ordinal);
         AssertNothingOfGrace(added, marker);
-        // Not even that the caller wrote it: an anonymous retro names nobody, and the agent
-        // gets no "mine" either.
         Assert.DoesNotContain(_ownerId, added, StringComparison.Ordinal);
         Assert.DoesNotContain("\"mine\"", added, StringComparison.Ordinal);
 
@@ -124,8 +124,10 @@ public sealed partial class McpTests
             var readOnly = await CallAsync(reader, "add_retro_card", Card("Read-only token"));
             Assert.True(readOnly.IsError);
             Assert.Contains("requires the 'write'", Text(readOnly), StringComparison.Ordinal);
-            // Reading is what that token is for.
-            Assert.NotEqual(true, (await CallAsync(reader, "get_retro", new() { ["id"] = retro.Id })).IsError);
+            // Reading is what that token is for, and the board says it cannot add cards.
+            var read = await CallAsync(reader, "get_retro", new() { ["id"] = retro.Id });
+            Assert.NotEqual(true, read.IsError);
+            Assert.False(Json(read).GetProperty("canAddCards").GetBoolean());
         }
         var unknown = await CallAsync(client, "add_retro_card", new() { ["id"] = retro.Id, ["column"] = "No such column", ["text"] = "Lost" });
         Assert.True(unknown.IsError);
@@ -149,6 +151,84 @@ public sealed partial class McpTests
         Assert.True((await CallAsync(client, "get_retro", new() { ["id"] = retro.Id, ["sprint"] = retro.SprintId })).IsError);
         Assert.Contains("not found or no access", Text(await CallAsync(client, "add_retro_card",
             new() { ["id"] = Guid.NewGuid(), ["column"] = "Anything", ["text"] = "Nowhere" })), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task a_retro_the_caller_cannot_see_is_not_found_and_a_project_guest_cannot_write_on_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var project = await CreateProjectAsync("RTP", ProjectVisibility.Private);
+        var retro = await RetroInWriteAsync(project, anonymous: false);
+        // Grace is in the organization but not in this private project.
+        await using var grace = await ConnectAsync(await CreateTokenAsync(_colleague, [Scopes.Mcp, Scopes.Read, Scopes.Write]));
+
+        foreach (var (tool, arguments) in new (string, Dictionary<string, object?>)[]
+        {
+            ("get_retro", new() { ["id"] = retro.Id }),
+            ("get_retro", new() { ["sprint"] = retro.SprintId }),
+            ("list_retro_actions", new() { ["id"] = retro.Id }),
+            ("add_retro_card", new() { ["id"] = retro.Id, ["column"] = retro.Columns[0].ToString(), ["text"] = "Not my project" }),
+        })
+        {
+            var result = await CallAsync(grace, tool, arguments);
+            Assert.NotEqual(true, result.IsError);
+            Assert.Contains("not found or no access", Text(result), StringComparison.Ordinal);
+        }
+
+        // As a project Guest she reads it, and is refused a card before any column is looked at.
+        (await _owner.PutAsJsonAsync($"/api/v1/orgs/mcp-org/projects/{project.Key}/members/{_colleagueId}",
+            new UpdateProjectMemberRequest(ProjectRole.Guest), ApiTestContext.Json, ct)).EnsureSuccessStatusCode();
+        var seen = await CallAsync(grace, "get_retro", new() { ["id"] = retro.Id });
+        Assert.NotEqual(true, seen.IsError);
+        Assert.False(Json(seen).GetProperty("canAddCards").GetBoolean());
+        var refused = await CallAsync(grace, "add_retro_card", new() { ["id"] = retro.Id, ["column"] = "No such column", ["text"] = "Guest card" });
+        Assert.True(refused.IsError);
+        Assert.Contains("Only project members", Text(refused), StringComparison.Ordinal);
+        Assert.Equal(0, await CardCountAsync(retro.Id));
+    }
+
+    [Fact]
+    public async Task an_archived_project_s_retro_stays_readable_and_refuses_an_agent_s_card()
+    {
+        var project = await CreateProjectAsync("RTX");
+        var retro = await RetroInWriteAsync(project, anonymous: false);
+        (await _owner.PostAsync($"/api/v1/orgs/mcp-org/projects/{project.Key}/archive", null, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        await using var client = await ConnectAsync();
+
+        var read = await CallAsync(client, "get_retro", new() { ["id"] = retro.Id });
+        Assert.NotEqual(true, read.IsError);
+        Assert.False(Json(read).GetProperty("canAddCards").GetBoolean());
+        var refused = await CallAsync(client, "add_retro_card", new() { ["id"] = retro.Id, ["column"] = "No such column", ["text"] = "Too late" });
+        Assert.NotEqual(true, refused.IsError);
+        Assert.Contains("conflict", Text(refused), StringComparison.Ordinal);
+        Assert.Contains("archived", Text(refused), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await CardCountAsync(retro.Id));
+    }
+
+    /// <summary>The REST route the sprint argument of get_retro and the CLI's --sprint use.</summary>
+    [Fact]
+    public async Task get_sprint_retro_returns_the_sprint_s_retro_and_404_for_none_or_an_invisible_one()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var project = await CreateProjectAsync("RTS", ProjectVisibility.Private);
+        var retro = await RetroStartedAsync(project, anonymous: false);
+
+        var found = await _owner.GetAsync($"/api/v1/orgs/mcp-org/sprints/{retro.SprintId}/retro", ct);
+        Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+        Assert.Equal(retro.Id, JsonDocument.Parse(await found.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetGuid());
+
+        var team = (await _owner.GetFromJsonAsync<List<TeamView>>($"/api/v1/orgs/mcp-org/projects/{project.Key}/teams/", ApiTestContext.Json, ct))!
+            .Single(x => x.IsDefault);
+        var startsOn = new DateOnly(2040, 3, 1);
+        var planned = await _owner.PostAsJsonAsync($"/api/v1/orgs/mcp-org/teams/{team.Id}/sprints",
+            new { name = "No retro yet", startsOn, endsOn = startsOn.AddDays(14) }, ApiTestContext.Json, ct);
+        Assert.True(planned.IsSuccessStatusCode, await planned.Content.ReadAsStringAsync(ct));
+        var withoutRetro = JsonDocument.Parse(await planned.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NotFound, (await _owner.GetAsync($"/api/v1/orgs/mcp-org/sprints/{withoutRetro}/retro", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _owner.GetAsync($"/api/v1/orgs/mcp-org/sprints/{Guid.NewGuid()}/retro", ct)).StatusCode);
+
+        // Grace is not in the private project: its retro does not exist for her.
+        Assert.Equal(HttpStatusCode.NotFound, (await _colleague.GetAsync($"/api/v1/orgs/mcp-org/sprints/{retro.SprintId}/retro", ct)).StatusCode);
     }
 
     private sealed record McpRetro(Guid Id, Guid SprintId, Guid[] Columns);

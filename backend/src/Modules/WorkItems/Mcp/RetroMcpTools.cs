@@ -3,6 +3,7 @@ using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.Modules.WorkItems.Retros;
 using Aictiq.SharedKernel;
+using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Mcp;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +20,9 @@ namespace Aictiq.Modules.WorkItems.Mcp;
 /// </summary>
 /// <remarks>
 /// The board's <c>mine</c>, <c>canEdit</c> and card versions are left out: an agent cannot edit
-/// cards, and in an anonymous retro "the caller wrote this" is still authorship. Starting and
+/// cards, and they would mark the caller's cards among everyone's once all cards show. (While
+/// cards are hidden in Write the caller sees only its own, so it can still recognise them
+/// later by id; what it never learns is who wrote anyone else's card.) Starting and
 /// running a retro are a person's (see <see cref="RetroAccess.StartRefusalAsync"/>), so there is
 /// no tool for them. The audit log records a tool call and who made it, never its arguments, so
 /// a card written here is not traceable to its author through the audit log either.
@@ -62,7 +65,14 @@ public sealed class RetroMcpTools(WorkItemsDbContext db, RetroAccess access, Ret
     [Description("Writes a card on a retro, as you, in one of its columns (`column`: its name or id, as get_retro lists them). Only in the Write phase and only for a project member; any other phase is refused. Text is 1 to 500 characters. Returns the retro as get_retro does.")]
     public async Task<object> AddRetroCard(Guid id, string column, string text, CancellationToken cancellationToken = default)
     {
-        if (await access.FindAsync(id, track: false, cancellationToken) is null) throw new McpAnswerException(NotFound(id));
+        // Who may write and in which phase come before the column, so a Guest, an archived
+        // project or a retro past Write gets its own answer rather than a column error. The
+        // handler checks them again under the retro's lock.
+        if (await access.FindAsync(id, track: false, cancellationToken) is not { } visible) throw new McpAnswerException(NotFound(id));
+        var refusal = await access.ParticipateRefusalAsync(Http, visible.Retro.ProjectId, visible.Role, cancellationToken)
+            ?? RetroAccess.PhaseRefusal(visible.Retro, visible.Retro.Phase == RetroPhase.Write, "Cards are written in the Write phase.");
+        // A refusal is never a board, so this throws the same answer the handler's refusal would.
+        if (refusal is not null) _ = McpHttpResults.Value<RetroBoardView>(refusal, NotFound(id));
         var columns = await db.RetroColumns.AsNoTracking().Where(x => x.RetroId == id).OrderBy(x => x.Position)
             .Select(x => new { x.Id, x.Name }).ToListAsync(cancellationToken);
         var wanted = column.Trim();
@@ -91,8 +101,9 @@ public sealed class RetroMcpTools(WorkItemsDbContext db, RetroAccess access, Ret
     /// The board as the caller's REST view has it, minus what only a person's editor needs. The
     /// author check is repeated here: an anonymous retro's board already has none.
     /// </summary>
-    private static object Board(RetroBoardView view)
+    private object Board(RetroBoardView view)
     {
+        var scopes = user.Scopes;
         var cards = view.Columns.SelectMany(x => x.Cards).ToDictionary(x => x.Id);
         var groups = view.Groups.ToDictionary(x => x.Id);
         return new
@@ -100,7 +111,7 @@ public sealed class RetroMcpTools(WorkItemsDbContext db, RetroAccess access, Ret
             contentStart = McpContentBoundary.Begin,
             view.Id, view.ProjectKey, view.TeamId, view.SprintId, view.SprintName, view.Phase,
             facilitator = view.Facilitator.DisplayName, view.IsAnonymous, view.HideCardsWhileWriting,
-            canAddCards = view.Phase == RetroPhase.Write && view.Viewer.CanParticipate,
+            canAddCards = view.Phase == RetroPhase.Write && view.Viewer.CanParticipate && ScopeRequirements.IsSatisfiedBy(scopes, Scopes.Write),
             columns = view.Columns.Select(column => new
             {
                 column.Id, column.Name, column.CardCount,
