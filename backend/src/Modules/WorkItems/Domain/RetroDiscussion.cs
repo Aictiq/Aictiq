@@ -61,4 +61,14 @@ public sealed class RetroReaction : TenantEntity
     public Guid? GroupId { get; init; }
     public required string UserId { get; init; }
     public required string Emoji { get; init; }
+
+    /// <summary>
+    /// A reaction with a random (v4) id: the base's time-ordered one would say when someone
+    /// reacted. The endpoint inserts with <c>gen_random_uuid()</c> for the same reason.
+    /// </summary>
+    public static RetroReaction Create(Retro retro, Guid? cardId, Guid? groupId, string userId, string emoji) => new()
+    {
+        Id = Guid.NewGuid(), OrganizationId = retro.OrganizationId, RetroId = retro.Id, CardId = cardId, GroupId = groupId,
+        UserId = userId, Emoji = emoji,
+    };
 }

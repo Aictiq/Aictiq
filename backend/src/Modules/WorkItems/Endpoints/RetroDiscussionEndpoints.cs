@@ -108,6 +108,8 @@ public static class RetroDiscussionEndpoints
         if (await TargetRefusalAsync(db, retro, request.CardId, request.GroupId, ct) is { } target) return target;
 
         var userId = user.UserId!;
+        // Inserted with a random (v4) id, never the time-ordered default: it would say when someone
+        // reacted. Never through the change tracker, so two identical reactions racing are one row.
         int changed;
         if (!request.Reacted)
             changed = await db.RetroReactions.Where(x => x.RetroId == retro.Id && x.UserId == userId && x.Emoji == emoji
@@ -115,13 +117,13 @@ public static class RetroDiscussionEndpoints
         else if (request.CardId is { } card)
             changed = await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO work.retro_reactions (id, organization_id, retro_id, card_id, user_id, emoji)
-                VALUES ({Guid.NewGuid()}, {retro.OrganizationId}, {retro.Id}, {card}, {userId}, {emoji})
+                VALUES (gen_random_uuid(), {retro.OrganizationId}, {retro.Id}, {card}, {userId}, {emoji})
                 ON CONFLICT (organization_id, retro_id, card_id, user_id, emoji) WHERE card_id IS NOT NULL DO NOTHING
                 """, ct);
         else
             changed = await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO work.retro_reactions (id, organization_id, retro_id, group_id, user_id, emoji)
-                VALUES ({Guid.NewGuid()}, {retro.OrganizationId}, {retro.Id}, {request.GroupId}, {userId}, {emoji})
+                VALUES (gen_random_uuid(), {retro.OrganizationId}, {retro.Id}, {request.GroupId}, {userId}, {emoji})
                 ON CONFLICT (organization_id, retro_id, group_id, user_id, emoji) WHERE group_id IS NOT NULL DO NOTHING
                 """, ct);
 
