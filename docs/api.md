@@ -226,13 +226,14 @@ organization is read-only).
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/columns` | `{ columns: [{ id?, name }], version }`: the whole column list, in order. A listed `id` keeps that column (renamed if the name changed), an entry without one adds a column, and a column left out is removed. Setup phase only. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/phase` | `{ phase, version }`: moves the retro forward. Returns the board. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/timer` | `{ seconds, version }`: starts the countdown (`30` to `3600` seconds) or stops it (`null`). Returns the board. |
-| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}` | `{ isAnonymous?, hideCardsWhileWriting?, version }`: the facilitator's settings; an absent field stays as it is. Returns the board. |
+| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}` | `{ isAnonymous?, hideCardsWhileWriting?, votesPerPerson?, maxVotesPerTarget?, version }`: the facilitator's settings; an absent field stays as it is. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards` | `{ columnId, text }`: adds the caller's card. `201` with the board. |
 | `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | `{ text, version }`: rewrites the caller's own card. Returns the board. |
 | `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | Deletes the caller's own card. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/group` | `{ targetCardId, expectedGroupId, expectedTargetGroupId }`: groups the card with another card of its column. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/ungroup` | `{ expectedGroupId }`: takes the card out of its group. Returns the board. |
 | `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/groups/{groupId}` | `{ title, version }`: retitles a group. Returns the board. |
+| `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/votes` | `{ cardId?, groupId?, count }`: sets how many of the caller's votes one ungrouped card or one group holds; `0` takes them back. Returns the board. |
 
 **Who may do what.** Starting a retro needs a project Member, as creating an item does; a
 Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
@@ -298,6 +299,31 @@ blank clears it, longer is a `422`), and renaming is a compare-and-swap on the g
 `version` (`409` when stale, `404` once the group is gone). A group is `{ id, columnId,
 title, votes, myVotes, version }` and each card carries its `groupId`; nothing records who
 grouped or titled. From `vote` on, groups no longer change.
+
+**Votes.** Each person has `votesPerPerson` votes (default 5) and puts at most `maxPerTarget`
+(default 3) on one card or group. The facilitator sets both through the settings `PATCH`
+(`votesPerPerson` 1 to 20, `maxVotesPerTarget` 1 to `votesPerPerson`, else `422`) in
+`setup`, `write` or `group`; from `vote` on they are a `409 retro-phase` unless the values
+sent are the current ones. In the `vote` phase any project Member votes (`409 retro-phase`
+in any other phase, `409 retro-done` once done; `403` below Member). A vote names exactly one
+target: `cardId`, an ungrouped card of the retro, or `groupId`, one of its groups. A card in
+a group is a `422` (vote for its group), and so is an unknown target, both or neither, or a
+`count` outside `0` to `20`. `count` replaces the caller's count on that target; there is no
+`version`, and sending the current count changes nothing. A count over `maxPerTarget`, or
+one that would give the caller more than `votesPerPerson` votes in all, is a `409
+retro-vote-limit`. The database enforces every limit and the phase itself (a trigger that
+locks the retro row, so votes of one retro are applied one at a time), so concurrent votes
+never get past them.
+
+While voting, the board fills only the caller's own votes: `myVotes` on each card and group
+and `voting.remaining`. `votes` (the totals) stays `null` for everyone, the facilitator
+included, and `ranking` is `null`. From `discuss` on, `voting.totalsVisible` is true, every
+card and group carries its `votes` total, and `ranking` lists `{ groupId, cardId, votes }`
+for every group and ungrouped card, most votes first; ties keep the board's order (by column,
+then where the entry stands in its column, a group where its first card is; in an anonymous
+retro that is id order, never writing order). No response says who voted for what: other
+people's votes only ever appear summed, and only from `discuss` on. `remaining` is `null` for
+someone who cannot take part.
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },

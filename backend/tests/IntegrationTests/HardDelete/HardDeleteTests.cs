@@ -242,7 +242,7 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
     /// <summary>
     /// A project with something in every place a project keeps things: an epic with a story
     /// below it (comment and its revision, label, relation, watcher, attachment), a wiki page
-    /// that links the story and has its own attachment, a started sprint with its retro, two cards and their group, and - written directly,
+    /// that links the story and has its own attachment, a started sprint with its retro, three cards, a group of two and votes, and - written directly,
     /// because they are fed by background work - analytics, notifications and integrations rows.
     /// </summary>
     private async Task<SeededProject> SeedProjectAsync(string name, string key, bool seedModules = true)
@@ -287,6 +287,7 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
         writing.EnsureSuccessStatusCode();
         (await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards", new AddRetroCardRequest(retroBoard.Columns[0].Id, "A card"), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
         (await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards", new AddRetroCardRequest(retroBoard.Columns[0].Id, "A related card"), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
+        (await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards", new AddRetroCardRequest(retroBoard.Columns[1].Id, "A lone card"), ApiTestContext.Json, Ct)).EnsureSuccessStatusCode();
         var grouping = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/phase",
             new MoveRetroPhaseRequest(RetroPhase.Group, (await writing.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!.Version), ApiTestContext.Json, Ct);
         grouping.EnsureSuccessStatusCode();
@@ -294,6 +295,14 @@ public sealed class HardDeleteTests(PostgresFixture postgres, GarageFixture gara
         var grouped = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/cards/{cards[0].Id}/group",
             new GroupRetroCardRequest(cards[1].Id, null, null), ApiTestContext.Json, Ct);
         Assert.True(grouped.IsSuccessStatusCode, await grouped.Content.ReadAsStringAsync(Ct));
+        var groupedBoard = (await grouped.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, Ct))!;
+        var voting = await _client.PostAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/phase", new MoveRetroPhaseRequest(RetroPhase.Vote, groupedBoard.Version), ApiTestContext.Json, Ct);
+        voting.EnsureSuccessStatusCode();
+        foreach (var vote in new[] { new SetRetroVoteRequest(null, groupedBoard.Groups[0].Id, 2), new SetRetroVoteRequest(groupedBoard.Columns[1].Cards[0].Id, null, 1) })
+        {
+            var voted = await _client.PutAsJsonAsync($"/api/v1/orgs/{Slug}/retros/{retroId}/votes", vote, ApiTestContext.Json, Ct);
+            Assert.True(voted.IsSuccessStatusCode, await voted.Content.ReadAsStringAsync(Ct));
+        }
 
         var webhookId = Guid.NewGuid();
         await DrainOutboxAsync();

@@ -46,6 +46,7 @@ export interface RetroGroup {
   version: number
 }
 
+/** One line of the Discuss ranking: a group or an ungrouped card, exactly one of them. */
 export interface RetroRank {
   groupId: string | null
   cardId: string | null
@@ -76,7 +77,9 @@ export interface RetroBoard {
   voting: {
     votesPerPerson: number
     maxPerTarget: number
+    /** The viewer's votes not yet cast; null for someone who cannot take part. */
     remaining: number | null
+    /** From Discuss on: cards and groups carry totals, and `ranking` is filled. */
     totalsVisible: boolean
   }
   timer: { endsAt: string; seconds: number } | null
@@ -84,6 +87,7 @@ export interface RetroBoard {
   viewer: RetroViewer
   columns: RetroColumn[]
   groups: RetroGroup[]
+  /** Groups and ungrouped cards, most votes first; null until Discuss. */
   ranking: RetroRank[] | null
   version: number
   createdAt: string
@@ -181,9 +185,14 @@ export const setRetroTimer = (
 export interface RetroSettings {
   isAnonymous?: boolean
   hideCardsWhileWriting?: boolean
+  votesPerPerson?: number
+  maxVotesPerTarget?: number
 }
 
-/** The facilitator's settings; anonymity and hiding change only in Prepare. */
+/**
+ * The facilitator's settings; anonymity and hiding change only in Prepare, the vote limits
+ * until voting starts.
+ */
 export const updateRetroSettings = (
   slug: string,
   retroId: string,
@@ -261,6 +270,24 @@ export const renameRetroGroup = (
   apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/groups/${groupId}`, {
     method: 'PATCH',
     body: { title, version },
+  })
+
+/** What a vote is for: an ungrouped card or a group. */
+export type RetroVoteTarget = { cardId: string } | { groupId: string }
+
+/**
+ * Sets how many of the caller's votes the target holds (0 takes them back), while voting. Over
+ * the per-target limit or the votes left is a 409 `retro-vote-limit`.
+ */
+export const setRetroVote = (
+  slug: string,
+  retroId: string,
+  target: RetroVoteTarget,
+  count: number,
+) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/votes`, {
+    method: 'PUT',
+    body: { ...target, count },
   })
 
 /** The templates are built in and the same for every organization's retros. */

@@ -15,15 +15,18 @@ import {
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import RetroCardsBoard from '@/components/retros/RetroBoard.vue'
 import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
+import RetroDiscussList from '@/components/retros/RetroDiscussList.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
 import RetroPhaseBar from '@/components/retros/RetroPhaseBar.vue'
 import RetroPrivacySettings from '@/components/retros/RetroPrivacySettings.vue'
 import RetroTimer from '@/components/retros/RetroTimer.vue'
+import RetroVoteLimits from '@/components/retros/RetroVoteLimits.vue'
 import { Badge } from '@/components/ui/badge'
 import AppShell from '@/components/shell/AppShell.vue'
 import UiPageState from '@/components/UiPageState.vue'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
 import { useServerClock } from '@/composables/useServerClock'
+import { retroVotesLeftText } from '@/lib/retro'
 import { retroPath, teamPath } from '@/router/paths'
 import { ApiError } from '@/utils/api'
 
@@ -96,6 +99,11 @@ const writingHint = computed(() =>
     ? 'Write your cards. Everyone else sees only how many there are until the facilitator reveals them.'
     : 'Write your cards. Everyone sees them as they are written.',
 )
+
+const votingHint = computed(() => {
+  const most = retro.value?.voting.maxPerTarget ?? 0
+  return `Vote for what you most want to discuss, up to ${most === 1 ? '1 vote' : `${most} votes`} on one card or group. Totals show once voting ends.`
+})
 
 function changed(updated: RetroBoard) {
   client.setQueryData(retroKey(props.slug, props.retroId), updated)
@@ -186,6 +194,12 @@ function changed(updated: RetroBoard) {
               @changed="changed"
               @stale="query.refetch()"
             />
+            <RetroVoteLimits
+              :slug="slug"
+              :retro="retro"
+              @changed="changed"
+              @stale="query.refetch()"
+            />
             <RetroColumnsEditor
               :slug="slug"
               :retro="retro"
@@ -193,6 +207,7 @@ function changed(updated: RetroBoard) {
               @stale="query.refetch()"
             />
           </template>
+          <RetroDiscussList v-else-if="retro.ranking" :retro="retro" />
           <template v-else>
             <UiPageState
               v-if="retro.phase === 'setup'"
@@ -214,6 +229,16 @@ function changed(updated: RetroBoard) {
             >
               Drag a card onto a related card in the same column to group them, or use its “Group
               with” menu. Drop a grouped card on free space in its column to take it out.
+            </p>
+            <p
+              v-if="retro.phase === 'vote' && retro.voting.remaining !== null"
+              class="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 text-sm"
+              data-testid="retro-voting-hint"
+            >
+              <span class="text-muted-foreground">{{ votingHint }}</span>
+              <span class="font-medium" role="status" data-testid="retro-votes-left">{{
+                retroVotesLeftText(retro.voting.remaining)
+              }}</span>
             </p>
             <RetroCardsBoard
               :slug="slug"

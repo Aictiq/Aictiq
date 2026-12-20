@@ -12,11 +12,13 @@ import {
 import RetroCard from '@/components/retros/RetroCard.vue'
 import RetroCardComposer from '@/components/retros/RetroCardComposer.vue'
 import RetroGroup from '@/components/retros/RetroGroup.vue'
+import RetroVoteControls from '@/components/retros/RetroVoteControls.vue'
 import { useToast } from '@/composables/useToast'
 import {
   hiddenCardCount,
   retroColumnEntries,
   retroGroupTargets,
+  retroGroupTitle,
   type RetroColumnEntry,
 } from '@/lib/retro'
 import { ConflictError } from '@/utils/api'
@@ -29,7 +31,8 @@ import { ConflictError } from '@/utils/api'
  * While grouping, a card dragged onto another card of its column joins that card's group (or
  * the two make one), and a grouped card dropped on its column's free space leaves its group.
  * Each card's "Group with" menu does the same from the keyboard. From Vote on the groups are
- * what people vote on, so they no longer move.
+ * what people vote on, so they no longer move: each group and each card on its own carries its
+ * vote controls, and from Discuss on its total. A grouped card takes no votes of its own.
  */
 const props = defineProps<{ slug: string; retro: RetroBoard }>()
 const emit = defineEmits<{ changed: [retro: RetroBoard]; stale: [] }>()
@@ -42,6 +45,9 @@ const started = computed(() => props.retro.phase !== 'setup')
 // a board between a push and its refetch.
 const hiding = computed(() => writing.value && props.retro.hideCardsWhileWriting)
 const grouping = computed(() => props.retro.phase === 'group' && props.retro.viewer.canParticipate)
+const votes = computed(() => ['vote', 'discuss', 'done'].includes(props.retro.phase))
+const cardLabel = (card: RetroCardData) =>
+  `the card “${card.text.length > 40 ? `${card.text.slice(0, 39)}…` : card.text}”`
 const entries = computed(
   () =>
     new Map(
@@ -239,6 +245,18 @@ function cardListeners(card: RetroCardData) {
               @dragover="overGroup($event, entry)"
               @drop="dropOnGroup($event, entry)"
             >
+              <template v-if="votes" #votes>
+                <RetroVoteControls
+                  :slug="slug"
+                  :retro="retro"
+                  :target="{ groupId: entry.group.id }"
+                  :label="`the group ${retroGroupTitle(entry.group)}`"
+                  :my-votes="entry.group.myVotes"
+                  :votes="entry.group.votes"
+                  @changed="emit('changed', $event)"
+                  @stale="emit('stale')"
+                />
+              </template>
               <RetroCard
                 v-for="card in entry.cards"
                 :key="card.id"
@@ -246,7 +264,19 @@ function cardListeners(card: RetroCardData) {
                 v-on="cardListeners(card)"
               />
             </RetroGroup>
-            <RetroCard v-else v-bind="cardBindings(entry.card)" v-on="cardListeners(entry.card)" />
+            <RetroCard v-else v-bind="cardBindings(entry.card)" v-on="cardListeners(entry.card)">
+              <RetroVoteControls
+                v-if="votes"
+                :slug="slug"
+                :retro="retro"
+                :target="{ cardId: entry.card.id }"
+                :label="cardLabel(entry.card)"
+                :my-votes="entry.card.myVotes"
+                :votes="entry.card.votes"
+                @changed="emit('changed', $event)"
+                @stale="emit('stale')"
+              />
+            </RetroCard>
           </template>
         </ul>
         <p

@@ -5,13 +5,15 @@ using Aictiq.SharedKernel.Contracts;
 
 namespace Aictiq.Modules.WorkItems.Retros;
 
+/// <param name="Remaining">The viewer's votes not yet cast; null for a viewer who cannot take part.</param>
+/// <param name="TotalsVisible">Whether the cards and groups carry vote totals: from Discuss on, for everyone.</param>
 public sealed record RetroVotingView(int VotesPerPerson, int MaxPerTarget, int? Remaining, bool TotalsVisible);
 public sealed record RetroTimerView(DateTimeOffset EndsAt, int Seconds);
 public sealed record RetroCardView(Guid Id, Guid ColumnId, Guid? GroupId, string Text, UserSummary? Author, bool Mine, bool CanEdit,
     int? Votes, int MyVotes, uint Version);
 public sealed record RetroColumnView(Guid Id, string Name, int Position, int CardCount, IReadOnlyList<RetroCardView> Cards);
 public sealed record RetroGroupView(Guid Id, Guid ColumnId, string Title, int? Votes, int MyVotes, uint Version);
-/// <summary>One line of the Discuss ranking: a group or an ungrouped card and its vote total.</summary>
+/// <summary>One line of the Discuss ranking: a group or an ungrouped card (exactly one is set) and its vote total.</summary>
 public sealed record RetroRankView(Guid? GroupId, Guid? CardId, int Votes);
 
 /// <summary>
@@ -46,6 +48,11 @@ public sealed record RetroSummaryView(Guid Id, Guid SprintId, string SprintName,
 /// (0 on everyone else's).</para>
 /// <para>The filters run in the query, so a hidden card's text never leaves the database for a
 /// board. (The card endpoints load the caller's own card to change it; nothing else reads cards.)</para>
+/// <para>Votes: from Vote on, <c>MyVotes</c> and <see cref="RetroVotingView.Remaining"/> are the
+/// viewer's own. Totals (<c>Votes</c>) stay null for everyone, the facilitator included, until
+/// Discuss; from then on they are filled and <see cref="RetroBoardView.Ranking"/> lists the groups
+/// and ungrouped cards by them. No board says who voted for what: other people's votes only
+/// ever leave the database summed per target, and only once voting is over.</para>
 /// </remarks>
 public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenancy, IUserDirectory directory, RetroAccess access, TimeProvider clock)
 {
@@ -57,26 +64,78 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var projectKey = await tenancy.Projects.AsNoTracking().Where(x => x.Id == retro.ProjectId).Select(x => x.Key).SingleAsync(ct);
         var facilitator = await PeopleAsync([retro.FacilitatorId], ct);
         var viewer = await access.ViewerAsync(retro, viewerId, ct);
+        var votes = await VotesAsync(retro, viewerId, ct);
         var voting = new RetroVotingView(retro.VotesPerPerson, retro.MaxVotesPerTarget,
-            viewerId is null ? null : retro.VotesPerPerson, retro.Phase >= RetroPhase.Discuss);
+            viewer.CanParticipate ? retro.VotesPerPerson - votes.Mine.Values.Sum() : null, votes.Totals is not null);
         var timer = retro is { TimerEndsAt: { } endsAt, TimerSeconds: { } seconds } ? new RetroTimerView(endsAt, seconds) : null;
         var counts = await db.RetroCards.AsNoTracking().Where(x => x.RetroId == retro.Id).GroupBy(x => x.ColumnId)
             .Select(x => new { ColumnId = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.ColumnId, x => x.Count, ct);
-        var cards = await CardsAsync(retro, viewerId, viewer, ct);
+        var cards = await CardsAsync(retro, viewerId, viewer, votes, ct);
         var columns = await db.RetroColumns.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Position)
             .Select(x => new { x.Id, x.Name, x.Position }).ToListAsync(ct);
         // A group is its cards' column and a title: nothing in it says who grouped or titled it.
-        var groups = await db.RetroGroups.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Id)
-            .Select(x => new RetroGroupView(x.Id, x.ColumnId, x.Title, null, 0, x.Version)).ToListAsync(ct);
+        var groups = (await db.RetroGroups.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Id)
+                .Select(x => new { x.Id, x.ColumnId, x.Title, x.Version }).ToListAsync(ct))
+            .Select(x => new RetroGroupView(x.Id, x.ColumnId, x.Title, votes.Total(x.Id), votes.Mine.GetValueOrDefault(x.Id), x.Version)).ToList();
         return new RetroBoardView(retro.Id, projectKey, retro.TeamId, retro.SprintId, sprint.Name, sprint.State, retro.Phase,
             facilitator[retro.FacilitatorId], retro.IsAnonymous, retro.HideCardsWhileWriting, voting, timer, clock.GetUtcNow(), viewer,
             [.. columns.Select(x => new RetroColumnView(x.Id, x.Name, x.Position, counts.GetValueOrDefault(x.Id),
                 [.. cards.Where(card => card.ColumnId == x.Id)]))],
-            groups, null, retro.Version, retro.CreatedAt);
+            groups, votes.Totals is null ? null : Ranking(cards, groups, columns.ToDictionary(x => x.Id, x => x.Position)),
+            retro.Version, retro.CreatedAt);
+    }
+
+    /// <summary>
+    /// The votes a viewer may know about, by target (a card's or a group's id; the two never
+    /// collide). <see cref="Mine"/> is empty before Vote; <see cref="Totals"/> is null before Discuss.
+    /// </summary>
+    private sealed record Votes(Dictionary<Guid, int> Mine, Dictionary<Guid, int>? Totals)
+    {
+        /// <summary>The target's total once totals show (0 for one nobody voted for), null before.</summary>
+        public int? Total(Guid target) => Totals is null ? null : Totals.GetValueOrDefault(target);
+    }
+
+    private async Task<Votes> VotesAsync(Retro retro, string? viewerId, CancellationToken ct)
+    {
+        var all = db.RetroVotes.AsNoTracking().Where(x => x.RetroId == retro.Id);
+        var mine = retro.Phase < RetroPhase.Vote || viewerId is null
+            ? []
+            : await all.Where(x => x.VoterId == viewerId)
+                .Select(x => new { Target = x.CardId ?? x.GroupId, Count = (int)x.Count })
+                .ToDictionaryAsync(x => x.Target!.Value, x => x.Count, ct);
+        // Summed in the database: rows naming a voter are never read for anyone but that voter.
+        var totals = retro.Phase < RetroPhase.Discuss
+            ? null
+            : await all.GroupBy(x => x.CardId ?? x.GroupId)
+                .Select(x => new { Target = x.Key, Count = x.Sum(vote => (int)vote.Count) })
+                .ToDictionaryAsync(x => x.Target!.Value, x => x.Count, ct);
+        return new Votes(mine, totals);
+    }
+
+    /// <summary>
+    /// Groups and ungrouped cards, most votes first. A tie keeps the board's own order: by column,
+    /// then where the entry stands in it (a group where its first card is). That order is the
+    /// cards' writing order, or their random ids in an anonymous retro, so a tie never sorts
+    /// anonymous cards by when they were written.
+    /// </summary>
+    private static List<RetroRankView> Ranking(List<RetroCardView> cards, List<RetroGroupView> groups, Dictionary<Guid, int> columnPositions)
+    {
+        var known = groups.ToDictionary(x => x.Id);
+        var entries = new List<(RetroRankView Rank, int Column, int Place)>();
+        var placed = new HashSet<Guid>();
+        foreach (var (card, place) in cards.Select((card, place) => (card, place)))
+        {
+            if (card.GroupId is { } groupId && known.TryGetValue(groupId, out var group))
+            {
+                if (placed.Add(groupId)) entries.Add((new RetroRankView(groupId, null, group.Votes ?? 0), columnPositions[card.ColumnId], place));
+            }
+            else entries.Add((new RetroRankView(null, card.Id, card.Votes ?? 0), columnPositions[card.ColumnId], place));
+        }
+        return [.. entries.OrderByDescending(x => x.Rank.Votes).ThenBy(x => x.Column).ThenBy(x => x.Place).Select(x => x.Rank)];
     }
 
     /// <summary>The cards this viewer may see, in board order, with an author only when the retro is not anonymous.</summary>
-    private async Task<List<RetroCardView>> CardsAsync(Retro retro, string? viewerId, RetroViewerView viewer, CancellationToken ct)
+    private async Task<List<RetroCardView>> CardsAsync(Retro retro, string? viewerId, RetroViewerView viewer, Votes votes, CancellationToken ct)
     {
         if (retro.Phase == RetroPhase.Setup) return [];
         var onlyOwn = retro.Phase == RetroPhase.Write && retro.HideCardsWhileWriting;
@@ -98,7 +157,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var authors = anonymous ? new Dictionary<string, UserSummary>() : await PeopleAsync([.. rows.Select(x => x.AuthorId!)], ct);
         var canEdit = retro.Phase == RetroPhase.Write && viewer.CanParticipate;
         return [.. rows.Select(x => new RetroCardView(x.Id, x.ColumnId, x.GroupId, x.Text,
-            x.AuthorId is null ? null : authors[x.AuthorId], x.Mine, x.Mine && canEdit, null, 0,
+            x.AuthorId is null ? null : authors[x.AuthorId], x.Mine, x.Mine && canEdit, votes.Total(x.Id), votes.Mine.GetValueOrDefault(x.Id),
             anonymous && !x.Mine ? 0u : x.Version))];
     }
 

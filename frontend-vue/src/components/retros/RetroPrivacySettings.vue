@@ -13,8 +13,9 @@ const props = defineProps<{ slug: string; retro: RetroBoard }>()
 const emit = defineEmits<{ changed: [retro: RetroBoard]; stale: [] }>()
 const toast = useToast()
 const busy = ref(false)
+type PrivacySetting = keyof Pick<RetroSettings, 'isAnonymous' | 'hideCardsWhileWriting'>
 
-const options: { key: keyof RetroSettings; label: string; description: string }[] = [
+const options: { key: PrivacySetting; label: string; description: string }[] = [
   {
     key: 'hideCardsWhileWriting',
     label: 'Hide cards while writing',
@@ -28,7 +29,7 @@ const options: { key: keyof RetroSettings; label: string; description: string }[
   },
 ]
 
-async function toggle(key: keyof RetroSettings) {
+async function toggle(key: PrivacySetting) {
   busy.value = true
   try {
     emit(

@@ -37,6 +37,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public DbSet<RetroColumn> RetroColumns => Set<RetroColumn>();
     public DbSet<RetroCard> RetroCards => Set<RetroCard>();
     public DbSet<RetroGroup> RetroGroups => Set<RetroGroup>();
+    public DbSet<RetroVote> RetroVotes => Set<RetroVote>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<CsvImportJob> CsvImportJobs => Set<CsvImportJob>();
@@ -314,6 +315,28 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<RetroColumn>().WithMany().HasForeignKey(x => new { x.RetroId, x.ColumnId })
                 .HasPrincipalKey(x => new { x.RetroId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RetroVote>(b =>
+        {
+            // The limits (phase, per target, per person) are a trigger in the RetroVotes migration:
+            // they depend on the retro row and on the voter's other votes.
+            b.ToTable("retro_votes", t =>
+            {
+                t.HasCheckConstraint("ck_retro_votes_count", "count BETWEEN 1 AND 20");
+                t.HasCheckConstraint("ck_retro_votes_target", "num_nonnulls(card_id, group_id) = 1");
+            });
+            b.Property(x => x.VoterId).HasMaxLength(64);
+            // One row per voter and target; the vote endpoint's upsert names these as its arbiters.
+            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.VoterId, x.CardId }).IsUnique()
+                .HasFilter("card_id IS NOT NULL").HasDatabaseName("ux_retro_votes_card");
+            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.VoterId, x.GroupId }).IsUnique()
+                .HasFilter("group_id IS NOT NULL").HasDatabaseName("ux_retro_votes_group");
+            b.HasIndex(x => new { x.RetroId, x.VoterId }).HasDatabaseName("ix_retro_votes_voter");
+            b.HasIndex(x => x.CardId).HasDatabaseName("ix_retro_votes_card");
+            b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_votes_group");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroCard>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<Board>(b =>
         {

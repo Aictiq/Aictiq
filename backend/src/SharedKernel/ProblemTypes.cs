@@ -144,4 +144,11 @@ public static class ProblemTypes
     /// be followed up, and its facilitator role handed on.
     /// </summary>
     public const string RetroDone = Base + "retro-done";
+
+    /// <summary>
+    /// 409 - the vote would put more dots on one card or group than the retrospective allows, or
+    /// give the voter more votes in all than they have. Refetch the board: its voting section
+    /// says the limits and how many votes the caller has left.
+    /// </summary>
+    public const string RetroVoteLimit = Base + "retro-vote-limit";
 }

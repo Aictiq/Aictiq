@@ -48,6 +48,11 @@ In Prepare the facilitator also chooses how private the cards are:
 Both choices are fixed once writing starts, so nobody writes a card under one rule and has it
 shown under another. The retro shows them as badges under its title.
 
+Under **Voting** the facilitator sets how many votes each person gets (**Votes per person**, 5
+by default, up to 20) and how many of them can go on one card or group (**Most on one card
+or group**, 3 by default), then chooses **Save limits**. The limits can change until voting
+starts (through the API, also while writing and grouping) and are fixed from then on.
+
 ## Write cards
 
 In **Write**, anyone who can work in the project adds cards: type in the box under a column
@@ -77,6 +82,23 @@ until then it shows as "Untitled group". Nobody's name is attached to a group or
 If someone else regrouped the same cards a moment earlier, your change is not applied and
 the board reloads, so you can try again on what is there now. From **Vote** on, groups stay
 as they are.
+
+## Vote
+
+In **Vote**, anyone who can work in the project spends their votes on what they most want to
+discuss. Each group and each card that is not in a group has a row of dots: **+** adds one of
+your votes, **−** takes one back. A card in a group has no dots of its own: vote for its group.
+Above the board you see how many votes you have left, for example "3 votes left".
+
+While voting, you see only your own votes. Nobody sees how many votes a card has, the
+facilitator included, so nobody follows the crowd. Aictiq enforces the limits on the server:
+no more votes than you have, and no more on one card or group than the facilitator allowed.
+
+## Discuss
+
+In **Discuss** the board turns into a list of the groups and the cards on their own, most votes
+first, each with its total. Ties keep the board's order. The list shows how many votes each
+got, never who gave them.
 
 ## Move through the phases
 

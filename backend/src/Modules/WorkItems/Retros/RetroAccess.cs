@@ -49,12 +49,24 @@ public sealed class RetroAccess(WorkItemsDbContext db, TenancyDbContext tenancy,
     /// checks the phase after this: a phase change updates the row, so it waits for every
     /// share lock, and no card lands in a phase that does not allow it.
     /// </summary>
-    public async Task<VisibleRetro?> FindLockedAsync(Guid retroId, CancellationToken ct)
+    public Task<VisibleRetro?> FindLockedAsync(Guid retroId, CancellationToken ct) => FindLockedAsync(retroId, exclusive: false, ct);
+
+    /// <inheritdoc cref="FindLockedAsync(Guid, CancellationToken)"/>
+    /// <param name="exclusive">
+    /// Take <c>FOR NO KEY UPDATE</c> instead, which queues writes to the same retro one behind
+    /// the other. Votes need it: the vote trigger takes that lock itself, and a share lock taken
+    /// first would deadlock two voters upgrading it.
+    /// </param>
+    public async Task<VisibleRetro?> FindLockedAsync(Guid retroId, bool exclusive, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("A retro lock lasts only as long as its transaction: open one first.");
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT 1 FROM work.retros WHERE id = {retroId} AND organization_id = {tenant.OrganizationId} FOR SHARE", ct);
+        if (exclusive)
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM work.retros WHERE id = {retroId} AND organization_id = {tenant.OrganizationId} FOR NO KEY UPDATE", ct);
+        else
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM work.retros WHERE id = {retroId} AND organization_id = {tenant.OrganizationId} FOR SHARE", ct);
         return await FindAsync(retroId, track: true, ct);
     }
 

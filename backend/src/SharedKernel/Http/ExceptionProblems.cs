@@ -56,6 +56,20 @@ public static class ExceptionProblems
             (StatusCodes.Status409Conflict,
              "A retrospective has 2 to 6 columns.", ProblemTypes.Conflict),
 
+        // A retro vote is checked by a trigger (work.check_retro_vote()) that serializes the
+        // votes of a retro, so the limits hold however many arrive at once. Outside the Vote
+        // phase is the same answer as an endpoint's phase refusal; over a limit is a conflict
+        // with the voter's other votes; a target that cannot take votes is a bad request.
+        DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroPhase } }
+            or PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroPhase } =>
+            (StatusCodes.Status409Conflict, "Not in this phase.", ProblemTypes.RetroPhase),
+        DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroVoteLimit } }
+            or PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroVoteLimit } =>
+            (StatusCodes.Status409Conflict, "That is more votes than the retrospective allows.", ProblemTypes.RetroVoteLimit),
+        DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroVoteTarget } }
+            or PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: DatabaseSignals.RetroVoteTarget } =>
+            (StatusCodes.Status422UnprocessableEntity, "Vote for an ungrouped card or a group of this retrospective.", ProblemTypes.Validation),
+
         // Optimistic-concurrency conflicts are expected under parallel edits (xmin token).
         DbUpdateConcurrencyException =>
             (StatusCodes.Status409Conflict,

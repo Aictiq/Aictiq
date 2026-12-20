@@ -25,6 +25,7 @@ import { ConflictError } from '@/utils/api'
  *
  * While grouping, `targets` lists what the card can be grouped with: the "Group with" menu is
  * the keyboard's way to do what dragging does, and reports the choice for the board to make.
+ * The default slot sits in the card's footer, for its votes.
  */
 const props = withDefaults(
   defineProps<{
@@ -145,6 +146,7 @@ function onKeydown(event: KeyboardEvent) {
           <span data-testid="retro-card-author">{{ card.author.displayName }}</span>
         </template>
         <span class="flex-1" />
+        <slot />
         <DropdownMenu v-if="targets">
           <DropdownMenuTrigger as-child>
             <button

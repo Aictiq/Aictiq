@@ -23,6 +23,9 @@ public sealed class Retro : TenantEntity
     /// <summary>The shortest and longest countdown, as <c>ck_retros_timer</c> allows.</summary>
     public const int MinTimerSeconds = 30;
     public const int MaxTimerSeconds = 3600;
+    /// <summary>The range of <see cref="VotesPerPerson"/>, as <c>ck_retros_votes_per_person</c> allows.</summary>
+    public const int MinVotesPerPerson = 1;
+    public const int MaxVotesPerPerson = 20;
 
     /// <summary>The team's project when the retro was started; kept so a project purge can find it.</summary>
     public Guid ProjectId { get; init; }
@@ -131,6 +134,29 @@ public sealed class RetroGroup : TenantEntity
     public Guid ColumnId { get; init; }
     public string Title { get; set; } = "";
     public uint Version { get; private set; }
+}
+
+/// <summary>
+/// One person's dots on one ungrouped card or one group, while voting. Exactly one target is
+/// set. The database keeps every vote within the retro's limits (<c>work.check_retro_vote()</c>):
+/// only in the Vote phase, at most <see cref="Retro.MaxVotesPerTarget"/> on one target and
+/// <see cref="Retro.VotesPerPerson"/> in all.
+/// </summary>
+/// <remarks>
+/// Who voted for what never leaves the server: <c>RetroReadModel</c> returns the viewer's own
+/// counts and, from Discuss on, totals. Written by the vote endpoint as one upsert, never through
+/// the change tracker. Not <c>IAudited</c>, for the reason <see cref="Retro"/> gives.
+/// </remarks>
+public sealed class RetroVote : TenantEntity
+{
+    /// <summary>The highest count one row holds, as <c>ck_retro_votes_count</c> allows (the most votes a person can have).</summary>
+    public const int MaxCount = 20;
+
+    public Guid RetroId { get; init; }
+    public required string VoterId { get; init; }
+    public Guid? CardId { get; init; }
+    public Guid? GroupId { get; init; }
+    public short Count { get; set; }
 }
 
 /// <summary>A built-in set of columns a retro can start from.</summary>

@@ -25,7 +25,10 @@ public sealed record SetRetroTimerRequest(int? Seconds, uint Version);
 /// <summary>The retro's settings; an absent field is left as it is.</summary>
 /// <param name="IsAnonymous">Whether cards are shown without their author, to everyone. Setup phase only.</param>
 /// <param name="HideCardsWhileWriting">Whether each person sees only their own cards while writing. Setup phase only.</param>
-public sealed record UpdateRetroSettingsRequest(bool? IsAnonymous, bool? HideCardsWhileWriting, uint Version);
+/// <param name="VotesPerPerson">How many votes each person has, 1 to 20. Before voting starts only.</param>
+/// <param name="MaxVotesPerTarget">The most votes one person puts on one card or group, 1 to <c>VotesPerPerson</c>. Before voting starts only.</param>
+public sealed record UpdateRetroSettingsRequest(bool? IsAnonymous, bool? HideCardsWhileWriting, uint Version,
+    int? VotesPerPerson = null, int? MaxVotesPerTarget = null);
 public sealed record AddRetroCardRequest(Guid ColumnId, string? Text);
 public sealed record EditRetroCardRequest(string? Text, uint Version);
 /// <summary>
@@ -41,6 +44,9 @@ public sealed record GroupRetroCardRequest(Guid TargetCardId, Guid? ExpectedGrou
 public sealed record UngroupRetroCardRequest(Guid? ExpectedGroupId);
 /// <param name="Title">Up to <see cref="RetroGroup.MaxTitleLength"/> characters once trimmed; blank clears it.</param>
 public sealed record RenameRetroGroupRequest(string? Title, uint Version);
+/// <summary>The caller's votes on one target: an ungrouped card or a group, exactly one of them.</summary>
+/// <param name="Count">How many of the caller's votes the target holds from now on; 0 takes them all back.</param>
+public sealed record SetRetroVoteRequest(Guid? CardId, Guid? GroupId, int Count);
 
 /// <summary>
 /// Sprint retrospectives. Routes follow the sprints': reads need an organization Guest and the
@@ -68,6 +74,7 @@ public static class RetroEndpoints
         retros.MapPost("/{retroId:guid}/cards/{cardId:guid}/group", GroupCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPost("/{retroId:guid}/cards/{cardId:guid}/ungroup", UngroupCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPatch("/{retroId:guid}/groups/{groupId:guid}", RenameGroup).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPut("/{retroId:guid}/votes", SetVote).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(RetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         return api;
@@ -238,7 +245,9 @@ public static class RetroEndpoints
     /// <summary>
     /// The facilitator's settings. Anonymity and hiding cards while writing are chosen in Setup
     /// only, before anyone writes, so nobody writes a card expecting one rule and gets another.
-    /// Sending a setting's current value is no change, and allowed in any phase but Done.
+    /// The vote limits can change until voting starts, so no vote is ever cast under other
+    /// limits than the rest. Sending a setting's current value is no change, and allowed in any
+    /// phase but Done.
     /// </summary>
     private static async Task<IResult> UpdateSettings(Guid retroId, HttpContext http, UpdateRetroSettingsRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
@@ -251,12 +260,23 @@ public static class RetroEndpoints
         var privacyChanges = anonymous != retro.IsAnonymous || hide != retro.HideCardsWhileWriting;
         if (RetroAccess.PhaseRefusal(retro, !privacyChanges || retro.Phase == RetroPhase.Setup,
             "Anonymity and hiding cards while writing can only change before writing starts.") is { } late) return late;
+        var perPerson = request.VotesPerPerson ?? retro.VotesPerPerson;
+        var perTarget = request.MaxVotesPerTarget ?? retro.MaxVotesPerTarget;
+        var limitsChange = perPerson != retro.VotesPerPerson || perTarget != retro.MaxVotesPerTarget;
+        if (RetroAccess.PhaseRefusal(retro, !limitsChange || retro.Phase < RetroPhase.Vote,
+            "The vote limits can only change before voting starts.") is { } voting) return voting;
+        if (perPerson is < Retro.MinVotesPerPerson or > Retro.MaxVotesPerPerson)
+            return Invalid("votesPerPerson", $"Each person has {Retro.MinVotesPerPerson} to {Retro.MaxVotesPerPerson} votes.");
+        if (perTarget < 1 || perTarget > perPerson)
+            return Invalid("maxVotesPerTarget", "The most votes on one card or group is 1 to the votes each person has.");
         if (retro.Version != request.Version) return Stale();
 
-        if (privacyChanges)
+        if (privacyChanges || limitsChange)
         {
             retro.IsAnonymous = anonymous;
             retro.HideCardsWhileWriting = hide;
+            retro.VotesPerPerson = (short)perPerson;
+            retro.MaxVotesPerTarget = (short)perTarget;
             await SaveRetroAsync(db, retro, request.Version, clock, ct);
         }
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
@@ -429,6 +449,64 @@ public static class RetroEndpoints
     }
 
     /// <summary>
+    /// Sets how many of the caller's votes one ungrouped card or one group holds, while voting;
+    /// 0 takes them back. Sending the count it already holds changes nothing. A card in a group
+    /// is a 422: its group is what gets the votes.
+    /// </summary>
+    /// <remarks>
+    /// The limits are the database's (<c>work.check_retro_vote()</c>): over the per-target limit,
+    /// or over the votes the caller has left, is a 409 <c>retro-vote-limit</c>, however many votes
+    /// arrive at once. The retro row is locked <c>FOR NO KEY UPDATE</c> first, the lock the trigger
+    /// takes, so the votes of one retro queue up instead of deadlocking on an upgrade from a share
+    /// lock, and the phase cannot move on until this vote is committed. No version: like a
+    /// reaction, the request says the result it wants, not a change to something seen.
+    /// </remarks>
+    private static async Task<IResult> SetVote(Guid retroId, HttpContext http, SetRetroVoteRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await access.FindLockedAsync(retroId, exclusive: true, ct) is not { } visible) return Results.NotFound();
+        var retro = visible.Retro;
+        if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return refusal;
+        if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Vote, "Votes are cast in the Vote phase.") is { } wrong) return wrong;
+        if ((request.CardId is null) == (request.GroupId is null)) return Invalid("cardId", "Vote for exactly one card or one group.");
+        if (request.Count is < 0 or > RetroVote.MaxCount) return Invalid("count", $"A vote count is 0 to {RetroVote.MaxCount}.");
+        if (request.CardId is { } cardId)
+        {
+            var card = await db.RetroCards.AsNoTracking().Where(x => x.Id == cardId && x.RetroId == retro.Id)
+                .Select(x => new { x.GroupId }).FirstOrDefaultAsync(ct);
+            if (card is null) return Invalid("cardId", "The card must be one of this retrospective's cards.");
+            if (card.GroupId is not null) return Invalid("cardId", "This card is in a group: vote for the group.");
+        }
+        else if (!await db.RetroGroups.AnyAsync(x => x.Id == request.GroupId && x.RetroId == retro.Id, ct))
+            return Invalid("groupId", "The group must be one of this retrospective's groups.");
+
+        var userId = user.UserId!;
+        var votes = db.RetroVotes.Where(x => x.RetroId == retro.Id && x.VoterId == userId
+            && (request.CardId != null ? x.CardId == request.CardId : x.GroupId == request.GroupId));
+        if ((await votes.Select(x => (int?)x.Count).FirstOrDefaultAsync(ct) ?? 0) == request.Count)
+            return Results.Ok(await board.BuildAsync(retro, userId, ct));
+
+        if (request.Count == 0) await votes.ExecuteDeleteAsync(ct);
+        else if (request.CardId is { } card)
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO work.retro_votes (id, organization_id, retro_id, voter_id, card_id, count)
+                VALUES ({Guid.CreateVersion7()}, {retro.OrganizationId}, {retro.Id}, {userId}, {card}, {(short)request.Count})
+                ON CONFLICT (organization_id, retro_id, voter_id, card_id) WHERE card_id IS NOT NULL
+                DO UPDATE SET count = EXCLUDED.count
+                """, ct);
+        else
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO work.retro_votes (id, organization_id, retro_id, voter_id, group_id, count)
+                VALUES ({Guid.CreateVersion7()}, {retro.OrganizationId}, {retro.Id}, {userId}, {request.GroupId}, {(short)request.Count})
+                ON CONFLICT (organization_id, retro_id, voter_id, group_id) WHERE group_id IS NOT NULL
+                DO UPDATE SET count = EXCLUDED.count
+                """, ct);
+        await CommitCardWriteAsync(db, transaction, retro, ct);
+        return Results.Ok(await board.BuildAsync(retro, userId, ct));
+    }
+
+    /// <summary>
     /// The retro under its share lock, when the caller may group its cards now, or the refusal,
     /// in order: 404 when the retro is not visible, 403 or 409 for the caller or the project,
     /// then 409 outside the Group phase. The share lock keeps the phase from moving on until
@@ -512,7 +590,7 @@ public static class RetroEndpoints
     }
 
     /// <summary>
-    /// Commits a card write, then pushes <c>retro.changed</c>. The order matters: the save
+    /// Commits a card, group or vote write, then pushes <c>retro.changed</c>. The order matters: the save
     /// inside the transaction would dispatch the event before the commit, and a client that
     /// refetched on it could miss the very card it was told about.
     /// </summary>

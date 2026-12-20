@@ -9,8 +9,8 @@ import { ApiError, ConflictError } from '@/utils/api'
 
 /**
  * A group of related cards in one column, under a title anyone taking part can edit while
- * grouping. The cards go in the default slot. Nothing here says who grouped or titled it:
- * the server does not keep that.
+ * grouping. The cards go in the default slot, the group's votes in the `votes` slot. Nothing
+ * here says who grouped or titled it: the server does not keep that.
  */
 const props = defineProps<{ slug: string; retroId: string; group: RetroGroup; editable: boolean }>()
 const emit = defineEmits<{ changed: [retro: RetroBoard]; stale: [] }>()
@@ -92,6 +92,7 @@ async function save() {
         data-testid="retro-group-title"
         >{{ title }}</span
       >
+      <slot name="votes" />
       <button
         v-if="editable"
         type="button"

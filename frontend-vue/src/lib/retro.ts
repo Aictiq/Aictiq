@@ -1,4 +1,4 @@
-import type { RetroCard, RetroColumn, RetroGroup, RetroPhase } from '@/api/retros'
+import type { RetroBoard, RetroCard, RetroColumn, RetroGroup, RetroPhase } from '@/api/retros'
 
 /** The phases in the order a retro moves through them. */
 export const retroPhaseOrder: readonly RetroPhase[] = [
@@ -119,5 +119,57 @@ export function retroGroupTargets(
     if (entry.card.id === card.id) return []
     const text = entry.card.text
     return [{ label: text.length > 60 ? `${text.slice(0, 59)}…` : text, target: entry.card }]
+  })
+}
+
+export const RETRO_MAX_VOTES_PER_PERSON = 20
+
+/**
+ * Why these vote limits cannot be saved, or null when they can: the server's rule, 1 to 20
+ * votes each, and 1 to that many on one card or group.
+ */
+export function retroVoteLimitsProblem(perPerson: number, perTarget: number): string | null {
+  if (!Number.isInteger(perPerson) || perPerson < 1 || perPerson > RETRO_MAX_VOTES_PER_PERSON)
+    return `Each person has 1 to ${RETRO_MAX_VOTES_PER_PERSON} votes.`
+  if (!Number.isInteger(perTarget) || perTarget < 1 || perTarget > perPerson)
+    return 'The most votes on one card or group is 1 to the votes each person has.'
+  return null
+}
+
+/** The viewer's remaining votes as the board says them. */
+export function retroVotesLeftText(remaining: number): string {
+  if (remaining <= 0) return 'No votes left'
+  return remaining === 1 ? '1 vote left' : `${remaining} votes left`
+}
+
+/** Whether the viewer can put one more vote on a target that already holds `mine` of theirs. */
+export function canAddRetroVote(board: RetroBoard, mine: number): boolean {
+  return (board.voting.remaining ?? 0) > 0 && mine < board.voting.maxPerTarget
+}
+
+export type RetroRankedEntry =
+  | { kind: 'group'; group: RetroGroup; cards: RetroCard[]; column: RetroColumn; votes: number }
+  | { kind: 'card'; card: RetroCard; column: RetroColumn; votes: number }
+
+/**
+ * The Discuss ranking with what each line stands for: a group with its cards, or a card, and
+ * its column. The order is the server's (most votes first, ties in board order); a line whose
+ * group or card this board does not hold is left out.
+ */
+export function retroRankedEntries(board: RetroBoard): RetroRankedEntry[] {
+  const columns = new Map(board.columns.map((column) => [column.id, column]))
+  const cards = board.columns.flatMap((column) => column.cards)
+  const groups = new Map(board.groups.map((group) => [group.id, group]))
+  return (board.ranking ?? []).flatMap((rank): RetroRankedEntry[] => {
+    if (rank.groupId) {
+      const group = groups.get(rank.groupId)
+      const column = group && columns.get(group.columnId)
+      if (!group || !column) return []
+      const members = cards.filter((card) => card.groupId === group.id)
+      return [{ kind: 'group', group, cards: members, column, votes: rank.votes }]
+    }
+    const card = cards.find((candidate) => candidate.id === rank.cardId)
+    const column = card && columns.get(card.columnId)
+    return card && column ? [{ kind: 'card', card, column, votes: rank.votes }] : []
   })
 }
