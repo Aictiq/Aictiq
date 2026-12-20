@@ -44,17 +44,20 @@ public sealed class RetroExportTests(PostgresFixture postgres, GarageFixture gar
             StringComparison.Ordinal);
         Assert.EndsWith(".csv", response.Content.Headers.ContentDisposition?.FileNameStar, StringComparison.Ordinal);
         Assert.True(response.Headers.CacheControl?.NoStore, response.Headers.CacheControl?.ToString());
-        var csv = await response.Content.ReadAsStringAsync(CancellationToken);
+        // A byte order mark first, so a spreadsheet reads the file as UTF-8.
+        var bytes = await response.Content.ReadAsByteArrayAsync(CancellationToken);
+        Assert.Equal([0xEF, 0xBB, 0xBF], bytes[..3]);
+        var csv = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
 
         // Board order: the group where its first card (Alice's) is, then the card on its own.
         // The formula keeps its text and opens as text: a leading apostrophe, quotes doubled.
-        Assert.Equal(
-        [
+        Assert.Equal(string.Concat(new[]
+        {
             "\"column\",\"group\",\"card\",\"card_votes\",\"group_votes\",\"rank\",\"card_actions\",\"group_actions\",\"author\"",
             $"\"Went well\",\"Build pipeline\",\"{s.AliceMarker}\",\"0\",\"2\",\"1\",\"\",\"{action.ItemKey}\",\"{alice}\"",
             $"\"Went well\",\"Build pipeline\",\"Fay's grouped card\",\"0\",\"2\",\"1\",\"\",\"{action.ItemKey}\",\"{fay}\"",
             $"\"To improve\",\"\",\"'=HYPERLINK(\"\"http://evil.example\"\",\"\"x\"\")\",\"1\",\"\",\"2\",\"\",\"\",\"{fay}\"",
-        ], csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries));
+        }.Select(row => row + "\r\n")), csv);
     }
 
     [Fact]
@@ -98,7 +101,7 @@ public sealed class RetroExportTests(PostgresFixture postgres, GarageFixture gar
             Assert.DoesNotContain("by ", body, StringComparison.Ordinal);
         }
         var csv = await BodyAsync(ExportAsync(s.Bob.Client, s.RetroId, "csv"));
-        Assert.All(csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries), row => Assert.Equal(8, Cells(row).Length));
+        Assert.All(Rows(csv), row => Assert.Equal(8, row.Length));
     }
 
     [Fact]
@@ -110,8 +113,7 @@ public sealed class RetroExportTests(PostgresFixture postgres, GarageFixture gar
         var bobMd = await BodyAsync(ExportAsync(s.Bob.Client, s.RetroId, "md"));
         foreach (var body in new[] { bobCsv, bobMd }) Assert.DoesNotContain(s.AliceMarker, body, StringComparison.Ordinal);
         foreach (var body in new[] { bobCsv, bobMd }) AssertNoAlice(s, body);
-        var rows = bobCsv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal("Bob's card", Cells(Assert.Single(rows.Skip(1)))[2]);
+        Assert.Equal("Bob's card", Assert.Single(Rows(bobCsv).Skip(1))[2]);
         Assert.Contains("## Board\n\n### Went well\n\n- Bob's card (by Bob ", bobMd, StringComparison.Ordinal);
         Assert.Contains(")\n\n2 more cards hidden until the cards are revealed.\n", bobMd, StringComparison.Ordinal);
         Assert.Contains("### To improve\n\n1 card hidden until the cards are revealed.\n", bobMd, StringComparison.Ordinal);
@@ -127,7 +129,7 @@ public sealed class RetroExportTests(PostgresFixture postgres, GarageFixture gar
         foreach (var client in new[] { s.Alice.Client, s.Bob.Client, Client })
         {
             var csv = await BodyAsync(ExportAsync(client, s.RetroId, "csv"));
-            var cards = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(Cells).ToList();
+            var cards = Rows(csv).Skip(1).ToList();
             Assert.Equal(4, cards.Count);
             Assert.All(cards, cells => Assert.Equal(["", "", ""], cells[3..6]));
             var md = await BodyAsync(ExportAsync(client, s.RetroId, "md"));
@@ -166,6 +168,54 @@ public sealed class RetroExportTests(PostgresFixture postgres, GarageFixture gar
         var strangerAuth = await Context.RegisterAsync($"stranger-{Guid.NewGuid():N}@test.local");
         using var stranger = Context.ClientFor(strangerAuth);
         Assert.Equal(HttpStatusCode.NotFound, (await ExportAsync(stranger, secret.Id, "csv")).StatusCode);
+    }
+
+    [Fact]
+    public async Task a_card_with_a_line_break_is_one_row_and_no_cell_opens_as_a_formula()
+    {
+        var s = await ScenarioAsync(anonymous: false, RetroPhase.Write);
+        string[] texts = ["line one\nline two", "+1 for pairing", "-2 points", "@SUM(A1:A2)"];
+        var column = (await BoardAsync(s.Bob.Client, s.RetroId)).Columns[1].Id;
+        foreach (var text in texts) await AddCardAsync(s.Bob.Client, s.RetroId, column, text);
+
+        var rows = Rows(await BodyAsync(ExportAsync(s.Bob.Client, s.RetroId, "csv")));
+        Assert.Equal(6, rows.Count);
+        Assert.All(rows, row => Assert.Equal(9, row.Length));
+        Assert.Equal(["Bob's card", "line one\nline two", "'+1 for pairing", "'-2 points", "'@SUM(A1:A2)"], rows.Skip(1).Select(x => x[2]));
+
+        var md = await BodyAsync(ExportAsync(s.Bob.Client, s.RetroId, "md"));
+        Assert.Contains("- line one\\\n  line two (by Bob ", md, StringComparison.Ordinal);
+        Assert.Contains("- \\+1 for pairing (by Bob ", md, StringComparison.Ordinal);
+        Assert.Contains("- \\-2 points (by Bob ", md, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task the_file_is_named_after_the_sprint_in_any_script_with_nothing_that_breaks_the_header()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"{Org}/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))!.Single(x => x.IsDefault);
+        var startsOn = new DateOnly(2040, 1, 1);
+        var sprint = Parse<SprintView>(await BodyAsync(Client.PostAsJsonAsync($"{Org}/teams/{team.Id}/sprints",
+            new CreateSprintRequest("Sprint \"Ćevapi\";\r\nŽ/1", null, startsOn, startsOn.AddDays(14)), ApiTestContext.Json, CancellationToken)));
+        (await Client.PostAsync($"{Org}/sprints/{sprint.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
+        var retro = Parse<RetroBoardView>(await BodyAsync(Client.PostAsJsonAsync($"{Org}/sprints/{sprint.Id}/retro", new StartRetroRequest(),
+            ApiTestContext.Json, CancellationToken)));
+
+        foreach (var format in new[] { "csv", "md" })
+        {
+            using var response = await ExportAsync(Client, retro.Id, format);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var disposition = response.Content.Headers.ContentDisposition!;
+            Assert.Equal($"retro-{Project.Key}-sprint-ćevapi-ž-1.{format}", disposition.FileNameStar);
+            Assert.DoesNotContain('\n', disposition.ToString());
+            Assert.DoesNotContain('\r', disposition.ToString());
+            Assert.DoesNotContain(';', disposition.FileName ?? "");
+            Assert.DoesNotContain('/', disposition.FileName ?? "");
+        }
+
+        // The line break in the name becomes a space where one line is all there is.
+        var md = await BodyAsync(ExportAsync(Client, retro.Id, "md"));
+        Assert.StartsWith("# Retro: Sprint \"Ćevapi\"; Ž/1\n\n", md, StringComparison.Ordinal);
+        Assert.Contains("- **Sprint:** Sprint \"Ćevapi\"; Ž/1\n", md, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -242,25 +292,39 @@ public sealed class RetroExportTests(PostgresFixture postgres, GarageFixture gar
         Assert.DoesNotContain(s.Alice.Email, body, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>A row's cells, unquoted: quoted cells may hold commas and doubled quotes.</summary>
-    private static string[] Cells(string row)
+    /// <summary>
+    /// The file's records, each its cells unquoted, read as RFC 4180 says: a quoted cell may
+    /// hold commas, doubled quotes and line breaks, and only a line break outside quotes ends
+    /// a record.
+    /// </summary>
+    private static List<string[]> Rows(string csv)
     {
-        var cells = new List<string>();
+        var rows = new List<string[]>();
+        var row = new List<string>();
         var cell = new StringBuilder();
         var quoted = false;
-        for (var i = 0; i < row.Length; i++)
+        for (var i = 0; i < csv.Length; i++)
         {
-            var c = row[i];
-            if (c == '"')
+            var c = csv[i];
+            if (quoted)
             {
-                if (quoted && i + 1 < row.Length && row[i + 1] == '"') { cell.Append('"'); i++; }
-                else quoted = !quoted;
+                if (c != '"') cell.Append(c);
+                else if (i + 1 < csv.Length && csv[i + 1] == '"') { cell.Append('"'); i++; }
+                else quoted = false;
             }
-            else if (c == ',' && !quoted) { cells.Add(cell.ToString()); cell.Clear(); }
+            else if (c == '"') quoted = true;
+            else if (c == ',') { row.Add(cell.ToString()); cell.Clear(); }
+            else if (c == '\r' && i + 1 < csv.Length && csv[i + 1] == '\n')
+            {
+                row.Add(cell.ToString()); cell.Clear();
+                rows.Add([.. row]); row.Clear();
+                i++;
+            }
             else cell.Append(c);
         }
-        cells.Add(cell.ToString());
-        return [.. cells];
+        Assert.False(quoted, "The file ends inside a quoted cell.");
+        Assert.True(cell.Length == 0 && row.Count == 0, "The last record has no line break.");
+        return rows;
     }
 
     private Task<HttpResponseMessage> ExportAsync(HttpClient client, Guid retroId, string format) =>
