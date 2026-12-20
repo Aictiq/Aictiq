@@ -23,10 +23,4 @@ public sealed class RetroMood : TenantEntity
     public Guid RetroId { get; init; }
     public required string VoterId { get; init; }
     public short Score { get; set; }
-
-    /// <summary>A score with a random (v4) id; never the inherited time-ordered one, which would say when someone scored.</summary>
-    public static RetroMood Create(Retro retro, string voterId, short score) => new()
-    {
-        Id = Guid.NewGuid(), OrganizationId = retro.OrganizationId, RetroId = retro.Id, VoterId = voterId, Score = score,
-    };
 }

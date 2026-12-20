@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { ListPlus } from '@lucide/vue'
 
-import type { RetroAction, RetroBoard, RetroCard } from '@/api/retros'
+import {
+  getRetroDiscussion,
+  retroDiscussionKey,
+  type RetroDiscussion,
+  type RetroDiscussionTarget,
+  type RetroThread,
+} from '@/api/retroDiscussion'
+import { retroKey, type RetroAction, type RetroBoard, type RetroCard } from '@/api/retros'
+import RetroDiscussionThread from '@/components/retros/RetroDiscussionThread.vue'
 import {
   retroActionsFor,
+  retroCardLabel,
   retroGroupTitle,
   retroRankedEntries,
   type RetroRankedEntry,
@@ -15,17 +25,47 @@ import {
  * What the team discusses, most votes first: each group with its cards, and every card on its
  * own, as the server ranked them. Only totals show, never who voted for what. Every card
  * names its author, grouped or not, unless the retro is anonymous. Each line names the
- * actions made from it; the facilitator makes new ones from here.
+ * actions made from it; the facilitator makes new ones from here. Under each line are its
+ * comments and reactions, which follow the retro's anonymity like its cards.
  */
 const props = withDefaults(
-  defineProps<{ retro: RetroBoard; actions?: RetroAction[]; canRecord?: boolean }>(),
+  defineProps<{ slug: string; retro: RetroBoard; actions?: RetroAction[]; canRecord?: boolean }>(),
   { actions: () => [], canRecord: false },
 )
 const emit = defineEmits<{ action: [entry: RetroRankedEntry] }>()
+const client = useQueryClient()
 const entries = computed(() => retroRankedEntries(props.retro))
 const votesText = (votes: number) => (votes === 1 ? '1 vote' : `${votes} votes`)
 const authorOf = (card: RetroCard) =>
   props.retro.isAnonymous ? null : (card.author?.displayName ?? null)
+
+// Under the retro's key: a `retro.changed` push (someone's comment or reaction) refetches it.
+const discussion = useQuery({
+  queryKey: computed(() => retroDiscussionKey(props.slug, props.retro.id)),
+  queryFn: () => getRetroDiscussion(props.slug, props.retro.id),
+})
+const threads = computed(() => {
+  const byTarget = new Map<string, RetroThread>()
+  for (const thread of discussion.data.value?.threads ?? [])
+    byTarget.set((thread.groupId ?? thread.cardId)!, thread)
+  return byTarget
+})
+const canWrite = computed(() => discussion.data.value?.canWrite ?? false)
+const targetOf = (entry: RetroRankedEntry): RetroDiscussionTarget =>
+  entry.kind === 'group' ? { groupId: entry.group.id } : { cardId: entry.card.id }
+const subjectOf = (entry: RetroRankedEntry) =>
+  entry.kind === 'group'
+    ? `the group “${retroGroupTitle(entry.group)}”`
+    : retroCardLabel(entry.card)
+
+function discussed(updated: RetroDiscussion) {
+  client.setQueryData(retroDiscussionKey(props.slug, props.retro.id), updated)
+}
+
+/** A write refused because the retro moved on: the board and its discussion refetch. */
+function stale() {
+  void client.invalidateQueries({ queryKey: retroKey(props.slug, props.retro.id) })
+}
 </script>
 
 <template>
@@ -96,6 +136,17 @@ const authorOf = (card: RetroCard) =>
               <ListPlus class="size-3.5" /> Make an action
             </button>
           </p>
+          <RetroDiscussionThread
+            :slug="slug"
+            :retro-id="retro.id"
+            :target="targetOf(entry)"
+            :thread="threads.get(entry.kind === 'group' ? entry.group.id : entry.card.id) ?? null"
+            :can-write="canWrite"
+            :is-anonymous="retro.isAnonymous"
+            :subject="subjectOf(entry)"
+            @changed="discussed"
+            @stale="stale"
+          />
         </div>
         <span
           class="bg-muted shrink-0 rounded px-1.5 py-0.5 text-xs font-medium"

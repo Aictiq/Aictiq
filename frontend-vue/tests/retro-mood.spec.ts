@@ -281,6 +281,7 @@ describe('the mood check setting', () => {
     const toggle = wrapper.find('[role="switch"][aria-label="Mood check"]')
     expect(toggle.attributes('aria-checked')).toBe('true')
     expect(wrapper.text()).toContain('Turning it off clears the scores.')
+    expect(wrapper.text()).toContain('how many gave each score; never who gave which.')
 
     await toggle.trigger('click')
     await flushPromises()

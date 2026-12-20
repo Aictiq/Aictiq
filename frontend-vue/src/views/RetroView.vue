@@ -266,6 +266,7 @@ function changed(updated: RetroBoard) {
               </template>
               <template v-else-if="retro.ranking">
                 <RetroDiscussList
+                  :slug="slug"
                   :retro="retro"
                   :actions="actions.data.value?.actions ?? []"
                   :can-record="canRecord"

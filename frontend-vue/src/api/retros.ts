@@ -1,5 +1,6 @@
 import { apiFetch } from '@/utils/api'
 import type { WorkItemType } from '@/api/items'
+import type { RetroTemplateChoice } from '@/api/retroTemplates'
 import type { SprintState } from '@/api/sprints'
 import type { StateCategory } from '@/components/common/StateBadge.vue'
 
@@ -139,11 +140,14 @@ export type RetroExportFormat = 'md' | 'csv'
 export const retroExportHref = (slug: string, retroId: string, format: RetroExportFormat) =>
   `/api/v1/orgs/${slug}/retros/${retroId}/export?format=${format}`
 
-/** Starts the sprint's retro, or opens the one it already has. */
-export const startRetro = (slug: string, sprintId: string, template?: string) =>
+/**
+ * Starts the sprint's retro from a built-in or a saved template (the default built-in one when
+ * none is given), or opens the one it already has.
+ */
+export const startRetro = (slug: string, sprintId: string, choice?: RetroTemplateChoice) =>
   apiFetch<RetroBoard>(`/orgs/${slug}/sprints/${sprintId}/retro`, {
     method: 'POST',
-    body: template ? { template } : {},
+    body: choice ?? {},
   })
 
 export const handOffRetro = (slug: string, retroId: string, userId: string, version: number) =>
@@ -151,16 +155,6 @@ export const handOffRetro = (slug: string, retroId: string, userId: string, vers
     method: 'POST',
     body: { userId, version },
   })
-
-/** A built-in set of columns a retro starts from; the retro keeps its own copy. */
-export interface RetroTemplate {
-  key: string
-  name: string
-  columns: string[]
-}
-
-export const listRetroTemplates = (slug: string) =>
-  apiFetch<RetroTemplate[]>(`/orgs/${slug}/retro-templates`)
 
 /**
  * Replaces the retro's columns with this list, in order, before writing starts. A column
@@ -390,9 +384,6 @@ export const retroWikiPageKey = (slug: string, retroId: string) => [
   retroId,
   'wiki-page',
 ]
-
-/** The templates are built in and the same for every organization's retros. */
-export const retroTemplatesKey = (slug: string) => ['retro-templates', slug]
 /** The retro's own query key; realtime pushes invalidate it. */
 export const retroKey = (slug: string, retroId: string) => ['retro', slug, retroId]
 /**

@@ -17,6 +17,10 @@ namespace Aictiq.Modules.WorkItems.Domain;
 public sealed class RetroComment : TenantEntity
 {
     public const int MaxTextLength = 1000;
+    /// <summary>The most comments one person writes on one retro, a guard against runaway clients rather than a rule of the meeting.</summary>
+    public const int MaxPerAuthor = 200;
+    /// <summary>The most comments one retro holds, for the same reason.</summary>
+    public const int MaxPerRetro = 2000;
 
     private RetroComment() { }
 
@@ -46,9 +50,10 @@ public sealed class RetroComment : TenantEntity
 /// </summary>
 /// <remarks>
 /// Who reacted is stored, for "reacted by me" and to take it back, and in an anonymous retro
-/// leaves the server only as a count. Random (v4) id; not <c>IAudited</c>, for the reason
-/// <see cref="Retro"/> gives. Written as one insert-or-nothing on its unique index, never through
-/// the change tracker.
+/// leaves the server only as a count. Not <c>IAudited</c>, for the reason <see cref="Retro"/>
+/// gives. Written as one insert-or-nothing on its unique index, never through the change
+/// tracker, with a random (v4) id from <c>gen_random_uuid()</c>: the base's time-ordered default
+/// would say when someone reacted.
 /// </remarks>
 public sealed class RetroReaction : TenantEntity
 {

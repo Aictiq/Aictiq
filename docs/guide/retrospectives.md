@@ -23,7 +23,29 @@ When you start it, you choose the columns the board begins with:
 | Mad / Sad / Glad | Mad, Sad, Glad |
 | 4Ls | Liked, Learned, Lacked, Longed for |
 
+Next to these, the dialog lists the templates saved for the team (**This team**) and for the
+whole project (**This project**). A saved template carries vote limits too, and the retro
+starts with them; a built-in one starts with 5 votes per person and at most 3 on one card or
+group.
+
 The retro gets its own copy of the columns, so one retro's changes never reach another.
+
+### Save your own templates
+
+A team that always runs the same format can save it. Under the team's settings, the **Retros**
+tab lists the team's and the project's templates, and **New retro template** saves a name, 2 to
+6 columns and the vote limits. In **Prepare**, **Save as template** under the columns saves the
+board's saved columns and vote limits as a template of the team.
+
+- The team's templates are managed by a project Admin or the team's lead, the people who
+  manage the team's other settings.
+- A template for every team of the project (**For every team of the project**) needs a project
+  Admin.
+- Everyone else who can see the project sees the templates and starts retros from them.
+- A name is unique within the team, or within the project for a project-wide template,
+  ignoring capitals. A team template may share a name with a project one.
+- Changing or deleting a template changes no retro: each retro keeps the copy it started with.
+- In an archived project, templates stay listed and cannot change.
 
 The person who starts the retro is its **facilitator**. The facilitator runs it; everyone else
 in the project takes part.
@@ -65,12 +87,16 @@ Scoring is optional: choose **Skip** to leave it. You can change your score with
 until grouping starts; it replaces the one you gave. Guests and agents cannot score.
 
 Your score is anonymous, also to you: after you score, Aictiq says only that your score is in,
-never what it was. While scoring is open, everyone sees how many people have scored, and
-nothing more.
+never what it was. While scoring is open, everyone who can see the retro sees how many people
+have scored so far, and nothing more. That count goes up as people score, so someone watching it
+can tell roughly when a colleague scored, though never what they gave.
 
-Once the facilitator moves on to Group, scoring closes and **Team mood** shows the team's average
-and how many people gave each score. It shows only when at least 3 people scored; with fewer,
-it says how many scored and nothing else, so nobody can work out a colleague's score.
+Once the facilitator moves on to Group, scoring closes and **Team mood** shows the team's
+average and how many people gave each score, never who gave which. It shows only when at least
+3 people scored; with fewer, it says how many scored and nothing else. How many gave each score
+is the set of scores: in a small team, when everyone gave the same score, or when people compare
+notes, a colleague's score can still be worked out. Waiting for 3 scores and for scoring to
+close makes that harder, it does not make it impossible.
 
 ## Write cards
 
@@ -118,6 +144,28 @@ no more votes than you have, and no more on one card or group than the facilitat
 In **Discuss** the board turns into a list of the groups and the cards on their own, most votes
 first, each with its total. Ties keep the board's order. The list shows how many votes each
 got, never who gave them.
+
+### Comment and react
+
+While discussing, anyone who can work in the project (people and agents alike) can comment on
+a group or a card on its own, and react to it with one of the six reactions item comments
+offer (👍 👎 ❤️ 🎉 👀 ✅). Choose **Comment** under the line, type, and press Enter (Shift+Enter
+for a new line), up to 1,000 characters of plain text. Choose **React** to add a reaction, or
+a reaction's chip to take yours back. Guests read the comments and reactions but cannot add any.
+
+**Comments and reactions follow the retro's anonymity, like its cards.** In an anonymous
+retro a comment shows no name and no time, to anyone, its author included, and a reaction
+shows only how many people chose it and whether you are one of them. Aictiq sends none of it
+to anyone's browser. In a named retro a comment shows who wrote it and when, and pointing at
+a reaction shows who reacted, as on an item.
+
+You can delete your own comments while discussing; nobody else can, the facilitator
+included. Comments cannot be edited. The **Delete** button appears only when you point at or
+tab to your own comment, so a shared screen does not show which comments are yours. Comments
+are listed in the order they were written. There are no mentions or notifications: a comment
+only refreshes the retro on everyone's screen.
+
+Once the retro is done, its comments and reactions stay as they are, read-only.
 
 ## Turn what you discussed into actions
 
@@ -280,12 +328,13 @@ sprints. Guests can read it but not take part. In an archived project, retros st
 and cannot change.
 
 Anonymity hides authors from the other people in the retro. It does not hide them from
-whoever runs the Aictiq server: the database still records who wrote each card.
+whoever runs the Aictiq server: the database still records who wrote each card, each comment
+and each reaction.
 
 An export follows the same rules as the board: anyone who can see the retro can download it,
 and it never shows more than their own screen.
 
 The mood check shows the same result to everyone who can see the retro, Guests included, and
-never anyone's own score. Like card authors, scores are stored per person on the server.
+never who gave which score. Like card authors, scores are stored per person on the server.
 
-Retros are not included in project archives yet.
+Retros and retro templates are not included in project archives yet.

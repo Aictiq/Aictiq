@@ -13,8 +13,12 @@ using Aictiq.SharedKernel.Tenancy;
 
 namespace Aictiq.Modules.WorkItems.Endpoints;
 
-/// <param name="Template">The template whose columns the retro starts with; absent means <see cref="BuiltInRetroTemplates.DefaultKey"/>.</param>
-public sealed record StartRetroRequest(string? Template = null);
+/// <param name="Template">The built-in template whose columns the retro starts with; absent means <see cref="BuiltInRetroTemplates.DefaultKey"/>.</param>
+/// <param name="TemplateId">
+/// Instead, a saved template of the sprint's team or of its project as a whole, whose columns
+/// and vote limits the retro starts with (<see cref="RetroTemplateEndpoints"/>).
+/// </param>
+public sealed record StartRetroRequest(string? Template = null, Guid? TemplateId = null);
 public sealed record HandOffRetroRequest(string? UserId, uint Version);
 /// <param name="Id">An existing column of this retro, kept (and renamed); absent for a new one.</param>
 public sealed record RetroColumnInput(Guid? Id, string? Name);
@@ -98,6 +102,7 @@ public static class RetroEndpoints
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         api.MapRetroExportEndpoints();
         api.MapRetroMoodEndpoints();
+        api.MapRetroDiscussionEndpoints();
         api.MapRetroSummaryEndpoints();
         return api;
     }
@@ -115,9 +120,11 @@ public static class RetroEndpoints
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.RoleAsync(team.ProjectId, ct) is not { } role) return Results.NotFound();
         if (await access.StartRefusalAsync(http, team.ProjectId, role, ct) is { } refusal) return refusal;
-        if (BuiltInRetroTemplates.Find(request?.Template) is not { } template)
-            return Invalid("template", $"Choose one of: {string.Join(", ", BuiltInRetroTemplates.All.Select(x => x.Key))}.");
+        // Starting again always opens the sprint's retro, whatever template is named: the one it
+        // started from may have been deleted since.
         if (await ExistingAsync(db, sprintId, ct) is { } existing) return Results.Ok(await board.BuildAsync(existing, user.UserId, ct));
+        var (template, invalid) = await RetroTemplateEndpoints.ForStartAsync(db, request, team.ProjectId, team.Id, ct);
+        if (invalid is not null) return invalid;
         if (sprint.State is not (SprintState.Active or SprintState.Completed))
             return Results.Problem(title: "The sprint has not started.", detail: "A retrospective starts from an active or completed sprint.",
                 type: ProblemTypes.Conflict, statusCode: StatusCodes.Status409Conflict);
@@ -126,11 +133,12 @@ public static class RetroEndpoints
         var retro = new Retro
         {
             OrganizationId = tenant.OrganizationId!.Value, ProjectId = team.ProjectId, TeamId = team.Id, SprintId = sprint.Id,
-            FacilitatorId = user.UserId!, CreatedBy = user.UserId!, CreatedAt = now, UpdatedAt = now, PhaseChangedAt = now
+            FacilitatorId = user.UserId!, CreatedBy = user.UserId!, CreatedAt = now, UpdatedAt = now, PhaseChangedAt = now,
+            VotesPerPerson = template!.VotesPerPerson, MaxVotesPerTarget = template.MaxVotesPerTarget,
         };
         retro.Changed();
         db.Retros.Add(retro);
-        // Copies, not references: a retro's columns are its own from here on.
+        // Copies, not references: a retro's columns and limits are its own from here on.
         db.RetroColumns.AddRange(template.Columns.Select((name, position) =>
             new RetroColumn { OrganizationId = retro.OrganizationId, RetroId = retro.Id, Name = name, Position = position }));
         try { await db.SaveChangesAsync(ct); }

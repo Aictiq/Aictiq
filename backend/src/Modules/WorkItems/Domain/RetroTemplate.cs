@@ -20,6 +20,9 @@ namespace Aictiq.Modules.WorkItems.Domain;
 public sealed class RetroTemplate : TenantEntity
 {
     public const int MaxNameLength = 80;
+    /// <summary>The vote limits of a template that names none, and of every built-in one: a new retro's own defaults.</summary>
+    public const short DefaultVotesPerPerson = 5;
+    public const short DefaultMaxVotesPerTarget = 3;
 
     public Guid ProjectId { get; init; }
     /// <summary>The team it belongs to; null for one every team of the project may use.</summary>
@@ -27,8 +30,8 @@ public sealed class RetroTemplate : TenantEntity
     public required string Name { get; set; }
     /// <summary>The column names, in order: <see cref="RetroColumn.MinPerRetro"/> to <see cref="RetroColumn.MaxPerRetro"/> of them.</summary>
     public string[] Columns { get; set; } = [];
-    public short VotesPerPerson { get; set; } = 5;
-    public short MaxVotesPerTarget { get; set; } = 3;
+    public short VotesPerPerson { get; set; } = DefaultVotesPerPerson;
+    public short MaxVotesPerTarget { get; set; } = DefaultMaxVotesPerTarget;
     public required string CreatedBy { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }
