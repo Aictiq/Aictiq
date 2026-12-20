@@ -17,7 +17,7 @@ partial class WikiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220105203_WikiRetrosSection";
+    public override string LastMigrationId => "20261220111419_WikiRetrosSection";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -135,7 +135,7 @@ partial class WikiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "ProjectId" }, "ux_pages_project_id_retros_section")
                     .IsUnique()
-                    .HasDatabaseName("ix_pages_project_id")
+                    .HasDatabaseName("ux_pages_project_id_retros_section")
                     .HasFilter("is_retros_section");
 
                 b.ToTable("pages", "wiki");

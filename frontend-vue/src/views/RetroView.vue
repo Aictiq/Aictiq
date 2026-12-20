@@ -207,6 +207,8 @@ function changed(updated: RetroBoard) {
               :project-key="retro.projectKey"
               :retro-id="retro.id"
               :can-update="retro.viewer.isFacilitator && retro.viewer.readOnlyReason === 'done'"
+              :completed-at="retro.completedAt"
+              :server-now="retro.serverNow"
             />
           </div>
         </header>

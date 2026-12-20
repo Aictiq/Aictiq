@@ -31,7 +31,7 @@ public partial class _20261220105203_WikiRetrosSection : Migration
             nullable: true);
 
         migrationBuilder.CreateIndex(
-            name: "ix_pages_project_id",
+            name: "ux_pages_project_id_retros_section",
             schema: "wiki",
             table: "pages",
             column: "project_id",
@@ -51,7 +51,7 @@ public partial class _20261220105203_WikiRetrosSection : Migration
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropIndex(
-            name: "ix_pages_project_id",
+            name: "ux_pages_project_id_retros_section",
             schema: "wiki",
             table: "pages");
 

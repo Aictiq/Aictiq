@@ -138,7 +138,7 @@ Email and chat messages are unchanged.
 
 Kinds: `assigned`, `mentioned`, `commented`, `transitioned`, `claimed`, `sprintStarted`,
 `sprintEnding`, `sprintCompleted`, `wikiMentioned`, `inviteAccepted`, `replied`, `reacted`,
-`runSucceeded`, `runFailed`, `runNeedsInput`. Modes are `off`, `immediate` and `digest`.
+`runSucceeded`, `runFailed`, `runNeedsInput`, `runRefined`. Modes are `off`, `immediate` and `digest`.
 A `null` chat mode follows the organization default and then `email`. `PUT` writes every
 field of each entry it sends, so a client that omits the chat fields clears them back to
 `null`. With `inApp: false`, the kind is not sent on any channel.
@@ -173,7 +173,7 @@ Organization channels and defaults (org admins; `read` scope for `GET`, `admin` 
 | `GET`/`PUT` | `/api/v1/orgs/{slug}/notification-defaults` | `[{ kind, email, telegram, slack, discord }]` with nullable modes. `PUT { "defaults": [...] }` replaces the set. Kinds left out, or with every mode `null`, have no default. |
 
 The org-wide kinds are `transitioned`, `sprintStarted`, `sprintCompleted`, `runSucceeded`,
-`runFailed`, `runNeedsInput` and `retroCompleted`. `retroCompleted` (a retro was closed; see
+`runFailed`, `runNeedsInput`, `runRefined` and `retroCompleted`. `retroCompleted` (a retro was closed; see
 [Retrospectives](#retrospectives)) is for shared channels only and is off on every channel until
 an admin turns it on.
 
@@ -468,7 +468,7 @@ is `Cache-Control: no-store`.
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },
 timer, serverNow, viewer: { canParticipate, isFacilitator, canHandOff, readOnlyReason },
-columns, groups, ranking, version, createdAt }`. `phase` is `setup`, `write`, `group`,
+columns, groups, ranking, version, createdAt, completedAt }`; `completedAt` is null until `done`. `phase` is `setup`, `write`, `group`,
 `vote`, `discuss` or `done`, in that order. `viewer` is what the caller may do now, and
 `readOnlyReason` is `none`, `archived`, `orgReadOnly` or `done`. The board is built per
 viewer: every read and every write response comes from the same projection, so what one

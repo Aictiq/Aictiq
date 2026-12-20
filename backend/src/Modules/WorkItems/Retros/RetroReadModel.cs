@@ -24,7 +24,11 @@ public sealed record RetroRankView(Guid? GroupId, Guid? CardId, int Votes);
 public sealed record RetroBoardView(Guid Id, string ProjectKey, Guid TeamId, Guid SprintId, string SprintName, SprintState SprintState,
     RetroPhase Phase, UserSummary Facilitator, bool IsAnonymous, bool HideCardsWhileWriting, bool MoodCheck, RetroVotingView Voting, RetroTimerView? Timer, DateTimeOffset ServerNow,
     RetroViewerView Viewer, IReadOnlyList<RetroColumnView> Columns, IReadOnlyList<RetroGroupView> Groups, IReadOnlyList<RetroRankView>? Ranking,
-    uint Version, DateTimeOffset CreatedAt);
+    uint Version, DateTimeOffset CreatedAt)
+{
+    /// <summary>When the retro moved to Done; null before. The page uses it to know whether its wiki summary is still on its way.</summary>
+    public DateTimeOffset? CompletedAt { get; init; }
+}
 
 /// <summary>A team's retro in its list: counts only, never a card.</summary>
 /// <param name="OpenActionCount">Actions whose item is neither completed nor removed, counted when the list is read.</param>
@@ -110,7 +114,7 @@ public sealed partial class RetroReadModel(WorkItemsDbContext db, TenancyDbConte
             [.. columns.Select(x => new RetroColumnView(x.Id, x.Name, x.Position, counts.GetValueOrDefault(x.Id),
                 [.. cards.Where(card => card.ColumnId == x.Id)]))],
             groups, votes.Totals is null ? null : Ranking(cards, groups, columns.ToDictionary(x => x.Id, x => x.Position)),
-            retro.Version, retro.CreatedAt);
+            retro.Version, retro.CreatedAt) { CompletedAt = retro.CompletedAt };
     }
 
     /// <summary>

@@ -28,17 +28,30 @@ const page: WikiTreePage = {
   updatedAt: '2030-01-01T10:00:00.000Z',
 }
 
-function mountLinks(canUpdate: boolean) {
+const SERVER_NOW = '2030-01-01T10:00:00.000Z'
+const JUST_NOW = '2030-01-01T09:59:58.000Z'
+const LONG_AGO = '2029-12-01T10:00:00.000Z'
+
+function mountLinks(canUpdate: boolean, completedAt: string | null = JUST_NOW) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
   })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return mount(RetroSummaryLinks, {
-    props: { slug: 'acme', projectKey: 'WEB', retroId: 'r1', canUpdate },
+    props: {
+      slug: 'acme',
+      projectKey: 'WEB',
+      retroId: 'r1',
+      canUpdate,
+      completedAt,
+      serverNow: SERVER_NOW,
+    },
     global: { plugins: [router, [VueQueryPlugin, { queryClient }]] },
   })
 }
+
+const lookups = () => vi.mocked(getRetroWikiPage).mock.calls.length
 
 describe('a done retro’s wiki summary', () => {
   beforeEach(() => {
@@ -50,7 +63,7 @@ describe('a done retro’s wiki summary', () => {
     vi.resetAllMocks()
   })
 
-  it('links to the page once it is written, looking again until it is there', async () => {
+  it('links to the page once it is written after a close, looking again until it is there', async () => {
     vi.mocked(getRetroWikiPage).mockResolvedValueOnce(null).mockResolvedValue(page)
     const wrapper = mountLinks(false)
     await flushPromises()
@@ -63,38 +76,62 @@ describe('a done retro’s wiki summary', () => {
     expect(link.attributes('href')).toBe('/o/acme/p/WEB/wiki/p1/retro-sprint-7-core')
     expect(getRetroWikiPage).toHaveBeenCalledWith('acme', 'WEB', 'r1')
     // Found: no more lookups.
-    const calls = vi.mocked(getRetroWikiPage).mock.calls.length
+    const calls = lookups()
     await vi.advanceTimersByTimeAsync(9000)
-    expect(vi.mocked(getRetroWikiPage).mock.calls.length).toBe(calls)
+    expect(lookups()).toBe(calls)
   })
 
-  it('stops looking after a while when the page never comes', async () => {
+  it('stops waiting two minutes after the close and then says nothing to others', async () => {
     vi.mocked(getRetroWikiPage).mockResolvedValue(null)
-    mountLinks(false)
+    const wrapper = mountLinks(false)
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(40_000)
-    const calls = vi.mocked(getRetroWikiPage).mock.calls.length
-    expect(calls).toBeLessThanOrEqual(12)
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(vi.mocked(getRetroWikiPage).mock.calls.length).toBe(calls)
+    await vi.advanceTimersByTimeAsync(125_000)
+    await flushPromises()
+    const calls = lookups()
+    expect(calls).toBeGreaterThan(30)
+    expect(calls).toBeLessThanOrEqual(42)
+    expect(wrapper.find('[data-testid="retro-summary-pending"]').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(lookups()).toBe(calls)
   })
 
-  it('offers "Update summary" to the facilitator only, and asks the server to rewrite the page', async () => {
+  it('looks once for a retro closed long ago, and only the facilitator hears there is no page', async () => {
+    vi.mocked(getRetroWikiPage).mockResolvedValue(null)
+    const other = mountLinks(false, LONG_AGO)
+    await flushPromises()
+    expect(other.find('[data-testid="retro-summary-pending"]').exists()).toBe(false)
+    expect(other.text()).toBe('')
+
+    const facilitator = mountLinks(true, LONG_AGO)
+    await flushPromises()
+    expect(facilitator.get('[data-testid="retro-summary-pending"]').text()).toBe(
+      'No wiki summary yet. Choose Update summary to write it.',
+    )
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(lookups()).toBe(2)
+  })
+
+  it('offers "Update summary" to the facilitator only, and watches the page while it is rewritten', async () => {
     vi.mocked(getRetroWikiPage).mockResolvedValue(page)
     vi.mocked(updateRetroSummary).mockResolvedValue(undefined)
-    const others = mountLinks(false)
+    const others = mountLinks(false, LONG_AGO)
     await flushPromises()
     expect(others.find('[data-testid="retro-summary-update"]').exists()).toBe(false)
 
-    const wrapper = mountLinks(true)
+    const wrapper = mountLinks(true, LONG_AGO)
     await flushPromises()
-    const before = vi.mocked(getRetroWikiPage).mock.calls.length
+    const before = lookups()
     await wrapper.get('[data-testid="retro-summary-update"]').trigger('click')
     await flushPromises()
     expect(updateRetroSummary).toHaveBeenCalledWith('acme', 'r1')
-    // The page is looked up again while the workers rewrite it.
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(vi.mocked(getRetroWikiPage).mock.calls.length).toBeGreaterThan(before + 1)
+    // The page is there, but it is looked up again while the workers rewrite it...
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(lookups()).toBeGreaterThan(before + 2)
+    // ...for a while only.
+    await vi.advanceTimersByTimeAsync(30_000)
+    const after = lookups()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(lookups()).toBe(after)
     expect(
       wrapper.get('[data-testid="retro-summary-update"]').attributes('disabled'),
     ).toBeUndefined()
@@ -103,7 +140,7 @@ describe('a done retro’s wiki summary', () => {
   it('keeps the button usable when the update is refused', async () => {
     vi.mocked(getRetroWikiPage).mockResolvedValue(page)
     vi.mocked(updateRetroSummary).mockRejectedValue(new ApiError(409, 'Not done'))
-    const wrapper = mountLinks(true)
+    const wrapper = mountLinks(true, LONG_AGO)
     await flushPromises()
     await wrapper.get('[data-testid="retro-summary-update"]').trigger('click')
     await flushPromises()
@@ -111,6 +148,19 @@ describe('a done retro’s wiki summary', () => {
     expect(
       wrapper.get('[data-testid="retro-summary-update"]').attributes('disabled'),
     ).toBeUndefined()
+  })
+
+  it('stops its wait when it goes away', async () => {
+    vi.mocked(getRetroWikiPage).mockResolvedValue(null)
+    const clear = vi.spyOn(globalThis, 'clearTimeout')
+    const wrapper = mountLinks(false)
+    await flushPromises()
+    clear.mockClear()
+    wrapper.unmount()
+    expect(clear).toHaveBeenCalled()
+    const calls = lookups()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(lookups()).toBe(calls)
   })
 })
 

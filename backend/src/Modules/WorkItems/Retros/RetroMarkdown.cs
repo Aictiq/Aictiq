@@ -18,7 +18,8 @@ public sealed record RetroMarkdownOptions(bool Authors = true, bool Cards = true
 /// it never shows more than the board it is given. Every piece of text a person wrote (cards,
 /// group titles, column, sprint and team names, item titles, display names) goes through
 /// <see cref="Escape"/>: Markdown in a card stays text, and a line of it cannot become a
-/// heading, a list, a link or HTML.
+/// heading, a list, a link or HTML, nor maths, a superscript, a marked or inserted span or a
+/// container in the wiki's extended Markdown. A bare URL still links.
 /// </summary>
 /// <remarks>
 /// The output is a pure function of its input (no clock, no ids), so rendering an unchanged
@@ -29,8 +30,18 @@ public sealed record RetroMarkdownOptions(bool Authors = true, bool Cards = true
 /// </remarks>
 public static class RetroMarkdown
 {
-    /// <summary>Characters that format text wherever they stand.</summary>
-    private const string InlineSpecials = "\\`*_[]<>#|~&";
+    /// <summary>
+    /// Characters that format text wherever they stand, in CommonMark or in the wiki's extensions
+    /// (Markdig's advanced set and maths): <c>$</c> starts maths, <c>^</c> a superscript or
+    /// footnote, <c>~</c> a subscript or strikethrough.
+    /// </summary>
+    private const string InlineSpecials = "\\`*_[]<>#|~&$^";
+
+    /// <summary>
+    /// Characters that format only when doubled: <c>++inserted++</c> and <c>==marked==</c>. A
+    /// single one stays as written, so <c>a+b</c> and a link's <c>?a=b</c> are left alone.
+    /// </summary>
+    private const string DoubledSpecials = "+=";
 
     /// <summary>
     /// Text a person wrote, made literal for a paragraph or a list item (a heading takes <see cref="EscapeOneLine"/>). Each line
@@ -56,13 +67,18 @@ public static class RetroMarkdown
     private static string EscapeLine(string line)
     {
         var text = new StringBuilder(line.Length + 8);
-        foreach (var c in line)
+        for (var i = 0; i < line.Length; i++)
         {
-            if (InlineSpecials.Contains(c, StringComparison.Ordinal)) text.Append('\\');
+            var c = line[i];
+            if (InlineSpecials.Contains(c, StringComparison.Ordinal)
+                || (DoubledSpecials.Contains(c, StringComparison.Ordinal)
+                    && ((i > 0 && line[i - 1] == c) || (i + 1 < line.Length && line[i + 1] == c))))
+                text.Append('\\');
             text.Append(c);
         }
-        // What only counts at the start of a line: a list item, a setext underline, an ordered list.
-        if (text.Length > 0 && text[0] is '-' or '+' or '=') text.Insert(0, '\\');
+        // What only counts at the start of a line: a list item, a setext underline, an ordered
+        // list, and a definition or a custom container (`:`, `:::`).
+        if (text.Length > 0 && text[0] is '-' or '+' or '=' or ':') text.Insert(0, '\\');
         var digits = 0;
         while (digits < text.Length && char.IsAsciiDigit(text[digits])) digits++;
         if (digits is > 0 and <= 9 && digits < text.Length && text[digits] is '.' or ')') text.Insert(digits, '\\');

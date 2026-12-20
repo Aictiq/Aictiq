@@ -2,6 +2,7 @@ using Aictiq.SharedKernel.Contracts;
 using Aictiq.SharedKernel.Events;
 using Aictiq.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Aictiq.Modules.Wiki.Events;
 
@@ -26,11 +27,16 @@ public sealed class RetroSummaryWikiHandler(WikiDbContext db, WikiRetroPages pag
                 await pages.PublishAsync(@event.OrganizationId, @event.ProjectId, @event.RetroId, @event.ActorId, cancellationToken);
                 return;
             }
-            catch (DbUpdateException) when (attempt < Attempts)
+            catch (DbUpdateException ex) when (attempt < Attempts && LostRace(ex))
             {
-                // A concurrency or unique violation: someone else wrote the page or the section first.
+                // Someone else wrote the page or the section first. Any other failure is the
+                // outbox's to retry or dead-letter.
                 db.ChangeTracker.Clear();
             }
         }
     }
+
+    /// <summary>A stale page (its xmin moved) or a page or section another publication inserted first.</summary>
+    private static bool LostRace(DbUpdateException ex) =>
+        ex is DbUpdateConcurrencyException || ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 }
