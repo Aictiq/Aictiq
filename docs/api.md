@@ -220,8 +220,9 @@ organization is read-only).
 |---|---|---|
 | `GET` | `/api/v1/orgs/{slug}/retro-templates` | `[{ key, name, columns }]`: the built-in templates, `went-well` (the default) first, then `start-stop-continue`, `mad-sad-glad` and `four-ls`. |
 | `POST` | `/api/v1/orgs/{slug}/sprints/{sprintId}/retro` | `{ template? }`, body optional. `201` with the new board, or `200` with the existing one: starting again, even concurrently, opens the sprint's retro. A planned sprint is a `409`; an unknown template a `422`. |
-| `GET` | `/api/v1/orgs/{slug}/teams/{teamId}/retros` | `[{ id, sprintId, sprintName, sprintStartsOn, sprintEndsOn, phase, facilitator, cardCount, actionCount, openActionCount }]`, newest sprint first. |
+| `GET` | `/api/v1/orgs/{slug}/teams/{teamId}/retros` | `[{ id, sprintId, sprintName, sprintStartsOn, sprintEndsOn, phase, facilitator, cardCount, actionCount, openActionCount, createdAt, completedAt }]`, newest sprint first. `openActionCount` counts the actions whose item is not completed or removed, when the list is read; `completedAt` is null until `done`. |
 | `GET` | `/api/v1/orgs/{slug}/retros/{retroId}` | The board. |
+| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/export?format=md\|csv` | The caller's board as a file to download (`Content-Disposition: attachment`), Markdown (`text/markdown`, the default) or CSV (`text/csv`, UTF-8 with a byte order mark). Another `format` is a `422`. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/facilitator` | `{ userId, version }`: hands the facilitator role on. Returns the board. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/columns` | `{ columns: [{ id?, name }], version }`: the whole column list, in order. A listed `id` keeps that column (renamed if the name changed), an entry without one adds a column, and a column left out is removed. Setup phase only. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/phase` | `{ phase, version }`: moves the retro forward. Returns the board. |
@@ -369,6 +370,23 @@ carried-over work when it completes; those stay as recorded. The added, removed 
 totals are worked out on each read from the sprint's scope log and the items as they are now:
 their current estimates, and for cancelled work their current state. Re-estimating or
 reopening such an item later changes those totals.
+
+**Export.** `GET .../export` renders the caller's own board (the same projection as `GET
+/retros/{retroId}`) and the retro's actions, and reads nothing else, so a file never holds
+more than the caller's screen: a Guest can export what a Guest reads, nobody else gets `404`,
+hidden cards stay out while writing (only a count per column shows), totals and ranks are
+empty before `discuss`, and an anonymous retro's file names nobody, its CSV having no `author`
+column. It works in every phase; the retro page offers it from `discuss` on. The CSV has one
+row per card the board shows: `column, group, card, card_votes, group_votes, rank,
+card_actions, group_actions[, author]`, in board order (a group's cards together, where its
+first card is). `rank` is the place of the card's group, or of the card on its own, in
+`ranking`; the action columns list item keys separated by `; `. Every cell is quoted, and one
+starting with `=`, `+`, `-`, `@`, a tab or a line break gets a leading apostrophe so a
+spreadsheet opens it as text. The Markdown lists the facts, then from `discuss` on every group
+and card in `ranking` order with its column, total and actions (before it, the board by
+column), then the actions; every piece of user text is escaped, so a card's Markdown stays
+text. The file name is `retro-{projectKey}-{sprint}.md` or `.csv`. Like every API response it
+is `Cache-Control: no-store`.
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },

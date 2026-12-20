@@ -94,6 +94,7 @@ public static class RetroEndpoints
         retros.MapDelete("/{retroId:guid}/actions/{actionId:guid}", RemoveAction).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(BuiltInRetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
+        api.MapRetroExportEndpoints();
         return api;
     }
 

@@ -105,7 +105,11 @@ export interface RetroSummary {
   facilitator: RetroPerson
   cardCount: number
   actionCount: number
+  /** Actions whose item is not completed or removed, counted when the list is read. */
   openActionCount: number
+  createdAt: string
+  /** When it moved to Done; null while it runs. */
+  completedAt: string | null
 }
 
 export const retroPhaseLabels: Record<RetroPhase, string> = {
@@ -123,6 +127,15 @@ export const listRetros = (slug: string, teamId: string) =>
 
 export const getRetro = (slug: string, retroId: string) =>
   apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}`)
+
+export type RetroExportFormat = 'md' | 'csv'
+
+/**
+ * Where the browser downloads the retro as a file: the caller's own board, so it never holds
+ * more than their screen. A plain same-origin link, which sends the session cookie.
+ */
+export const retroExportHref = (slug: string, retroId: string, format: RetroExportFormat) =>
+  `/api/v1/orgs/${slug}/retros/${retroId}/export?format=${format}`
 
 /** Starts the sprint's retro, or opens the one it already has. */
 export const startRetro = (slug: string, sprintId: string, template?: string) =>
