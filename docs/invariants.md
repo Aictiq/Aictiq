@@ -83,7 +83,11 @@ and `MigrationRunner`, and mirror the integration tests under `tests/Integration
   and nothing else, so it cannot show more than their screen. The discussion's comments and
   reactions are projected there too.) Retro entities are never `IAudited` and their events
   never integration events, because the audit log and the outbox would otherwise say who
-  wrote each card or comment.
+  wrote each card or comment. The one exception is `RetroSummaryRequested`, which carries
+  ids, the facilitator's user id and a flag only, and is not delivered to webhooks. Its
+  handlers read the summary through `IRetroSummarySource`, which the read model builds for no
+  viewer and without ever selecting a card's author, so neither the wiki page nor the chat
+  message can name one.
 - **MCP tools obey the REST rules, not weaker ones.** A project is resolved through
   `IProjectAccess`, never by finding an item that happens to carry the key, and
   `McpRequestGate` runs for `resources/read` exactly as for tool calls.

@@ -103,6 +103,7 @@ public static class RetroEndpoints
         api.MapRetroExportEndpoints();
         api.MapRetroMoodEndpoints();
         api.MapRetroDiscussionEndpoints();
+        api.MapRetroSummaryEndpoints();
         return api;
     }
 
@@ -232,7 +233,8 @@ public static class RetroEndpoints
 
     /// <summary>
     /// Moves the retro on: forward only, skipping allowed, and Done is final. A move ends any
-    /// running timer; Done records when the retro was completed.
+    /// running timer; Done records when the retro was completed and asks for its summary (the
+    /// wiki page and the chat message) in the same commit.
     /// </summary>
     private static async Task<IResult> MovePhase(Guid retroId, HttpContext http, MoveRetroPhaseRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, TimeProvider clock, CancellationToken ct)
@@ -249,7 +251,11 @@ public static class RetroEndpoints
         retro.Phase = request.Phase;
         retro.PhaseChangedAt = now;
         retro.TimerEndsAt = null; retro.TimerSeconds = null;
-        if (retro.Phase == RetroPhase.Done) retro.CompletedAt = now;
+        if (retro.Phase == RetroPhase.Done)
+        {
+            retro.CompletedAt = now;
+            retro.SummaryRequested(user.UserId!, postToChat: true);
+        }
         await SaveRetroAsync(db, retro, request.Version, clock, ct);
         return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
     }
@@ -647,14 +653,19 @@ public static class RetroEndpoints
             CreatedAt = now, CreatedBy = user.UserId!,
         };
         db.RetroActions.Add(action);
+        // A done retro's summary lists its actions: rewrite the page, without a second chat message.
+        if (retro.Phase == RetroPhase.Done) retro.SummaryRequested(user.UserId!, postToChat: false);
         await CommitCardWriteAsync(db, transaction, retro, ct);
         var view = await board.ActionAsync(retro, action.Id, ct);
         return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/retros/{retro.Id}/actions/{action.Id}", view);
     }
 
-    /// <summary>Unlinks an action from the retro, while discussing or once done. The item stays as it is.</summary>
+    /// <summary>
+    /// Unlinks an action from the retro, while discussing or once done. The item stays as it is.
+    /// A done retro's summary is rewritten without it.
+    /// </summary>
     private static async Task<IResult> RemoveAction(Guid retroId, Guid actionId, HttpContext http, WorkItemsDbContext db,
-        RetroAccess access, CancellationToken ct)
+        RetroAccess access, ICurrentUser user, CancellationToken ct)
     {
         if (await access.FindAsync(retroId, track: true, ct) is not { } visible) return Results.NotFound();
         if (await access.FacilitateRefusalAsync(http, visible, ct) is { } refusal) return refusal;
@@ -663,7 +674,9 @@ public static class RetroEndpoints
         var action = await db.RetroActions.FirstOrDefaultAsync(x => x.Id == actionId && x.RetroId == retro.Id, ct);
         if (action is null) return Results.NotFound();
         db.RetroActions.Remove(action);
-        // One save and no transaction of its own: the push goes out once the unlink is committed.
+        // One save and no transaction of its own: the push goes out once the unlink is committed,
+        // and the summary request commits with it.
+        if (retro.Phase == RetroPhase.Done) retro.SummaryRequested(user.UserId!, postToChat: false);
         retro.Changed();
         await db.SaveChangesAsync(ct);
         return Results.NoContent();

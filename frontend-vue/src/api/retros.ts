@@ -367,6 +367,23 @@ export const addRetroAction = (slug: string, retroId: string, action: NewRetroAc
 export const removeRetroAction = (slug: string, retroId: string, actionId: string) =>
   apiFetch<void>(`/orgs/${slug}/retros/${retroId}/actions/${actionId}`, { method: 'DELETE' })
 
+/**
+ * Rewrites a done retro's wiki page from the retro as it is now, without a chat message; the
+ * facilitator's. Accepted at once: the page follows a moment later, written by the workers.
+ */
+export const updateRetroSummary = (slug: string, retroId: string) =>
+  apiFetch<void>(`/orgs/${slug}/retros/${retroId}/summary`, { method: 'POST' })
+
+/**
+ * A done retro's page in the project's wiki, or null while it is not written yet (or the viewer
+ * may not read it). Under the retro's key, so a `retro.changed` push refreshes it.
+ */
+export const retroWikiPageKey = (slug: string, retroId: string) => [
+  'retro',
+  slug,
+  retroId,
+  'wiki-page',
+]
 /** The retro's own query key; realtime pushes invalidate it. */
 export const retroKey = (slug: string, retroId: string) => ['retro', slug, retroId]
 /**

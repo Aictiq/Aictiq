@@ -1,4 +1,4 @@
-import { apiFetch } from '@/utils/api'
+import { ApiError, apiFetch } from '@/utils/api'
 
 export interface WikiTreePage { id: string; slug: string; title: string; parentId: string | null; position: number; updatedAt: string }
 export interface WikiPage extends WikiTreePage { projectId: string; contentMarkdown: string; contentHtml: string; revisionNumber: number; summary: string | null; version: number }
@@ -11,6 +11,15 @@ export interface WikiPermission { subjectKind: 'team' | 'user' | 'projectRole'; 
 
 const projectBase = (slug: string, key: string) => `/orgs/${slug}/projects/${key}/wiki`
 const pageBase = (slug: string, id: string) => `/orgs/${slug}/wiki/pages/${id}`
+/** A done retro's summary page; null when there is none yet or the viewer cannot read it. */
+export const getRetroWikiPage = async (slug: string, key: string, retroId: string): Promise<WikiTreePage | null> => {
+  try {
+    return await apiFetch<WikiTreePage>(`${projectBase(slug, key)}/retros/${retroId}`)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
+}
 export const wikiTree = (slug: string, key: string) => apiFetch<WikiTreePage[]>(`${projectBase(slug, key)}/tree`)
 export const createWikiPage = (slug: string, key: string, body: { parentId?: string | null; title: string; contentMd: string }) => apiFetch<WikiPage>(`${projectBase(slug, key)}/pages`, { method: 'POST', body })
 export const getWikiPage = (slug: string, id: string) => apiFetch<WikiPage>(pageBase(slug, id))

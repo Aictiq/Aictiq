@@ -173,7 +173,9 @@ Organization channels and defaults (org admins; `read` scope for `GET`, `admin` 
 | `GET`/`PUT` | `/api/v1/orgs/{slug}/notification-defaults` | `[{ kind, email, telegram, slack, discord }]` with nullable modes. `PUT { "defaults": [...] }` replaces the set. Kinds left out, or with every mode `null`, have no default. |
 
 The org-wide kinds are `transitioned`, `sprintStarted`, `sprintCompleted`, `runSucceeded`,
-`runFailed` and `runNeedsInput`.
+`runFailed`, `runNeedsInput` and `retroCompleted`. `retroCompleted` (a retro was closed; see
+[Retrospectives](#retrospectives)) is for shared channels only and is off on every channel until
+an admin turns it on.
 
 ### Who runs sprints
 
@@ -249,6 +251,8 @@ organization is read-only).
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/comments` | `{ cardId?, groupId?, text }`: adds the caller's comment. `201` with the discussion. |
 | `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/comments/{commentId}` | Deletes the caller's own comment. Returns the discussion. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/reactions` | `{ cardId?, groupId?, emoji, reacted? }`: puts the caller's reaction on the target (`reacted` true, the default) or takes it back (`false`). Returns the discussion. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/summary` | Rewrites a done retro's wiki page from the retro as it is now, without a chat message. `202`; the page follows a moment later. |
+| `GET` | `/api/v1/orgs/{slug}/projects/{key}/wiki/retros/{retroId}` | The retro's wiki page, `{ id, slug, title, parentId, position, updatedAt }` as the wiki tree lists it; `404` until it is written, or when the caller cannot read it. |
 
 **Who may do what.** Starting a retro needs a project Member, as creating an item does; a
 Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
@@ -474,7 +478,31 @@ A change to a retro pushes `retro.changed` with `{ id, teamId, sprintId }` to th
 realtime subscribers. It names no actor. A vote pushes nothing: while voting nobody else's
 board changes, and the voter's own board is the response; moving on to `discuss` pushes as any
 phase change does. Retros are not delivered to webhooks, not written
-to the audit log, and not included in project archives yet.
+to the audit log, and not included in project archives yet (their wiki pages are, as ordinary
+pages).
+
+**Summary.** Moving a retro to `done` writes its summary to the project's wiki and posts it to
+the organization's shared chat channels; both happen in the workers, shortly after the
+response. The page is `Retro: {sprint} ({team})`, under a top-level `Retros` page made the
+first time (one per project, recognised by a flag rather than its title, so renaming or moving
+it is fine). It lists the sprint's facts as the sprint report has them, the retro's facts (team,
+dates, facilitator, how many cards, the mood result when the retro shows one), the five topics
+with the most votes with their cards' text, and the actions with their owners. It names no
+card's author in any retro, anonymous or not, and leaves out the discussion's comments and
+reactions; an action's owner is its item's assignee. One
+page per retro: adding or unlinking an action once done, or the facilitator's `POST .../summary`
+(`403` for anyone else, `409 retro-phase` before `done`, `409` in an archived project or a
+read-only organization), rewrites the same page as a new revision, and an unchanged summary
+adds none. Rewriting replaces any hand edit of the page; its title and slug stay as first
+written. A change to an action's item (its state or owner) does not rewrite the page by
+itself; use `POST .../summary`. The page is read under the wiki's own access rules, like any
+other page.
+
+The chat message goes only to shared channels with the `retroCompleted` kind turned on (it is
+off by default), once per close however often the event is retried, never on a later update.
+It holds the sprint and team names, the number of cards, topics and actions (and how many are
+open), the mood average when the retro shows one, and a link to the retro: no card's text, no
+group title, no person. It needs `Email:BaseUrl` for the link.
 
 ## Comment mentions
 

@@ -44,6 +44,11 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   listRetros: vi.fn(),
   listRetroActions: vi.fn(async () => ({ actions: [], previousRetro: null, previous: [] })),
 }))
+vi.mock('@/api/wiki', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/wiki')>()),
+  // A done retro looks up its wiki summary.
+  getRetroWikiPage: vi.fn(async () => null),
+}))
 vi.mock('@/api/sprints', async (original) =>
   (await import('./retroFactsMocks')).sprintsApi(await original()),
 )

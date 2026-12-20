@@ -370,6 +370,17 @@ public static class SprintEndpoints
         if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.GetProjectRoleAsync(user.UserId!, team.ProjectId, ct) is null) return Results.NotFound();
+        return Results.Ok(await BuildReportAsync(db, sprint, ct));
+    }
+
+    /// <summary>
+    /// The sprint's report: every item it was accountable for and what became of it. Decides
+    /// nothing about access, so a caller without a person (a retro's summary in Workers) can
+    /// build it; <see cref="Report"/> checks the caller can see the sprint's project first.
+    /// </summary>
+    internal static async Task<SprintReportView> BuildReportAsync(WorkItemsDbContext db, Sprint sprint, CancellationToken ct)
+    {
+        var sprintId = sprint.Id;
         // A re-estimate logs a removal and an add at the same instant: the removal must sort
         // first, or the item would read as gone from the sprint.
         var log = await db.SprintScopeLog.AsNoTracking().Where(x => x.SprintId == sprintId)
@@ -406,9 +417,9 @@ public static class SprintEndpoints
         rows = rows.OrderBy(row => row.Outcome).ThenBy(row => row.Key, StringComparer.Ordinal).ToList();
         var added = rows.Where(x => x.AddedAfterStart).ToList();
         var removed = rows.Where(x => x.Outcome == SprintItemOutcome.RemovedMidSprint).ToList();
-        return Results.Ok(new SprintReportView(sprint.Id, sprint.State, Outcome(sprint) ?? new SprintOutcome(null, null, null, null, null, null),
+        return new SprintReportView(sprint.Id, sprint.State, Outcome(sprint) ?? new SprintOutcome(null, null, null, null, null, null),
             added.Count, added.Sum(x => x.Points ?? 0), removed.Count, removed.Sum(x => x.Points ?? 0),
-            rows.Count(x => x.Outcome == SprintItemOutcome.Cancelled), rows));
+            rows.Count(x => x.Outcome == SprintItemOutcome.Cancelled), rows);
     }
 
     /// <summary>

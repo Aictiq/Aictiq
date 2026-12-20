@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { getRetro, moveRetroPhase, retroKey, setRetroTimer, type RetroBoard } from '@/api/retros'
+import { getRetroWikiPage } from '@/api/wiki'
 import { RETRO_THROTTLE_MS } from '@/composables/useProjectRealtime'
 import {
   createServerClock,
@@ -39,6 +40,11 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   setRetroTimer: vi.fn(),
 }))
 // The sprint facts beside the board read the sprint report, the team's velocity and the team.
+vi.mock('@/api/wiki', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/wiki')>()),
+  // A done retro looks up its wiki summary.
+  getRetroWikiPage: vi.fn(async () => null),
+}))
 vi.mock('@/api/sprints', async (original) =>
   (await import('./retroFactsMocks')).sprintsApi(await original()),
 )
@@ -301,6 +307,10 @@ describe('the phase bar', () => {
     expect(wrapper.text()).toContain('This retro is done.')
     expect(wrapper.findAll('[data-testid="retro-phase-bar"] button')).toHaveLength(0)
     expect(wrapper.find('[data-testid="retro-timer"]').exists()).toBe(false)
+    // The wiki summary is on its way, and the facilitator may rewrite it.
+    expect(wrapper.find('[data-testid="retro-summary"]').exists()).toBe(true)
+    expect(getRetroWikiPage).toHaveBeenCalledWith('acme', 'WEB', 'r1')
+    expect(wrapper.find('[data-testid="retro-summary-update"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
