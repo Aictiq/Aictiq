@@ -33,7 +33,7 @@ public static class RetroMarkdown
     private const string InlineSpecials = "\\`*_[]<>#|~&";
 
     /// <summary>
-    /// Text a person wrote, made literal for a paragraph, a list item or a heading. Each line
+    /// Text a person wrote, made literal for a paragraph or a list item (a heading takes <see cref="EscapeOneLine"/>). Each line
     /// is trimmed, blank lines are dropped, and lines are joined with hard line breaks whose
     /// continuation is indented by <paramref name="indent"/> spaces, so multi-line text stays
     /// inside the list item it starts in.
@@ -45,6 +45,13 @@ public static class RetroMarkdown
             .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return string.Join("\\\n" + new string(' ', indent), lines.Select(EscapeLine));
     }
+
+    /// <summary>
+    /// <see cref="Escape"/> on one line: line breaks become spaces, for a heading or a fact,
+    /// where a hard break would end the heading or split the line.
+    /// </summary>
+    public static string EscapeOneLine(string? text) =>
+        Escape((text ?? "").Replace("\r\n", " ", StringComparison.Ordinal).Replace('\r', ' ').Replace('\n', ' '));
 
     private static string EscapeLine(string line)
     {
@@ -78,7 +85,7 @@ public static class RetroMarkdown
     public static string Board(RetroBoardView board, IReadOnlyList<RetroActionView> actions, string? teamName)
     {
         var md = new StringBuilder();
-        md.Append("# Retro: ").Append(Escape(board.SprintName)).Append("\n\n");
+        md.Append("# Retro: ").Append(EscapeOneLine(board.SprintName)).Append("\n\n");
         Fact(md, "Project", board.ProjectKey);
         if (teamName is not null) Fact(md, "Team", teamName);
         Fact(md, "Sprint", board.SprintName);
@@ -100,7 +107,7 @@ public static class RetroMarkdown
             var entries = RetroEntries.InBoardOrder(board);
             foreach (var column in board.Columns.OrderBy(x => x.Position))
             {
-                md.Append("\n### ").Append(Escape(column.Name)).Append("\n\n");
+                md.Append("\n### ").Append(EscapeOneLine(column.Name)).Append("\n\n");
                 var inColumn = entries.Where(x => x.Column.Id == column.Id).ToList();
                 var hidden = column.CardCount - column.Cards.Count;
                 if (inColumn.Count == 0 && hidden <= 0) md.Append("No cards.\n");
@@ -132,13 +139,13 @@ public static class RetroMarkdown
             var marker = entry.Rank is { } rank ? $"{rank.ToString(CultureInfo.InvariantCulture)}. " : "- ";
             var indent = new string(' ', marker.Length);
             var details = new List<string>();
-            if (options.Columns) details.Add(Escape(entry.Column.Name));
+            if (options.Columns) details.Add(EscapeOneLine(entry.Column.Name));
             if (entry.Votes is { } votes) details.Add(Count(votes, "vote", "votes"));
             md.Append(marker);
             if (entry.Group is null)
             {
                 var card = entry.Cards[0];
-                if (options.Authors && card.Author is { } author) details.Add("by " + Escape(author.DisplayName));
+                if (options.Authors && card.Author is { } author) details.Add("by " + EscapeOneLine(author.DisplayName));
                 md.Append(Escape(card.Text, marker.Length));
             }
             else
@@ -152,30 +159,33 @@ public static class RetroMarkdown
                 foreach (var card in entry.Cards)
                 {
                     md.Append(indent).Append("- ").Append(Escape(card.Text, marker.Length + 2));
-                    if (options.Authors && card.Author is { } author) md.Append(" (by ").Append(Escape(author.DisplayName)).Append(')');
+                    if (options.Authors && card.Author is { } author) md.Append(" (by ").Append(EscapeOneLine(author.DisplayName)).Append(')');
                     md.Append('\n');
                 }
-            foreach (var action in entry.ActionsOf(actions)) md.Append(indent).Append("- Action: ").Append(ActionLine(action)).Append('\n');
+            const string actionMarker = "- Action: ";
+            foreach (var action in entry.ActionsOf(actions))
+                md.Append(indent).Append(actionMarker).Append(ActionLine(action, indent.Length + actionMarker.Length)).Append('\n');
         }
     }
 
     /// <summary>Actions as a bulleted list, one <see cref="ActionLine"/> each.</summary>
     public static void AppendActions(StringBuilder md, IEnumerable<RetroActionView> actions)
     {
-        foreach (var action in actions) md.Append("- ").Append(ActionLine(action)).Append('\n');
+        foreach (var action in actions) md.Append("- ").Append(ActionLine(action, 2)).Append('\n');
     }
 
     /// <summary>An action as the retro shows it: its key and title, its state, owner and due date as the item is now.</summary>
-    public static string ActionLine(RetroActionView action)
+    /// <param name="indent">Where the line's text starts, so a multi-line title continues inside its list item: 2 under <c>- </c>.</param>
+    public static string ActionLine(RetroActionView action, int indent)
     {
-        var details = new List<string> { Escape(action.StateName) };
-        if (action.Assignee is { } owner) details.Add("owner " + Escape(owner.DisplayName));
+        var details = new List<string> { EscapeOneLine(action.StateName) };
+        if (action.Assignee is { } owner) details.Add("owner " + EscapeOneLine(owner.DisplayName));
         if (action.DueDate is { } due) details.Add("due " + due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        return $"{Escape(action.ItemKey)} {Escape(action.Title, 2)} ({string.Join(", ", details)})";
+        return $"{EscapeOneLine(action.ItemKey)} {Escape(action.Title, indent)} ({string.Join(", ", details)})";
     }
 
     private static void Fact(StringBuilder md, string label, string value) =>
-        md.Append("- **").Append(label).Append(":** ").Append(Escape(value, 2)).Append('\n');
+        md.Append("- **").Append(label).Append(":** ").Append(EscapeOneLine(value)).Append('\n');
 
     private static string Count(int count, string one, string many) =>
         $"{count.ToString(CultureInfo.InvariantCulture)} {(count == 1 ? one : many)}";

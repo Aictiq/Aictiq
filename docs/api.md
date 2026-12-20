@@ -393,7 +393,7 @@ starting with `=`, `+`, `-`, `@`, a tab or a line break gets a leading apostroph
 spreadsheet opens it as text. The Markdown lists the facts, then from `discuss` on every group
 and card in `ranking` order with its column, total and actions (before it, the board by
 column), then the actions; every piece of user text is escaped, so a card's Markdown stays
-text. The file name is `retro-{projectKey}-{sprint}.md` or `.csv`. Like every API response it
+text. The file name is `retro-{projectKey}-{sprint}.md` or `.csv`, where `{sprint}` is the sprint's name lower-cased, its letters (any script, sent in `filename*`) and digits kept and every other run of characters one hyphen (`sprint` when nothing is left). The Markdown puts a multi-line sprint, column or person name on one line. Like every API response it
 is `Cache-Control: no-store`.
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,

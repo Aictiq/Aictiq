@@ -41,7 +41,7 @@ public static class RetroExportEndpoints
 
         var retro = visible.Retro;
         var view = await board.BuildAsync(retro, user.UserId, ct);
-        var actions = (await board.ActionsAsync(retro, ct)).Actions;
+        var actions = await board.ActionListAsync(retro, ct);
         var name = $"retro-{view.ProjectKey}-{FileNamePart(view.SprintName)}.{kind}";
         if (kind == "csv")
             // With a byte order mark, so a spreadsheet opens it as UTF-8 rather than guessing.
@@ -50,12 +50,17 @@ public static class RetroExportEndpoints
         return Results.File(Encoding.UTF8.GetBytes(RetroMarkdown.Board(view, actions, team)), "text/markdown; charset=utf-8", name);
     }
 
-    /// <summary>The sprint's name for a file name: letters, digits and hyphens, at most 60 characters.</summary>
+    /// <summary>
+    /// The sprint's name for a file name: letters (any script; the header's <c>filename*</c>
+    /// carries them as UTF-8) and digits, every other run of characters one hyphen, at most 60
+    /// characters. No quote, separator or line break survives; a name with no letter or digit is "sprint".
+    /// </summary>
     private static string FileNamePart(string sprintName)
     {
         var text = new StringBuilder();
-        foreach (var c in sprintName.Trim())
-            if (char.IsAsciiLetterOrDigit(c)) text.Append(char.ToLowerInvariant(c));
+        // Composed first, so an accent typed as a separate mark stays on its letter.
+        foreach (var c in sprintName.Trim().Normalize(NormalizationForm.FormC))
+            if (char.IsLetterOrDigit(c)) text.Append(char.ToLowerInvariant(c));
             else if (text.Length > 0 && text[^1] != '-') text.Append('-');
         var part = text.ToString().Trim('-');
         return part.Length == 0 ? "sprint" : part[..Math.Min(part.Length, 60)].TrimEnd('-');
