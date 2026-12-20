@@ -227,7 +227,7 @@ organization is read-only).
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/columns` | `{ columns: [{ id?, name }], version }`: the whole column list, in order. A listed `id` keeps that column (renamed if the name changed), an entry without one adds a column, and a column left out is removed. Setup phase only. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/phase` | `{ phase, version }`: moves the retro forward. Returns the board. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/timer` | `{ seconds, version }`: starts the countdown (`30` to `3600` seconds) or stops it (`null`). Returns the board. |
-| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}` | `{ isAnonymous?, hideCardsWhileWriting?, votesPerPerson?, maxVotesPerTarget?, version }`: the facilitator's settings; an absent field stays as it is. Returns the board. |
+| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}` | `{ isAnonymous?, hideCardsWhileWriting?, moodCheck?, votesPerPerson?, maxVotesPerTarget?, version }`: the facilitator's settings; an absent field stays as it is. Returns the board. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards` | `{ columnId, text }`: adds the caller's card. `201` with the board. |
 | `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | `{ text, version }`: rewrites the caller's own card. Returns the board. |
 | `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | Deletes the caller's own card. Returns the board. |
@@ -235,6 +235,8 @@ organization is read-only).
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/ungroup` | `{ expectedGroupId }`: takes the card out of its group. Returns the board. |
 | `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/groups/{groupId}` | `{ title, version }`: retitles a group. Returns the board. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/votes` | `{ cardId?, groupId?, count }`: sets how many of the caller's votes one ungrouped card or one group holds; `0` takes them back. Returns the board. |
+| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/mood` | `{ enabled, open, voters, myVoteCast, minVoters, average, distribution }`: the mood check as the caller sees it. |
+| `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/mood` | `{ score }`: records or replaces the caller's mood score, `1` to `5`. Returns the mood check as `GET` does. |
 | `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ actions, previousRetro, previous }`: the retro's actions, oldest first, and the open actions of the team's previous retro. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ cardId?, groupId?, title, type?, parentKey?, assigneeId?, dueDate?, sprint? }`: makes an action's item. `201` with the action. |
 | `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/actions/{actionId}` | Unlinks the action from the retro; the item stays. `204`. |
@@ -284,6 +286,21 @@ A card is `{ id, columnId, groupId, text, author, mine, canEdit, votes, myVotes,
 random, rather than in the order they were written, and gives `version` `0` on every card that
 is not the caller's own. A person writes at most 50 cards on a retro and a retro holds at most
 500; past either limit, adding a card is a `422`.
+
+**Mood check.** The facilitator turns it on or off with `moodCheck` in the settings `PATCH`
+(off by default), in `setup` only, under the same rules as the two privacy settings; turning
+it off deletes every score in the same transaction. The board carries `moodCheck`. While the
+check is open (`open`: on, and the retro in `setup` or `write`), any project Member who is a
+person scores with `PUT .../mood` (`403` for a Guest or an agent; `422` for a `score` outside
+`1` to `5`; `409 retro-mood-closed` when the check is off or closed, `409 retro-done` once
+done). Scoring again replaces the caller's score; there is no `version`. A trigger refuses a
+score outside the open phases too, so a score racing a phase move or the check being turned off
+is never kept. No response carries a score, the caller's own included: `myVoteCast` says
+whether they scored, and `voters` how many people did. `average` (rounded to two decimals) and
+`distribution` (how many gave each score, `1` to `5` in that order) are `null` until the check
+has closed (from `group` on) and at least `minVoters` (3) people scored; they are computed in
+the database. Anyone who can see the retro reads `GET .../mood`. A score pushes no
+`retro.changed`; turning the check off and moving the phase do.
 
 **Groups.** In the `group` phase any project Member can group cards, anyone's (`409
 retro-phase` in any other phase, `409 retro-done` once done; `403` below Member). A card is
