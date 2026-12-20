@@ -18,8 +18,8 @@ import { ConflictError } from '@/utils/api'
 
 /**
  * Where the retro is, out of all its phases, and for the facilitator the way forward: the
- * next phase in one click, a later one by picking it. Skipping a phase or finishing asks
- * first, since a retro never goes back. Preparing has its own "Start writing", which waits
+ * next phase in one click, a later one by picking it. Skipping a phase, revealing hidden
+ * cards or finishing asks first, since a retro never goes back. Preparing has its own "Start writing", which waits
  * for the columns to be saved, so the bar offers no move from there.
  */
 const props = defineProps<{ slug: string; retro: RetroBoard }>()
@@ -50,6 +50,8 @@ watch([controls, () => props.retro.phase], () => {
     confirming.value = null
 })
 
+// Leaving Write while cards are hidden shows everyone's cards and ends writing for everyone.
+const reveals = computed(() => props.retro.phase === 'write' && props.retro.hideCardsWhileWriting)
 const skipped = computed(() =>
   confirming.value ? skippedRetroPhases(props.retro.phase, confirming.value) : [],
 )
@@ -57,14 +59,25 @@ const target = computed(() => (confirming.value ? retroPhaseLabels[confirming.va
 const confirmText = computed(() => {
   const passed = skipped.value.map((phase) => retroPhaseLabels[phase]).join(', ')
   const skipping = passed ? `This skips ${passed}. ` : ''
+  const revealing = reveals.value
+    ? 'Everyone sees every card, and nobody can add, change or delete a card any more. '
+    : ''
   return confirming.value === 'done'
-    ? `${skipping}The board becomes read-only, and a finished retro cannot be reopened.`
-    : `${skipping}A retro never goes back to an earlier phase.`
+    ? `${skipping}${revealing}The board becomes read-only, and a finished retro cannot be reopened.`
+    : `${skipping}${revealing}A retro never goes back to an earlier phase.`
+})
+const confirmTitle = computed(() => {
+  if (confirming.value === 'done') return 'Finish the retro?'
+  return reveals.value && !skipped.value.length ? 'Reveal the cards?' : `Skip to ${target.value}?`
+})
+const confirmAction = computed(() => {
+  if (confirming.value === 'done') return 'Finish the retro'
+  return reveals.value && !skipped.value.length ? 'Reveal cards' : `Skip to ${target.value}`
 })
 
-/** The next phase goes straight on; a skip or the end asks first. */
+/** The next phase goes straight on; a skip, a reveal or the end asks first. */
 function choose(phase: RetroPhase) {
-  if (phase === 'done' || phase !== next.value) confirming.value = phase
+  if (phase === 'done' || phase !== next.value || reveals.value) confirming.value = phase
   else void move(phase)
 }
 
@@ -131,15 +144,13 @@ async function move(phase: RetroPhase) {
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{{
-            confirming === 'done' ? 'Finish the retro?' : `Skip to ${target}?`
-          }}</DialogTitle>
+          <DialogTitle>{{ confirmTitle }}</DialogTitle>
           <DialogDescription>{{ confirmText }}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="ghost" :disabled="busy" @click="confirming = null">Cancel</Button>
           <Button :disabled="busy" @click="confirming && move(confirming)">
-            {{ confirming === 'done' ? 'Finish the retro' : `Skip to ${target}` }}
+            {{ confirmAction }}
           </Button>
         </DialogFooter>
       </DialogContent>

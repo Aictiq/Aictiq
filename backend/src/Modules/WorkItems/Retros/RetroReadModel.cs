@@ -38,11 +38,14 @@ public sealed record RetroSummaryView(Guid Id, Guid SprintId, string SprintName,
 /// (the default), only the viewer's own, facilitator and admins included; everyone else's show
 /// only in the column's <see cref="RetroColumnView.CardCount"/>. With it off, and from Group on,
 /// every card.</para>
-/// <para>Whose: in an anonymous retro no card names its author, not even to the author, and
-/// the author id is not even read from the database; <see cref="RetroCardView.Mine"/> is
-/// worked out there and only ever about the viewer. Anonymous cards are listed in id order,
-/// which is random, rather than in the order they were written.</para>
-/// <para>The filters run in the query, so a hidden card's text never leaves the database.</para>
+/// <para>Whose: in an anonymous retro no card names its author, not even to the author. The
+/// query compares author ids in the database and selects none, so
+/// <see cref="RetroCardView.Mine"/> is the only trace of authorship, and only ever about the
+/// viewer. Anonymous cards are listed in id order, which is random, rather than in the order
+/// they were written, and only the viewer's own carry a <see cref="RetroCardView.Version"/>
+/// (0 on everyone else's).</para>
+/// <para>The filters run in the query, so a hidden card's text never leaves the database for a
+/// board. (The card endpoints load the caller's own card to change it; nothing else reads cards.)</para>
 /// </remarks>
 public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenancy, IUserDirectory directory, RetroAccess access, TimeProvider clock)
 {
@@ -77,8 +80,10 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         if (onlyOwn && viewerId is null) return [];
         var query = db.RetroCards.AsNoTracking().Where(x => x.RetroId == retro.Id);
         if (onlyOwn) query = query.Where(x => x.AuthorId == viewerId);
-        // Random ids, so this order says nothing about who wrote what when. Someone who sees only
-        // their own cards learns nothing from the order they were written in.
+        // An anonymous retro lists cards by their random ids, not in the order they were written,
+        // and gives no version for anyone else's card: a version is the row's transaction id,
+        // which grows over time, so it would put the cards back in writing order. Someone who
+        // sees only their own cards learns nothing from the order they wrote them in.
         query = retro.IsAnonymous && !onlyOwn ? query.OrderBy(x => x.Id) : query.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id);
         var anonymous = retro.IsAnonymous;
         var rows = await query.Select(x => new
@@ -90,7 +95,8 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var authors = anonymous ? new Dictionary<string, UserSummary>() : await PeopleAsync([.. rows.Select(x => x.AuthorId!)], ct);
         var canEdit = retro.Phase == RetroPhase.Write && viewer.CanParticipate;
         return [.. rows.Select(x => new RetroCardView(x.Id, x.ColumnId, null, x.Text,
-            x.AuthorId is null ? null : authors[x.AuthorId], x.Mine, x.Mine && canEdit, null, 0, x.Version))];
+            x.AuthorId is null ? null : authors[x.AuthorId], x.Mine, x.Mine && canEdit, null, 0,
+            anonymous && !x.Mine ? 0u : x.Version))];
     }
 
     /// <summary>A team's retros, newest sprint first.</summary>

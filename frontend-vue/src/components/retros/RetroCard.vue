@@ -80,7 +80,7 @@ function onKeydown(event: KeyboardEvent) {
     :class="card.canEdit ? 'border-primary/40' : 'border-border'"
     data-testid="retro-card"
   >
-    <form v-if="editing" @submit.prevent="save">
+    <form v-if="editing && card.canEdit" @submit.prevent="save">
       <textarea
         ref="editor"
         v-model="draft"

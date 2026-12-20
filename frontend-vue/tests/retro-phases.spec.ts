@@ -252,6 +252,29 @@ describe('the phase bar', () => {
     wrapper.unmount()
   })
 
+  it('asks before revealing hidden cards, since that ends writing for everyone', async () => {
+    vi.mocked(moveRetroPhase).mockResolvedValue(board({ phase: 'group', version: 8 }))
+    const wrapper = await render({ hideCardsWhileWriting: true })
+    const confirm = () =>
+      wrapper
+        .get('[role="dialog"]')
+        .findAll('button')
+        .find((b) => b.text() === 'Reveal cards')!
+
+    await button(wrapper, 'Reveal cards')!.trigger('click')
+    await flushPromises()
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('Reveal the cards?')
+    expect(dialog.text()).toContain('nobody can add, change or delete a card any more')
+    expect(moveRetroPhase).not.toHaveBeenCalled()
+
+    await confirm().trigger('click')
+    await flushPromises()
+    expect(moveRetroPhase).toHaveBeenCalledWith('acme', 'r1', 'group', 7)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('asks before finishing, then shows the retro as read-only', async () => {
     vi.mocked(moveRetroPhase).mockResolvedValue(
       board({ phase: 'done', version: 8, viewer: { ...facilitator, readOnlyReason: 'done' } }),

@@ -85,6 +85,10 @@ public sealed class RetroColumn : TenantEntity
 public sealed class RetroCard : TenantEntity
 {
     public const int MaxTextLength = 500;
+    /// <summary>The most cards one person writes on one retro.</summary>
+    public const int MaxPerAuthor = 50;
+    /// <summary>The most cards one retro holds.</summary>
+    public const int MaxPerRetro = 500;
 
     private RetroCard() { }
 

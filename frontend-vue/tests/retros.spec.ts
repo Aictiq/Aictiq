@@ -537,6 +537,40 @@ describe('card privacy in Prepare', () => {
   })
 })
 
+describe('unsaved columns and the facilitator’s own settings', () => {
+  it('saves unsaved column edits against the version a privacy change brought', async () => {
+    vi.mocked(getRetro).mockResolvedValue(board())
+    vi.mocked(updateRetroSettings).mockResolvedValue(board({ isAnonymous: true, version: 8 }))
+    vi.mocked(replaceRetroColumns).mockResolvedValue(board({ isAnonymous: true, version: 9 }))
+    const wrapper = mount(RetroView, {
+      props: { slug: 'acme', projectKey: 'WEB', teamId: 't1', retroId: 'r1' },
+      global: {
+        plugins: [router(), [VueQueryPlugin, { queryClient: client }]],
+        stubs: { AppShell: { template: '<div><slot /></div>' } },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.findAll('[data-testid="retro-columns-editor"] input')[0]!.setValue('Liked')
+    await wrapper.find('[role="switch"][aria-label="Anonymous cards"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="retro-columns-editor"] form').trigger('submit')
+    await flushPromises()
+
+    expect(replaceRetroColumns).toHaveBeenCalledWith(
+      'acme',
+      'r1',
+      [
+        { id: 'c1', name: 'Liked' },
+        { id: 'c2', name: 'To improve' },
+        { id: 'c3', name: 'Actions' },
+      ],
+      8,
+    )
+    wrapper.unmount()
+  })
+})
+
 describe('writing cards', () => {
   const card = (overrides: Partial<RetroCard> = {}): RetroCard => ({
     id: 'k1',
@@ -664,24 +698,14 @@ describe('writing cards', () => {
     wrapper.unmount()
   })
 
-  it('lets the facilitator reveal hidden cards from the phase bar, and nobody else', async () => {
-    vi.mocked(moveRetroPhase).mockResolvedValue(
-      writing({ phase: 'group', version: 8, viewer: board().viewer }),
-    )
+  it('offers the facilitator to reveal hidden cards from the phase bar, and nobody else', async () => {
     const wrapper = await render(writing())
     const bar = (w: typeof wrapper) =>
       w.findAll('[data-testid="retro-phase-bar"] button').map((b) => b.text())
 
+    // Asking first and moving on are the phase bar's tests (retro-phases.spec.ts).
     expect(bar(wrapper)).toContain('Reveal cards')
     expect(bar(wrapper)).not.toContain('Next: Group')
-    await wrapper
-      .findAll('[data-testid="retro-phase-bar"] button')
-      .find((b) => b.text() === 'Reveal cards')!
-      .trigger('click')
-    await flushPromises()
-    expect(moveRetroPhase).toHaveBeenCalledWith('acme', 'r1', 'group', 7)
-    expect(bar(wrapper)).toContain('Next: Vote')
-    expect(wrapper.find('[data-testid="retro-card-composer"]').exists()).toBe(false)
     wrapper.unmount()
 
     // Cards shown while writing have nothing to reveal: an ordinary step.
@@ -703,6 +727,14 @@ describe('writing cards', () => {
     expect(bar(guest)).toEqual([])
     expect(guest.find('[data-testid="retro-card-composer"]').exists()).toBe(false)
     guest.unmount()
+  })
+
+  it('mentions hidden cards only while they are hidden', async () => {
+    const wrapper = await render(writing({ hideCardsWhileWriting: false }))
+
+    // A count ahead of the cards is a board between a push and its refetch, not a secret.
+    expect(wrapper.find('[data-testid="retro-hidden-cards"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('counts the cards a viewer cannot see', () => {

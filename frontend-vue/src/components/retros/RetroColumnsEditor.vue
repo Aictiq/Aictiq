@@ -48,12 +48,19 @@ function load(board: RetroBoard) {
 }
 const reset = () => load(props.retro)
 reset()
-// A newer board (someone else's change) replaces the rows unless they hold unsaved edits;
-// those are saved against the version they were loaded from, so a stale save is a 409.
+const sameColumns = (board: RetroBoard) =>
+  board.columns.length === base.value.length &&
+  board.columns.every((c, i) => c.id === base.value[i]!.id && c.name === base.value[i]!.name)
+// A newer board replaces the rows unless they hold unsaved edits. Those are saved against the
+// version they were loaded from, so a save over someone else's column change is a 409; a newer
+// board with the same columns (a privacy setting changed, say) is no conflict, so the unsaved
+// edits simply move on to its version.
 watch(
   () => props.retro.version,
   (version) => {
-    if (version !== baseVersion.value && !dirty.value) reset()
+    if (version === baseVersion.value) return
+    if (!dirty.value) reset()
+    else if (sameColumns(props.retro)) baseVersion.value = version
   },
 )
 

@@ -273,7 +273,9 @@ current one; `409 retro-done` in any case once done; `403` for anyone else):
 
 A card is `{ id, columnId, groupId, text, author, mine, canEdit, votes, myVotes, version }`.
 `author` is null in an anonymous retro. An anonymous retro lists cards in id order, which is
-random, rather than in the order they were written.
+random, rather than in the order they were written, and gives `version` `0` on every card that
+is not the caller's own. A person writes at most 50 cards on a retro and a retro holds at most
+500; past either limit, adding a card is a `422`.
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },

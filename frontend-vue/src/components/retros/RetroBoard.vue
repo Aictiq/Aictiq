@@ -17,6 +17,9 @@ const emit = defineEmits<{ changed: [retro: RetroBoard]; stale: [] }>()
 const writing = computed(() => props.retro.phase === 'write')
 const canWrite = computed(() => writing.value && props.retro.viewer.canParticipate)
 const started = computed(() => props.retro.phase !== 'setup')
+// Only hidden cards wait for a reveal; a count that runs ahead of the cards otherwise is just
+// a board between a push and its refetch.
+const hiding = computed(() => writing.value && props.retro.hideCardsWhileWriting)
 
 const hiddenText = (count: number) =>
   count === 1 ? '1 card from someone else' : `${count} cards from others`
@@ -56,7 +59,7 @@ const hiddenText = (count: number) =>
           />
         </ul>
         <p
-          v-if="hiddenCardCount(column)"
+          v-if="hiding && hiddenCardCount(column)"
           class="text-muted-foreground mt-3 rounded border border-dashed px-2 py-1.5 text-xs"
           data-testid="retro-hidden-cards"
         >

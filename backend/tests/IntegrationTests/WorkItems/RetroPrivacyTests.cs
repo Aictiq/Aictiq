@@ -28,6 +28,9 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
     private const string Org = "/api/v1/orgs/work-items";
     private readonly RecordingPublisher _realtime = new();
 
+    /// <summary>Requests run as the RLS-bound app role; the raw SQL here uses the admin connection.</summary>
+    protected override bool AppRole => true;
+
     protected override Action<IServiceCollection>? ConfigureServices =>
         services => services.Replace(ServiceDescriptor.Singleton<IRealtimePublisher>(_realtime));
 
@@ -80,8 +83,13 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
         await MoveAsync(s.RetroId, RetroPhase.Group);
         var revealed = await BodyAsync(s.Bob.Client.GetAsync($"{Org}/retros/{s.RetroId}", CancellationToken));
         Assert.Contains(s.Marker, revealed, StringComparison.Ordinal);
-        var alicesCard = Assert.Single(Parse<RetroBoardView>(revealed).Columns[0].Cards);
+        var revealedBoard = Parse<RetroBoardView>(revealed);
+        var alicesCard = Assert.Single(revealedBoard.Columns[0].Cards);
         Assert.Equal((false, false), (alicesCard.Mine, alicesCard.CanEdit));
+        // Bob's own card keeps its version; in an anonymous retro nobody else's has one, since
+        // versions grow over time and would give the writing order back.
+        Assert.NotEqual(0u, Assert.Single(revealedBoard.Columns[1].Cards).Version);
+        Assert.Equal(anonymous, alicesCard.Version == 0);
         if (anonymous)
         {
             AssertNoAuthor(s, revealed);
@@ -90,6 +98,7 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
             var hers = Assert.Single((await BoardAsync(s.Alice.Client, s.RetroId)).Columns[0].Cards);
             Assert.Equal((true, false), (hers.Mine, hers.CanEdit));
             Assert.Null(hers.Author);
+            Assert.NotEqual(0u, hers.Version);
         }
         else
         {
@@ -121,6 +130,8 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
         var alicesCard = Assert.Single(view.Columns[0].Cards);
         Assert.Equal((s.Marker, false, false), (alicesCard.Text, alicesCard.Mine, alicesCard.CanEdit));
         Assert.Equal(anonymous ? null : s.Alice.Id, alicesCard.Author?.Id);
+        Assert.Equal(anonymous, alicesCard.Version == 0);
+        Assert.NotEqual(0u, Assert.Single(view.Columns[1].Cards).Version);
         Assert.Equal(1, view.Columns[0].CardCount);
 
         // Shown is not editable: Alice's card is still hers alone.
@@ -273,12 +284,12 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
 
         var added = await AddCardAsync(s.Alice.Client, s.RetroId, s.Columns[1], s.Marker + " again");
         AssertPushed(s);
-        Assert.Equal([2L], cardsAtPush);
+        Assert.Equal([3L], cardsAtPush);
         (await EditAsync(s.Alice.Client, s.RetroId, added.Card.Id, s.Marker + " edited", added.Card.Version)).EnsureSuccessStatusCode();
         AssertPushed(s);
         (await s.Alice.Client.DeleteAsync($"{Org}/retros/{s.RetroId}/cards/{added.Card.Id}", CancellationToken)).EnsureSuccessStatusCode();
         AssertPushed(s);
-        Assert.Equal([2L, 2L, 1L], cardsAtPush);
+        Assert.Equal([3L, 3L, 2L], cardsAtPush);
 
         // A refused write changes nothing and pushes nothing.
         Assert.Equal(HttpStatusCode.NotFound, (await EditAsync(s.Bob.Client, s.RetroId, added.Card.Id, "No", added.Card.Version)).StatusCode);
@@ -300,6 +311,78 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
         Assert.Equal(0L, (long)(await ScalarAsync("""
             SELECT count(*) FROM shared.outbox_messages WHERE type LIKE '%Retro%' OR payload::text LIKE '%' || @marker || '%' OR payload::text LIKE '%' || @id::text || '%'
             """, s.RetroId, ("marker", s.Marker)))!);
+    }
+
+    [Fact]
+    public async Task a_person_writes_at_most_fifty_cards_and_a_retro_holds_at_most_five_hundred()
+    {
+        var s = await ScenarioAsync(anonymous: false, hideWhileWriting: true);
+        await FillAsync(s, s.Alice.Id, RetroCard.MaxPerAuthor - 2);
+
+        await AddCardAsync(s.Alice.Client, s.RetroId, s.Columns[0], "Fiftieth");
+        var mine = await s.Alice.Client.PostAsJsonAsync($"{Org}/retros/{s.RetroId}/cards", new AddRetroCardRequest(s.Columns[0], "Fifty-first"),
+            ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, mine.StatusCode);
+        Assert.Contains("50 cards", await mine.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
+
+        // Alice's 50 and Bob's 1, then filled to one short of the retro's limit.
+        await FillAsync(s, "someone-else", RetroCard.MaxPerRetro - 52);
+        await AddCardAsync(s.Bob.Client, s.RetroId, s.Columns[1], "The last one");
+        var full = await s.Bob.Client.PostAsJsonAsync($"{Org}/retros/{s.RetroId}/cards", new AddRetroCardRequest(s.Columns[1], "One too many"),
+            ApiTestContext.Json, CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, full.StatusCode);
+        Assert.Contains("500 cards", await full.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
+        Assert.Equal((long)RetroCard.MaxPerRetro, (long)(await ScalarAsync("SELECT count(*) FROM work.retro_cards WHERE retro_id = @id", s.RetroId))!);
+    }
+
+    [Fact]
+    public async Task a_phase_move_waits_for_a_card_write_in_flight_so_the_card_lands_before_it()
+    {
+        var s = await ScenarioAsync(anonymous: false, hideWhileWriting: true);
+        var version = (await BoardAsync(Client, s.RetroId)).Version;
+
+        // A card write holds the share lock its endpoint takes, and has not committed yet.
+        await using var writer = new NpgsqlConnection(Context.ConnectionString);
+        await writer.OpenAsync(CancellationToken);
+        await using var transaction = await writer.BeginTransactionAsync(CancellationToken);
+        await ExecuteAsync(writer, "SELECT 1 FROM work.retros WHERE id = @id FOR SHARE", s.RetroId);
+        var move = Client.PostAsJsonAsync($"{Org}/retros/{s.RetroId}/phase", new MoveRetroPhaseRequest(RetroPhase.Group, version),
+            ApiTestContext.Json, CancellationToken);
+        await WaitForALockWaitAsync();
+        Assert.False(move.IsCompleted);
+
+        await ExecuteAsync(writer, """
+            INSERT INTO work.retro_cards (id, organization_id, retro_id, column_id, author_id, text, created_at, updated_at)
+            SELECT gen_random_uuid(), organization_id, id, @column, @author, 'In flight', now(), now() FROM work.retros WHERE id = @id
+            """, s.RetroId, ("column", s.Columns[0]), ("author", s.Alice.Id));
+        await transaction.CommitAsync(CancellationToken);
+
+        using var moved = await move;
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        Assert.Contains("In flight", await BodyAsync(s.Bob.Client.GetAsync($"{Org}/retros/{s.RetroId}", CancellationToken)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task a_card_write_waits_for_a_phase_move_in_flight_and_is_refused_after_it()
+    {
+        var s = await ScenarioAsync(anonymous: false, hideWhileWriting: true);
+
+        // The move to Group has updated the retro row and not committed yet.
+        await using var mover = new NpgsqlConnection(Context.ConnectionString);
+        await mover.OpenAsync(CancellationToken);
+        await using var transaction = await mover.BeginTransactionAsync(CancellationToken);
+        await ExecuteAsync(mover, "UPDATE work.retros SET phase = 2, phase_changed_at = now() WHERE id = @id", s.RetroId);
+        var add = s.Alice.Client.PostAsJsonAsync($"{Org}/retros/{s.RetroId}/cards", new AddRetroCardRequest(s.Columns[0], "Just too late"),
+            ApiTestContext.Json, CancellationToken);
+        await WaitForALockWaitAsync();
+        Assert.False(add.IsCompleted);
+        await transaction.CommitAsync(CancellationToken);
+
+        // Without the lock the add would have read Write and landed in Group.
+        using var refused = await add;
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("retro-phase", await refused.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(2L, (long)(await ScalarAsync("SELECT count(*) FROM work.retro_cards WHERE retro_id = @id", s.RetroId))!);
     }
 
     [Fact]
@@ -442,6 +525,33 @@ public sealed class RetroPrivacyTests(PostgresFixture postgres, GarageFixture ga
         var body = await response.Content.ReadAsStringAsync(CancellationToken);
         Assert.True(response.IsSuccessStatusCode, $"{response.RequestMessage?.RequestUri}: {(int)response.StatusCode} {body}");
         return body;
+    }
+
+    /// <summary>Adds this many cards by this author to the first column, straight into the table.</summary>
+    private Task FillAsync(Scenario s, string authorId, int count) => ScalarAsync("""
+        INSERT INTO work.retro_cards (id, organization_id, retro_id, column_id, author_id, text, created_at, updated_at)
+        SELECT gen_random_uuid(), organization_id, id, @column, @author, 'Filler ' || n, now(), now()
+        FROM work.retros, generate_series(1, @count) AS n WHERE id = @id
+        """, s.RetroId, ("column", s.Columns[0]), ("author", authorId), ("count", count));
+
+    private async Task ExecuteAsync(NpgsqlConnection connection, string sql, Guid id, params (string Name, object Value)[] parameters)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("id", id);
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+        await command.ExecuteNonQueryAsync(CancellationToken);
+    }
+
+    /// <summary>Until some session of this database waits on a lock: the request under test has reached it.</summary>
+    private async Task WaitForALockWaitAsync()
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            if ((long)(await ScalarAsync(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", Guid.Empty))! > 0) return;
+            await Task.Delay(50, CancellationToken);
+        }
+        Assert.Fail("No request ever waited for the lock.");
     }
 
     private static T Parse<T>(string body) => JsonSerializer.Deserialize<T>(body, ApiTestContext.Json)!;

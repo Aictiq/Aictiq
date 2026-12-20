@@ -1,3 +1,4 @@
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -44,8 +45,11 @@ function harness() {
     },
   })
 
-  mount(Host, { global: { plugins: [router] } })
-  return { router, logout: () => logout() }
+  const queries = new QueryClient()
+  mount(Host, {
+    global: { plugins: [router, [VueQueryPlugin, { queryClient: queries }]] as never },
+  })
+  return { router, queries, logout: () => logout() }
 }
 
 beforeEach(() => {
@@ -66,15 +70,21 @@ afterEach(() => {
 
 describe('useLogout', () => {
   it('ends the session, forgets the organization and leaves for the login page', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 204 })),
+    )
     const session = useSessionStore()
     const organizations = useOrganizationsStore()
     session.set(alice)
-    const { router, logout } = harness()
+    const { router, queries, logout } = harness()
     await router.push('/')
+    // What the last person loaded, such as their own hidden retro cards.
+    queries.setQueryData(['retro', 'acme', 'r1'], { cards: ['mine'] })
 
     await logout()
 
+    expect(queries.getQueryCache().getAll()).toHaveLength(0)
     expect(session.user).toBeNull()
     expect(session.status).toBe('anonymous')
     expect(organizations.currentSlug).toBeNull()

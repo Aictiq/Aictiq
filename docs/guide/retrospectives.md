@@ -51,12 +51,13 @@ shown under another. The retro shows them as badges under its title.
 ## Write cards
 
 In **Write**, anyone who can work in the project adds cards: type in the box under a column
-and press Enter (Shift+Enter for a new line), up to 500 characters. You can edit or delete
+and press Enter (Shift+Enter for a new line), up to 500 characters. Each person can write up
+to 50 cards on a retro, and a retro holds up to 500. You can edit or delete
 your own cards until the facilitator moves on; nobody else can, the facilitator included.
 
 When everyone is done, the facilitator moves on to Group: with cards hidden, the phase bar
-offers this as **Reveal cards** (otherwise **Next: Group**). Every card then shows, and cards
-can no longer be changed.
+offers this as **Reveal cards** and asks first (otherwise it is **Next: Group**). Every card
+then shows, and cards can no longer be changed.
 
 ## Move through the phases
 

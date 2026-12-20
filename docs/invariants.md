@@ -75,8 +75,9 @@ and `MigrationRunner`, and mirror the integration tests under `tests/Integration
   state id one of that workflow's own. The tenant filter only keeps a foreign id inside the
   organization; these checks keep it inside the project.
 - **Retro cards are projected per viewer in one place.** `RetroReadModel` is the only code
-  that reads a retro card's text or author or the votes on it, and every retro response is
-  built there. Retro entities are never `IAudited` and their events never integration events,
+  that projects a retro card's text or author or the votes on it into a response, and every
+  retro response is built there. (The card endpoints load the caller's own card to change it,
+  and return the read model's board.) Retro entities are never `IAudited` and their events never integration events,
   because the audit log and the outbox would otherwise say who wrote each card.
 - **MCP tools obey the REST rules, not weaker ones.** A project is resolved through
   `IProjectAccess`, never by finding an item that happens to carry the key, and

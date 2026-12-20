@@ -1,4 +1,4 @@
-import { VueQueryPlugin, type VueQueryPluginOptions } from '@tanstack/vue-query'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { use } from 'echarts/core'
@@ -25,23 +25,21 @@ import 'vue-sonner/style.css'
 // types used by Aictiq are registered once the app is evaluated.
 use([CanvasRenderer, BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent])
 
-const queryOptions: VueQueryPluginOptions = {
-  queryClientConfig: {
-    defaultOptions: {
-      queries: {
-        // Server state is authoritative and cheap to refetch; keep it briefly fresh so
-        // navigating back to a list does not flash a spinner.
-        staleTime: 30_000,
-        // A 401 or 404 will not fix itself by asking again - and the api client has
-        // already tried a token refresh by the time an error reaches here.
-        retry: (failureCount, error) => {
-          const status = (error as { status?: number }).status ?? 0
-          return status >= 500 && failureCount < 2
-        },
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Server state is authoritative and cheap to refetch; keep it briefly fresh so
+      // navigating back to a list does not flash a spinner.
+      staleTime: 30_000,
+      // A 401 or 404 will not fix itself by asking again - and the api client has
+      // already tried a token refresh by the time an error reaches here.
+      retry: (failureCount, error) => {
+        const status = (error as { status?: number }).status ?? 0
+        return status >= 500 && failureCount < 2
       },
     },
   },
-}
+})
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -50,7 +48,7 @@ const pinia = createPinia()
 // Installed before the router so the first navigation is covered too.
 installStaleBuildRecovery(router)
 
-app.use(pinia).use(router).use(VueQueryPlugin, queryOptions)
+app.use(pinia).use(router).use(VueQueryPlugin, { queryClient })
 
 // The api client cannot import the router or a store without a cycle, so the reaction to
 // a session that could not be refreshed is wired in here instead.
@@ -62,6 +60,8 @@ setUnauthenticatedHandler(() => {
   useProjectsStore(pinia).clear()
   useTeamsStore(pinia).clear()
   useOnboardingStore(pinia).clear()
+  // So is every cached server answer, a retro board with their own hidden cards included.
+  queryClient.clear()
 
   const current = router.currentRoute.value
   // A public page (the auth pages themselves) must not bounce.

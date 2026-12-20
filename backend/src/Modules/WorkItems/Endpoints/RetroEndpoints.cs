@@ -261,6 +261,14 @@ public static class RetroEndpoints
         if (CardText(request.Text) is not { } text) return InvalidText();
         if (!await db.RetroColumns.AnyAsync(x => x.Id == request.ColumnId && x.RetroId == retro.Id, ct))
             return Invalid("columnId", "The column must be one of this retrospective's columns.");
+        // Counted under the share lock, which other card writes share: two adds racing for the
+        // last place can both pass, so a limit can be overshot by a few. That is acceptable for
+        // a guard against runaway boards, and not worth serializing every card write for.
+        var cards = db.RetroCards.Where(x => x.RetroId == retro.Id);
+        if (await cards.CountAsync(x => x.AuthorId == user.UserId, ct) >= RetroCard.MaxPerAuthor)
+            return Invalid("text", $"You have written {RetroCard.MaxPerAuthor} cards on this retrospective, the most one person can.");
+        if (await cards.CountAsync(ct) >= RetroCard.MaxPerRetro)
+            return Invalid("text", $"This retrospective has {RetroCard.MaxPerRetro} cards, the most it can hold.");
 
         db.RetroCards.Add(RetroCard.Create(retro, request.ColumnId, user.UserId!, text, clock.GetUtcNow()));
         await CommitCardWriteAsync(db, transaction, retro, ct);
