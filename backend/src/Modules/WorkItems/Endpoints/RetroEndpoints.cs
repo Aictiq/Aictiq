@@ -28,6 +28,19 @@ public sealed record SetRetroTimerRequest(int? Seconds, uint Version);
 public sealed record UpdateRetroSettingsRequest(bool? IsAnonymous, bool? HideCardsWhileWriting, uint Version);
 public sealed record AddRetroCardRequest(Guid ColumnId, string? Text);
 public sealed record EditRetroCardRequest(string? Text, uint Version);
+/// <summary>
+/// A drop of one card on another. The expected groups are what the caller saw, and the drop is
+/// a compare-and-swap on them: a card's own version is no use here, since an anonymous retro
+/// does not show other people's.
+/// </summary>
+/// <param name="TargetCardId">The card it was dropped on, in the same column.</param>
+/// <param name="ExpectedGroupId">The dragged card's group as the caller saw it; null for none.</param>
+/// <param name="ExpectedTargetGroupId">The target card's group as the caller saw it; null for none.</param>
+public sealed record GroupRetroCardRequest(Guid TargetCardId, Guid? ExpectedGroupId, Guid? ExpectedTargetGroupId);
+/// <param name="ExpectedGroupId">The group the caller saw the card in.</param>
+public sealed record UngroupRetroCardRequest(Guid? ExpectedGroupId);
+/// <param name="Title">Up to <see cref="RetroGroup.MaxTitleLength"/> characters once trimmed; blank clears it.</param>
+public sealed record RenameRetroGroupRequest(string? Title, uint Version);
 
 /// <summary>
 /// Sprint retrospectives. Routes follow the sprints': reads need an organization Guest and the
@@ -52,6 +65,9 @@ public static class RetroEndpoints
         retros.MapPost("/{retroId:guid}/cards", AddCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapPatch("/{retroId:guid}/cards/{cardId:guid}", EditCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         retros.MapDelete("/{retroId:guid}/cards/{cardId:guid}", DeleteCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPost("/{retroId:guid}/cards/{cardId:guid}/group", GroupCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPost("/{retroId:guid}/cards/{cardId:guid}/ungroup", UngroupCard).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        retros.MapPatch("/{retroId:guid}/groups/{groupId:guid}", RenameGroup).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
         api.MapGet("/orgs/{orgSlug}/retro-templates", () => Results.Ok(RetroTemplates.All)).WithTags("Retrospectives")
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         return api;
@@ -329,6 +345,161 @@ public static class RetroEndpoints
         if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Write, "Cards can be changed until grouping starts.") is { } late)
             return (null, late);
         return (new OwnCard(retro, card), null);
+    }
+
+    /// <summary>
+    /// Drops a card onto another card of its column, while grouping: the dragged card joins the
+    /// target's group, or the two make a new one. A group the dragged card leaves with a single
+    /// card in it dissolves. Dropping a card on one of its own group changes nothing. When
+    /// either card's group is no longer the one the caller saw, the drop is a 409: the caller
+    /// refetches and decides again.
+    /// </summary>
+    private static async Task<IResult> GroupCard(Guid retroId, Guid cardId, HttpContext http, GroupRetroCardRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (retro, refusal) = await GroupingRetroAsync(access, http, retroId, ct);
+        if (retro is null) return refusal!;
+        if (await ColumnOfAsync(db, retro, cardId, ct) is not { } columnId) return Results.NotFound();
+        if (request.TargetCardId == cardId) return Invalid("targetCardId", "A card cannot be grouped with itself.");
+        if (await ColumnOfAsync(db, retro, request.TargetCardId, ct) != columnId)
+            return Invalid("targetCardId", "A card is grouped with another card of the same column.");
+
+        var cards = await LockColumnAsync(db, retro, columnId, ct);
+        var (dragged, target) = (cards[cardId], cards[request.TargetCardId]);
+        if (target.GroupId is not null && target.GroupId == dragged.GroupId) return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+        if (dragged.GroupId != request.ExpectedGroupId || target.GroupId != request.ExpectedTargetGroupId) return RegroupedMeanwhile();
+
+        var groupId = target.GroupId ?? await NewGroupAsync(db, retro, columnId, ct);
+        Guid[] joining = target.GroupId is null ? [dragged.Id, target.Id] : [dragged.Id];
+        await db.RetroCards.Where(x => joining.Contains(x.Id)).ExecuteUpdateAsync(x => x.SetProperty(card => card.GroupId, groupId), ct);
+        await DissolveLeftGroupAsync(db, cards.Values, dragged, ct);
+        await CommitCardWriteAsync(db, transaction, retro, ct);
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>
+    /// Takes a card out of its group, while grouping. Out of a group of two, the other card is
+    /// left alone, so the group dissolves. A card in no group is left as it is; a card now in
+    /// another group than the one the caller saw is a 409.
+    /// </summary>
+    private static async Task<IResult> UngroupCard(Guid retroId, Guid cardId, HttpContext http, UngroupRetroCardRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (retro, refusal) = await GroupingRetroAsync(access, http, retroId, ct);
+        if (retro is null) return refusal!;
+        if (await ColumnOfAsync(db, retro, cardId, ct) is not { } columnId) return Results.NotFound();
+
+        var cards = await LockColumnAsync(db, retro, columnId, ct);
+        var card = cards[cardId];
+        if (card.GroupId is null) return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+        if (card.GroupId != request.ExpectedGroupId) return RegroupedMeanwhile();
+
+        await db.RetroCards.Where(x => x.Id == cardId).ExecuteUpdateAsync(x => x.SetProperty(row => row.GroupId, (Guid?)null), ct);
+        await DissolveLeftGroupAsync(db, cards.Values, card, ct);
+        await CommitCardWriteAsync(db, transaction, retro, ct);
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>
+    /// Renames a group, while grouping: anyone taking part can, as a compare-and-swap on the
+    /// group's version. Who renamed it is not kept.
+    /// </summary>
+    private static async Task<IResult> RenameGroup(Guid retroId, Guid groupId, HttpContext http, RenameRetroGroupRequest request, WorkItemsDbContext db,
+        RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (retro, refusal) = await GroupingRetroAsync(access, http, retroId, ct);
+        if (retro is null) return refusal!;
+        var group = await db.RetroGroups.FirstOrDefaultAsync(x => x.Id == groupId && x.RetroId == retro.Id, ct);
+        if (group is null) return Results.NotFound();
+        var title = request.Title?.Trim() ?? "";
+        if (title.Length > RetroGroup.MaxTitleLength)
+            return Invalid("title", $"A group's title has at most {RetroGroup.MaxTitleLength} characters.");
+        if (group.Version != request.Version)
+            return Results.Problem("The group was changed in the meantime.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
+
+        if (group.Title != title)
+        {
+            // A rename and a dissolve racing: whichever comes second finds the row changed or gone, a 409.
+            db.Entry(group).Property(x => x.Version).OriginalValue = request.Version;
+            group.Title = title;
+            await CommitCardWriteAsync(db, transaction, retro, ct);
+        }
+        return Results.Ok(await board.BuildAsync(retro, user.UserId, ct));
+    }
+
+    /// <summary>
+    /// The retro under its share lock, when the caller may group its cards now, or the refusal,
+    /// in order: 404 when the retro is not visible, 403 or 409 for the caller or the project,
+    /// then 409 outside the Group phase. The share lock keeps the phase from moving on until
+    /// the write commits, so groups never change once voting has started.
+    /// </summary>
+    private static async Task<(Retro? Retro, IResult? Refusal)> GroupingRetroAsync(RetroAccess access, HttpContext http, Guid retroId, CancellationToken ct)
+    {
+        if (await access.FindLockedAsync(retroId, ct) is not { } visible) return (null, Results.NotFound());
+        var retro = visible.Retro;
+        if (await access.ParticipateRefusalAsync(http, retro.ProjectId, visible.Role, ct) is { } refusal) return (null, refusal);
+        if (RetroAccess.PhaseRefusal(retro, retro.Phase == RetroPhase.Group, "Cards are grouped in the Group phase.") is { } wrong)
+            return (null, wrong);
+        return (retro, null);
+    }
+
+    /// <summary>The column of one of this retro's cards; null when the retro has no such card.</summary>
+    private static Task<Guid?> ColumnOfAsync(WorkItemsDbContext db, Retro retro, Guid cardId, CancellationToken ct) =>
+        db.RetroCards.AsNoTracking().Where(x => x.Id == cardId && x.RetroId == retro.Id).Select(x => (Guid?)x.ColumnId).FirstOrDefaultAsync(ct);
+
+    private sealed record ColumnCard(Guid Id, Guid? GroupId);
+
+    private static IResult RegroupedMeanwhile() =>
+        Results.Problem("The cards were regrouped in the meantime.", statusCode: StatusCodes.Status409Conflict, type: ProblemTypes.Conflict);
+
+    /// <summary>
+    /// Locks every card of the column, in id order, then reads them as they now stand. A
+    /// grouping write can change any card of its column (the dragged card, the target, and the
+    /// last card of a group it dissolves), so locking all of them in one fixed order queues
+    /// two writes to the same column one behind the other without a deadlock, and the second
+    /// reads what the first committed before comparing it with what its caller saw. Of two
+    /// cards dropped on a third at the same moment, the first makes the group and the second
+    /// is a 409 (the target is grouped now), so no card is lost or grouped twice; its caller
+    /// refetches and drops again to make a group of three. Writes to other columns do not wait. While grouping no card is
+    /// added, moved or deleted, so the set locked is the whole column.
+    /// </summary>
+    /// <remarks>
+    /// <c>FOR NO KEY UPDATE</c>, the lock the <c>UPDATE</c>s that follow take anyway: it queues
+    /// these writes just as well as <c>FOR UPDATE</c>, without also blocking the foreign-key
+    /// checks of rows that reference a card.
+    /// </remarks>
+    private static async Task<Dictionary<Guid, ColumnCard>> LockColumnAsync(WorkItemsDbContext db, Retro retro, Guid columnId, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"""
+            SELECT 1 FROM work.retro_cards
+            WHERE organization_id = {retro.OrganizationId} AND retro_id = {retro.Id} AND column_id = {columnId}
+            ORDER BY id FOR NO KEY UPDATE
+            """, ct);
+        return await db.RetroCards.AsNoTracking().Where(x => x.RetroId == retro.Id && x.ColumnId == columnId)
+            .Select(x => new ColumnCard(x.Id, x.GroupId)).ToDictionaryAsync(x => x.Id, ct);
+    }
+
+    private static async Task<Guid> NewGroupAsync(WorkItemsDbContext db, Retro retro, Guid columnId, CancellationToken ct)
+    {
+        var group = new RetroGroup { OrganizationId = retro.OrganizationId, RetroId = retro.Id, ColumnId = columnId };
+        db.RetroGroups.Add(group);
+        await db.SaveChangesAsync(ct);
+        return group.Id;
+    }
+
+    /// <summary>
+    /// Dissolves the group a card just left when fewer than two cards remain in it. Deleting
+    /// the group frees the card left behind (<c>ON DELETE SET NULL (group_id)</c>); every card
+    /// of the column is already locked, so that waits for nobody.
+    /// </summary>
+    /// <param name="before">The column's cards as they were before the card left.</param>
+    private static async Task DissolveLeftGroupAsync(WorkItemsDbContext db, IEnumerable<ColumnCard> before, ColumnCard leaving, CancellationToken ct)
+    {
+        if (leaving.GroupId is not { } left || before.Count(x => x.GroupId == left && x.Id != leaving.Id) >= 2) return;
+        await db.RetroGroups.Where(x => x.Id == left).ExecuteDeleteAsync(ct);
     }
 
     /// <summary>

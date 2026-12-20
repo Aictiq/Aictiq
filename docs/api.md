@@ -230,6 +230,9 @@ organization is read-only).
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards` | `{ columnId, text }`: adds the caller's card. `201` with the board. |
 | `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | `{ text, version }`: rewrites the caller's own card. Returns the board. |
 | `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | Deletes the caller's own card. Returns the board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/group` | `{ targetCardId, expectedGroupId, expectedTargetGroupId }`: groups the card with another card of its column. Returns the board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/ungroup` | `{ expectedGroupId }`: takes the card out of its group. Returns the board. |
+| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/groups/{groupId}` | `{ title, version }`: retitles a group. Returns the board. |
 
 **Who may do what.** Starting a retro needs a project Member, as creating an item does; a
 Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
@@ -276,6 +279,25 @@ A card is `{ id, columnId, groupId, text, author, mine, canEdit, votes, myVotes,
 random, rather than in the order they were written, and gives `version` `0` on every card that
 is not the caller's own. A person writes at most 50 cards on a retro and a retro holds at most
 500; past either limit, adding a card is a `422`.
+
+**Groups.** In the `group` phase any project Member can group cards, anyone's (`409
+retro-phase` in any other phase, `409 retro-done` once done; `403` below Member). A card is
+grouped with another card of the same column: the card joins the target's group, or the two
+form a new, untitled one. A target in another column, an unknown one or the card itself is a
+`422`; the database also refuses a group that would span columns. A card leaving a group
+(ungrouped, or grouped elsewhere) that would leave a single card behind dissolves the group.
+Grouping a card with one already in its group, or ungrouping a card in no group, changes
+nothing. Group and ungroup are compare-and-swaps on the groups the caller saw:
+`expectedGroupId` is the card's group (null for none) and `expectedTargetGroupId` the
+target's; when either has changed in the meantime the request is a `409` and the client
+refetches. (A card's `version` is not used, since an anonymous retro does not show it for
+other people's cards.) Of two cards dropped on the same ungrouped card at once, one forms
+the group and the other gets a `409`; dropping it again joins the group. Concurrent drops never
+lose a card or put one in two groups. A group's `title` is 0 to 120 characters (trimmed;
+blank clears it, longer is a `422`), and renaming is a compare-and-swap on the group's
+`version` (`409` when stale, `404` once the group is gone). A group is `{ id, columnId,
+title, votes, myVotes, version }` and each card carries its `groupId`; nothing records who
+grouped or titled. From `vote` on, groups no longer change.
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },

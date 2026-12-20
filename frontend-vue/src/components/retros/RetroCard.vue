@@ -1,10 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Pencil, Trash2 } from '@lucide/vue'
+import { Layers, Pencil, Trash2 } from '@lucide/vue'
 
 import { avatarUrl } from '@/api/profile'
 import { deleteRetroCard, editRetroCard, type RetroBoard, type RetroCard } from '@/api/retros'
 import UserAvatar from '@/components/common/UserAvatar.vue'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useToast } from '@/composables/useToast'
 import { RETRO_CARD_TEXT_MAX } from '@/lib/retro'
 import { ConflictError } from '@/utils/api'
@@ -14,9 +22,25 @@ import { ConflictError } from '@/utils/api'
  * anonymous; the card's own author can edit and delete it while `canEdit` says so. Nothing
  * else marks a card as the viewer's own, so a shared screen does not give an anonymous
  * author away once writing is over.
+ *
+ * While grouping, `targets` lists what the card can be grouped with: the "Group with" menu is
+ * the keyboard's way to do what dragging does, and reports the choice for the board to make.
  */
-const props = defineProps<{ slug: string; retroId: string; card: RetroCard }>()
-const emit = defineEmits<{ changed: [retro: RetroBoard]; stale: [] }>()
+const props = withDefaults(
+  defineProps<{
+    slug: string
+    retroId: string
+    card: RetroCard
+    targets?: { label: string; target: RetroCard }[] | null
+  }>(),
+  { targets: null },
+)
+const emit = defineEmits<{
+  changed: [retro: RetroBoard]
+  stale: []
+  group: [target: RetroCard]
+  ungroup: []
+}>()
 const toast = useToast()
 const editing = ref(false)
 const draft = ref('')
@@ -119,6 +143,36 @@ function onKeydown(event: KeyboardEvent) {
           <span data-testid="retro-card-author">{{ card.author.displayName }}</span>
         </template>
         <span class="flex-1" />
+        <DropdownMenu v-if="targets">
+          <DropdownMenuTrigger as-child>
+            <button
+              type="button"
+              class="hover:text-foreground rounded p-1"
+              aria-label="Group with…"
+              data-testid="retro-card-group-menu"
+            >
+              <Layers class="size-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" class="w-64">
+            <DropdownMenuLabel>Group with</DropdownMenuLabel>
+            <DropdownMenuItem
+              v-for="option in targets"
+              :key="option.target.id"
+              class="break-words"
+              @select="emit('group', option.target)"
+            >
+              {{ option.label }}
+            </DropdownMenuItem>
+            <p v-if="!targets.length" class="text-muted-foreground px-1.5 py-1 text-xs">
+              No other card in this column.
+            </p>
+            <template v-if="card.groupId">
+              <DropdownMenuSeparator />
+              <DropdownMenuItem @select="emit('ungroup')">Remove from group</DropdownMenuItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <template v-if="card.canEdit">
           <button
             type="button"

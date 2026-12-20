@@ -94,6 +94,11 @@ public sealed class RetroCard : TenantEntity
 
     public Guid RetroId { get; private init; }
     public Guid ColumnId { get; set; }
+    /// <summary>
+    /// The group the card was put in while grouping; null when it stands alone. Always a group
+    /// of the card's own column: the database's key is on (group_id, column_id).
+    /// </summary>
+    public Guid? GroupId { get; private set; }
     public string AuthorId { get; private init; } = "";
     public string Text { get; set; } = "";
     public DateTimeOffset CreatedAt { get; private init; }
@@ -105,6 +110,27 @@ public sealed class RetroCard : TenantEntity
         Id = Guid.NewGuid(), OrganizationId = retro.OrganizationId, RetroId = retro.Id, ColumnId = columnId,
         AuthorId = authorId, Text = text, CreatedAt = now, UpdatedAt = now,
     };
+}
+
+/// <summary>
+/// Cards of one column put together while grouping, under a title anyone taking part can edit.
+/// Neither who grouped the cards nor who titled them is kept. A group holds two or more cards:
+/// taking one out of a group of two dissolves it.
+/// </summary>
+/// <remarks>
+/// Its cards point to it through (group_id, column_id), and deleting it frees them
+/// (<c>ON DELETE SET NULL (group_id)</c>), so the database keeps every group within one column
+/// and never deletes a card with its group. Not <c>IAudited</c>, for the reason
+/// <see cref="Retro"/> gives.
+/// </remarks>
+public sealed class RetroGroup : TenantEntity
+{
+    public const int MaxTitleLength = 120;
+
+    public Guid RetroId { get; init; }
+    public Guid ColumnId { get; init; }
+    public string Title { get; set; } = "";
+    public uint Version { get; private set; }
 }
 
 /// <summary>A built-in set of columns a retro can start from.</summary>

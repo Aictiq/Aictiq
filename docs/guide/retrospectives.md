@@ -59,6 +59,25 @@ When everyone is done, the facilitator moves on to Group: with cards hidden, the
 offers this as **Reveal cards** and asks first (otherwise it is **Next: Group**). Every card
 then shows, and cards can no longer be changed.
 
+## Group related cards
+
+In **Group**, anyone who can work in the project puts related cards together:
+
+- drag a card onto another card in the same column. It joins that card's group, or the two
+  start a new one. Dropping it on a group's frame joins the group too;
+- drag a grouped card onto free space in its column (a **Drop here** area appears) to take it
+  out of its group;
+- from the keyboard, open a card's **Group with…** menu and pick a card or group of its
+  column, or **Remove from group**.
+
+Groups stay within one column. A group needs two cards: taking a card out of a group of two
+ends the group. Choose the pencil next to a group's title to name it (up to 120 characters);
+until then it shows as "Untitled group". Nobody's name is attached to a group or its title.
+
+If someone else regrouped the same cards a moment earlier, your change is not applied and
+the board reloads, so you can try again on what is there now. From **Vote** on, groups stay
+as they are.
+
 ## Move through the phases
 
 A retro goes through **Prepare**, **Write**, **Group**, **Vote**, **Discuss** and **Done**, in

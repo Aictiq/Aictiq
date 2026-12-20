@@ -1,4 +1,4 @@
-import type { RetroColumn, RetroPhase } from '@/api/retros'
+import type { RetroCard, RetroColumn, RetroGroup, RetroPhase } from '@/api/retros'
 
 /** The phases in the order a retro moves through them. */
 export const retroPhaseOrder: readonly RetroPhase[] = [
@@ -66,4 +66,58 @@ export const RETRO_CARD_TEXT_MAX = 500
  */
 export function hiddenCardCount(column: RetroColumn): number {
   return Math.max(0, column.cardCount - column.cards.length)
+}
+
+export const RETRO_GROUP_TITLE_MAX = 120
+
+/** A group's title, or what to call it until someone gives it one. */
+export function retroGroupTitle(group: RetroGroup): string {
+  return group.title || 'Untitled group'
+}
+
+export type RetroColumnEntry =
+  { kind: 'card'; card: RetroCard } | { kind: 'group'; group: RetroGroup; cards: RetroCard[] }
+
+/**
+ * A column's cards as the board lays them out: each group where its first card is, holding
+ * its cards in the server's order, and every other card on its own.
+ */
+export function retroColumnEntries(column: RetroColumn, groups: RetroGroup[]): RetroColumnEntry[] {
+  const known = new Map(groups.map((group) => [group.id, group]))
+  const placed = new Map<string, { kind: 'group'; group: RetroGroup; cards: RetroCard[] }>()
+  const entries: RetroColumnEntry[] = []
+  for (const card of column.cards) {
+    const group = card.groupId ? known.get(card.groupId) : undefined
+    if (!group) {
+      entries.push({ kind: 'card', card })
+      continue
+    }
+    const entry = placed.get(group.id)
+    if (entry) entry.cards.push(card)
+    else {
+      const created = { kind: 'group' as const, group, cards: [card] }
+      placed.set(group.id, created)
+      entries.push(created)
+    }
+  }
+  return entries
+}
+
+/**
+ * What a card can be grouped with from the keyboard, in board order: every other group of its
+ * column once (joining it means dropping on any of its cards) and every card on its own.
+ */
+export function retroGroupTargets(
+  card: RetroCard,
+  entries: RetroColumnEntry[],
+): { label: string; target: RetroCard }[] {
+  return entries.flatMap((entry) => {
+    if (entry.kind === 'group')
+      return entry.group.id === card.groupId
+        ? []
+        : [{ label: `Group: ${retroGroupTitle(entry.group)}`, target: entry.cards[0]! }]
+    if (entry.card.id === card.id) return []
+    const text = entry.card.text
+    return [{ label: text.length > 60 ? `${text.slice(0, 59)}…` : text, target: entry.card }]
+  })
 }

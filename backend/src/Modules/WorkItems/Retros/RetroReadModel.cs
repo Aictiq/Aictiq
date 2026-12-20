@@ -65,11 +65,14 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var cards = await CardsAsync(retro, viewerId, viewer, ct);
         var columns = await db.RetroColumns.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Position)
             .Select(x => new { x.Id, x.Name, x.Position }).ToListAsync(ct);
+        // A group is its cards' column and a title: nothing in it says who grouped or titled it.
+        var groups = await db.RetroGroups.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Id)
+            .Select(x => new RetroGroupView(x.Id, x.ColumnId, x.Title, null, 0, x.Version)).ToListAsync(ct);
         return new RetroBoardView(retro.Id, projectKey, retro.TeamId, retro.SprintId, sprint.Name, sprint.State, retro.Phase,
             facilitator[retro.FacilitatorId], retro.IsAnonymous, retro.HideCardsWhileWriting, voting, timer, clock.GetUtcNow(), viewer,
             [.. columns.Select(x => new RetroColumnView(x.Id, x.Name, x.Position, counts.GetValueOrDefault(x.Id),
                 [.. cards.Where(card => card.ColumnId == x.Id)]))],
-            [], null, retro.Version, retro.CreatedAt);
+            groups, null, retro.Version, retro.CreatedAt);
     }
 
     /// <summary>The cards this viewer may see, in board order, with an author only when the retro is not anonymous.</summary>
@@ -88,13 +91,13 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         var anonymous = retro.IsAnonymous;
         var rows = await query.Select(x => new
         {
-            x.Id, x.ColumnId, x.Text, x.Version,
+            x.Id, x.ColumnId, x.GroupId, x.Text, x.Version,
             Mine = viewerId != null && x.AuthorId == viewerId,
             AuthorId = anonymous ? null : x.AuthorId,
         }).ToListAsync(ct);
         var authors = anonymous ? new Dictionary<string, UserSummary>() : await PeopleAsync([.. rows.Select(x => x.AuthorId!)], ct);
         var canEdit = retro.Phase == RetroPhase.Write && viewer.CanParticipate;
-        return [.. rows.Select(x => new RetroCardView(x.Id, x.ColumnId, null, x.Text,
+        return [.. rows.Select(x => new RetroCardView(x.Id, x.ColumnId, x.GroupId, x.Text,
             x.AuthorId is null ? null : authors[x.AuthorId], x.Mine, x.Mine && canEdit, null, 0,
             anonymous && !x.Mine ? 0u : x.Version))];
     }

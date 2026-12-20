@@ -219,6 +219,50 @@ export const editRetroCard = (
 export const deleteRetroCard = (slug: string, retroId: string, cardId: string) =>
   apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/cards/${cardId}`, { method: 'DELETE' })
 
+/**
+ * Drops a card on another of its column while grouping: it joins the target's group, or the
+ * two make a new one. The groups the caller saw both cards in make it a compare-and-swap: a
+ * 409 means someone regrouped them since, and the board should be refetched.
+ */
+export const groupRetroCard = (
+  slug: string,
+  retroId: string,
+  card: Pick<RetroCard, 'id' | 'groupId'>,
+  target: Pick<RetroCard, 'id' | 'groupId'>,
+) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/cards/${card.id}/group`, {
+    method: 'POST',
+    body: {
+      targetCardId: target.id,
+      expectedGroupId: card.groupId,
+      expectedTargetGroupId: target.groupId,
+    },
+  })
+
+/** Takes a card out of the group the caller saw it in; out of a group of two, the group dissolves. */
+export const ungroupRetroCard = (
+  slug: string,
+  retroId: string,
+  card: Pick<RetroCard, 'id' | 'groupId'>,
+) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/cards/${card.id}/ungroup`, {
+    method: 'POST',
+    body: { expectedGroupId: card.groupId },
+  })
+
+/** Retitles a group while grouping; a blank title clears it. */
+export const renameRetroGroup = (
+  slug: string,
+  retroId: string,
+  groupId: string,
+  title: string,
+  version: number,
+) =>
+  apiFetch<RetroBoard>(`/orgs/${slug}/retros/${retroId}/groups/${groupId}`, {
+    method: 'PATCH',
+    body: { title, version },
+  })
+
 /** The templates are built in and the same for every organization's retros. */
 export const retroTemplatesKey = (slug: string) => ['retro-templates', slug]
 /** The retro's own query key; realtime pushes invalidate it. */

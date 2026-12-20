@@ -36,6 +36,7 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public DbSet<Retro> Retros => Set<Retro>();
     public DbSet<RetroColumn> RetroColumns => Set<RetroColumn>();
     public DbSet<RetroCard> RetroCards => Set<RetroCard>();
+    public DbSet<RetroGroup> RetroGroups => Set<RetroGroup>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<CsvImportJob> CsvImportJobs => Set<CsvImportJob>();
@@ -295,6 +296,22 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.HasIndex(x => new { x.RetroId, x.AuthorId }).HasDatabaseName("ix_retro_cards_author");
             b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
             // Through (retro_id, column_id): the database itself keeps a card in a column of its own retro.
+            b.HasOne<RetroColumn>().WithMany().HasForeignKey(x => new { x.RetroId, x.ColumnId })
+                .HasPrincipalKey(x => new { x.RetroId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+            // The key to its group, (group_id, column_id) -> retro_groups (id, column_id) ON DELETE
+            // SET NULL (group_id), is raw SQL in the RetroGroups migration: EF cannot express
+            // nulling only part of a composite key, and the endpoints write group_id directly.
+            b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_cards_group");
+        });
+        modelBuilder.Entity<RetroGroup>(b =>
+        {
+            b.ToTable("retro_groups");
+            b.Property(x => x.Version).IsRowVersion();
+            b.Property(x => x.Title).HasMaxLength(RetroGroup.MaxTitleLength).HasDefaultValue("");
+            // What a card's (group_id, column_id) key points to: a group and the column it is in.
+            b.HasAlternateKey(x => new { x.Id, x.ColumnId }).HasName("ak_retro_groups_id_column_id");
+            b.HasIndex(x => new { x.RetroId, x.ColumnId }).HasDatabaseName("ix_retro_groups_column");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<RetroColumn>().WithMany().HasForeignKey(x => new { x.RetroId, x.ColumnId })
                 .HasPrincipalKey(x => new { x.RetroId, x.Id }).OnDelete(DeleteBehavior.Cascade);
         });

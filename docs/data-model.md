@@ -66,7 +66,8 @@ The tenant boundary: who exists, where they belong and what they may do.
 | `boards` | column-to-state mapping, WIP limits, default grouping |
 | `retro_columns` | a retro's own columns, copied from a template when it starts; 2 to 6 per retro, checked at commit by a deferred constraint trigger (`work.ensure_retro_column_count()`) that first locks the retro row `FOR NO KEY UPDATE` (so it queues behind other column changes to the same retro but not behind the foreign-key checks of column inserts); names 1 to 60 characters |
 | `retros` | one per sprint (`ux_retros_sprint`), cascading with it; team, project, facilitator, phase (forward only, Setup to Done), anonymity, hiding cards while writing (on by default), vote limits, timer; not audited, so no audit row names who wrote what |
-| `retro_cards` | a card's text (1 to 500 characters) and its author, stored even in an anonymous retro (only the API leaves the author out); a random v4 id, not a time-ordered one; a composite key to `retro_columns (retro_id, id)`, so a card is always in a column of its own retro |
+| `retro_cards` | a card's text (1 to 500 characters) and its author, stored even in an anonymous retro (only the API leaves the author out); a random v4 id, not a time-ordered one; a composite key to `retro_columns (retro_id, id)`, so a card is always in a column of its own retro; `group_id` with a composite key `(group_id, column_id)` to `retro_groups (id, column_id)` `ON DELETE SET NULL (group_id)`, so a group never spans columns and deleting it frees its cards |
+| `retro_groups` | cards of one column grouped together, with a title (up to 120 characters); a composite key to `retro_columns (retro_id, id)`; no column records who grouped or titled it |
 
 Parent/child type compatibility is a trigger, not endpoint validation: an Epic takes no
 parent, a Feature belongs to an Epic, a Task to a Story or Bug.

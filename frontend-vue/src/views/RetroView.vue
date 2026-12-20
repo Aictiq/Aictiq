@@ -207,6 +207,14 @@ function changed(updated: RetroBoard) {
             >
               {{ writingHint }}
             </p>
+            <p
+              v-if="retro.phase === 'group' && retro.viewer.canParticipate"
+              class="text-muted-foreground px-4 pt-4 text-sm"
+              data-testid="retro-grouping-hint"
+            >
+              Drag a card onto a related card in the same column to group them, or use its “Group
+              with” menu. Drop a grouped card on free space in its column to take it out.
+            </p>
             <RetroCardsBoard
               :slug="slug"
               :retro="retro"
