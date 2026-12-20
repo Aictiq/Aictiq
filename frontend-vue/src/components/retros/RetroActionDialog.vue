@@ -219,13 +219,15 @@ async function save() {
         </ul>
       </div>
 
+      <!-- A heading of its own: the picker shows only the person once someone is chosen. -->
+      <p class="mt-4 text-sm font-medium" aria-hidden="true">Owner (optional)</p>
       <UserSelect
-        class="mt-4 w-full"
+        class="mt-1 w-full"
         :model-value="assigneeId"
         :options="owners"
         :loading="members.isPending.value"
         label="Owner"
-        placeholder="Owner (optional)"
+        placeholder="Nobody yet"
         search-placeholder="Search project members…"
         @update:model-value="(value) => (assigneeId = value as string | null)"
       />
