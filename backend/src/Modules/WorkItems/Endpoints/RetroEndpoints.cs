@@ -525,6 +525,10 @@ public static class RetroEndpoints
     /// <summary>The label every action's item wears, so a filter (<c>label:retro-action</c>) finds them all.</summary>
     internal const string ActionLabel = "retro-action";
 
+    /// <summary>
+    /// The retro's actions and, in every phase, the open actions of the team's previous retro, so a
+    /// new retro starts from what the last one left unfinished. Anyone who can see the retro may read them.
+    /// </summary>
     private static async Task<IResult> ListActions(Guid retroId, RetroAccess access, RetroReadModel board, CancellationToken ct) =>
         await access.FindAsync(retroId, track: false, ct) is { } visible
             ? Results.Ok(await board.ActionsAsync(visible.Retro, ct))

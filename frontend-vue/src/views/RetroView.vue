@@ -22,7 +22,9 @@ import RetroColumnsEditor from '@/components/retros/RetroColumnsEditor.vue'
 import RetroDiscussList from '@/components/retros/RetroDiscussList.vue'
 import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.vue'
 import RetroPhaseBar from '@/components/retros/RetroPhaseBar.vue'
+import RetroPreviousActions from '@/components/retros/RetroPreviousActions.vue'
 import RetroPrivacySettings from '@/components/retros/RetroPrivacySettings.vue'
+import RetroSprintFacts from '@/components/retros/RetroSprintFacts.vue'
 import RetroTimer from '@/components/retros/RetroTimer.vue'
 import RetroVoteLimits from '@/components/retros/RetroVoteLimits.vue'
 import { Badge } from '@/components/ui/badge'
@@ -66,12 +68,11 @@ watch(retro, (board) => {
   if (board && (board.teamId !== props.teamId || board.projectKey !== props.projectKey))
     void router.replace(retroPath(props.slug, board.projectKey, board.teamId, board.id))
 })
-// Actions exist from Discuss on. The key carries `items`, so a change to an action's item
-// elsewhere (its state, its owner) refreshes the list too.
-const discussing = computed(() => retro.value?.phase === 'discuss' || retro.value?.phase === 'done')
+// This retro's actions (from Discuss on) and the previous retro's open ones (in every phase).
+// The key carries `items`, so a change to an action's item elsewhere (its state, its owner)
+// refreshes the list too.
 const actions = useQuery({
   queryKey: computed(() => retroActionsKey(props.slug, props.retroId)),
-  enabled: discussing,
   queryFn: () => listRetroActions(props.slug, props.retroId),
 })
 const canRecord = computed(() => !!retro.value && canRecordRetroActions(retro.value))
@@ -202,87 +203,107 @@ function changed(updated: RetroBoard) {
         >
           {{ readOnly }}
         </p>
-        <section
-          class="border-border mt-6 rounded-lg border border-dashed"
-          aria-label="Retro board"
-          data-testid="retro-board"
-        >
-          <template v-if="preparing">
-            <RetroPrivacySettings
-              :slug="slug"
-              :retro="retro"
-              @changed="changed"
-              @stale="query.refetch()"
-            />
-            <RetroVoteLimits
-              :slug="slug"
-              :retro="retro"
-              @changed="changed"
-              @stale="query.refetch()"
-            />
-            <RetroColumnsEditor
-              :slug="slug"
-              :retro="retro"
-              @changed="changed"
-              @stale="query.refetch()"
-            />
-          </template>
-          <template v-else-if="retro.ranking">
-            <RetroDiscussList
-              :retro="retro"
-              :actions="actions.data.value?.actions ?? []"
-              :can-record="canRecord"
-              @action="makeAction"
-            />
-            <RetroActionsPanel
+        <!-- The facts sit beside the board on a wide screen and under it on a narrow one. -->
+        <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_17rem]">
+          <div class="min-w-0">
+            <RetroPreviousActions
               :slug="slug"
               :project-key="retro.projectKey"
-              :retro="retro"
-              :actions="actions.data.value?.actions ?? []"
-              :loading="actions.isPending.value"
-              :can-edit="canRecord"
+              :team-id="retro.teamId"
+              :previous-retro="actions.data.value?.previousRetro ?? null"
+              :actions="actions.data.value?.previous ?? []"
             />
-          </template>
-          <template v-else>
-            <UiPageState
-              v-if="retro.phase === 'setup'"
-              state="empty"
-              title="Getting ready"
-              :description="waiting"
-            />
-            <p
-              v-if="retro.phase === 'write' && retro.viewer.canParticipate"
-              class="text-muted-foreground px-4 pt-4 text-sm"
-              data-testid="retro-writing-hint"
+            <section
+              class="border-border mt-6 rounded-lg border border-dashed"
+              aria-label="Retro board"
+              data-testid="retro-board"
             >
-              {{ writingHint }}
-            </p>
-            <p
-              v-if="retro.phase === 'group' && retro.viewer.canParticipate"
-              class="text-muted-foreground px-4 pt-4 text-sm"
-              data-testid="retro-grouping-hint"
-            >
-              Drag a card onto a related card in the same column to group them, or use its “Group
-              with” menu. Drop a grouped card on free space in its column to take it out.
-            </p>
-            <p
-              v-if="retro.phase === 'vote' && retro.voting.remaining !== null"
-              class="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 text-sm"
-              data-testid="retro-voting-hint"
-            >
-              <span class="text-muted-foreground">{{ votingHint }}</span>
-              <span class="font-medium" role="status" data-testid="retro-votes-left">{{
-                retroVotesLeftText(retro.voting.remaining)
-              }}</span>
-            </p>
-            <RetroCardsBoard
-              :slug="slug"
-              :retro="retro"
-              @changed="changed"
-              @stale="query.refetch()"
-            />
-          </template>
-        </section>
+              <template v-if="preparing">
+                <RetroPrivacySettings
+                  :slug="slug"
+                  :retro="retro"
+                  @changed="changed"
+                  @stale="query.refetch()"
+                />
+                <RetroVoteLimits
+                  :slug="slug"
+                  :retro="retro"
+                  @changed="changed"
+                  @stale="query.refetch()"
+                />
+                <RetroColumnsEditor
+                  :slug="slug"
+                  :retro="retro"
+                  @changed="changed"
+                  @stale="query.refetch()"
+                />
+              </template>
+              <template v-else-if="retro.ranking">
+                <RetroDiscussList
+                  :retro="retro"
+                  :actions="actions.data.value?.actions ?? []"
+                  :can-record="canRecord"
+                  @action="makeAction"
+                />
+                <RetroActionsPanel
+                  :slug="slug"
+                  :project-key="retro.projectKey"
+                  :retro="retro"
+                  :actions="actions.data.value?.actions ?? []"
+                  :loading="actions.isPending.value"
+                  :can-edit="canRecord"
+                />
+              </template>
+              <template v-else>
+                <UiPageState
+                  v-if="retro.phase === 'setup'"
+                  state="empty"
+                  title="Getting ready"
+                  :description="waiting"
+                />
+                <p
+                  v-if="retro.phase === 'write' && retro.viewer.canParticipate"
+                  class="text-muted-foreground px-4 pt-4 text-sm"
+                  data-testid="retro-writing-hint"
+                >
+                  {{ writingHint }}
+                </p>
+                <p
+                  v-if="retro.phase === 'group' && retro.viewer.canParticipate"
+                  class="text-muted-foreground px-4 pt-4 text-sm"
+                  data-testid="retro-grouping-hint"
+                >
+                  Drag a card onto a related card in the same column to group them, or use its
+                  “Group with” menu. Drop a grouped card on free space in its column to take it out.
+                </p>
+                <p
+                  v-if="retro.phase === 'vote' && retro.voting.remaining !== null"
+                  class="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 text-sm"
+                  data-testid="retro-voting-hint"
+                >
+                  <span class="text-muted-foreground">{{ votingHint }}</span>
+                  <span class="font-medium" role="status" data-testid="retro-votes-left">{{
+                    retroVotesLeftText(retro.voting.remaining)
+                  }}</span>
+                </p>
+                <RetroCardsBoard
+                  :slug="slug"
+                  :retro="retro"
+                  @changed="changed"
+                  @stale="query.refetch()"
+                />
+              </template>
+            </section>
+          </div>
+          <RetroSprintFacts
+            class="xl:mt-6 xl:self-start"
+            :slug="slug"
+            :project-key="retro.projectKey"
+            :team-id="retro.teamId"
+            :sprint-id="retro.sprintId"
+            :sprint-state="retro.sprintState"
+          />
+        </div>
       </template>
     </main>
     <RetroActionDialog

@@ -34,9 +34,15 @@ public sealed record RetroSummaryView(Guid Id, Guid SprintId, string SprintName,
 /// <param name="GroupId">The group it was made from; null for a card.</param>
 public sealed record RetroActionView(Guid Id, Guid ItemId, string ItemKey, WorkItemType Type, string Title, string StateName,
     WorkflowStateCategory StateCategory, UserSummary? Assignee, DateOnly? DueDate, Guid? SprintId, Guid? CardId, Guid? GroupId, DateTimeOffset CreatedAt);
-/// <summary>A retro's actions, oldest first.</summary>
-public sealed record RetroActionsView(IReadOnlyList<RetroActionView> Actions);
-/// <summary>What an action is made from: a group's title (null for a card) and its cards' texts, or one card's text. Never an author.</summary>
+/// <summary>The team's retro before this one: the one on the sprint that started last before this retro's sprint.</summary>
+public sealed record RetroPreviousView(Guid Id, Guid SprintId, string SprintName);
+/// <summary>
+/// A retro's actions, oldest first, and what is still open from the team's previous retro:
+/// <paramref name="Previous"/> lists that retro's actions whose item is not completed or
+/// removed, as they are now. <paramref name="PreviousRetro"/> is null for a team's first retro.
+/// </summary>
+public sealed record RetroActionsView(IReadOnlyList<RetroActionView> Actions, RetroPreviousView? PreviousRetro, IReadOnlyList<RetroActionView> Previous);
+/// <summary>What an action is made from: a group's title and its cards' texts, or one card's text. Never an author.</summary>
 public sealed record RetroActionSource(string? GroupTitle, IReadOnlyList<string> Texts);
 
 /// <summary>
@@ -215,20 +221,46 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
     }
 
     /// <summary>
-    /// The retro's actions, oldest first, each as its item stands now: key, title, state,
-    /// assignee and due date are read from the item, never copied. Nothing here names who wrote
-    /// the card an action came from.
+    /// The retro's actions, and the open ones of the team's previous retro, each as its item
+    /// stands now. Nothing here names who wrote the card an action came from.
     /// </summary>
-    public async Task<RetroActionsView> ActionsAsync(Retro retro, CancellationToken ct) =>
-        new(await ActionViewsAsync(retro, actionId: null, ct));
+    public async Task<RetroActionsView> ActionsAsync(Retro retro, CancellationToken ct)
+    {
+        var actions = await ActionViewsAsync(retro.Id, actionId: null, openOnly: false, ct);
+        var previous = await PreviousRetroAsync(retro, ct);
+        return new RetroActionsView(actions, previous,
+            previous is null ? [] : await ActionViewsAsync(previous.Id, actionId: null, openOnly: true, ct));
+    }
 
     /// <summary>One of the retro's actions, as <see cref="ActionsAsync"/> shows it.</summary>
     public async Task<RetroActionView> ActionAsync(Retro retro, Guid actionId, CancellationToken ct) =>
-        (await ActionViewsAsync(retro, actionId, ct)).Single();
+        (await ActionViewsAsync(retro.Id, actionId, openOnly: false, ct)).Single();
 
-    private async Task<List<RetroActionView>> ActionViewsAsync(Retro retro, Guid? actionId, CancellationToken ct)
+    /// <summary>
+    /// The same team's retro on the sprint that started last before this retro's sprint. A team's
+    /// sprints cannot overlap, so no two of them start on the same day; the sprint id only makes
+    /// the order total should that ever change. Same team means same project and organization,
+    /// and the project is checked as well, so a retro never shows another project's actions.
+    /// </summary>
+    private async Task<RetroPreviousView?> PreviousRetroAsync(Retro retro, CancellationToken ct)
     {
-        var actions = db.RetroActions.AsNoTracking().Where(x => x.RetroId == retro.Id);
+        var startsOn = await db.Sprints.AsNoTracking().Where(x => x.Id == retro.SprintId).Select(x => x.StartsOn).SingleAsync(ct);
+        return await db.Retros.AsNoTracking().Where(x => x.TeamId == retro.TeamId && x.ProjectId == retro.ProjectId && x.Id != retro.Id)
+            .Join(db.Sprints.AsNoTracking(), other => other.SprintId, sprint => sprint.Id, (other, sprint) => new { other.Id, SprintId = sprint.Id, sprint.Name, sprint.StartsOn })
+            .Where(x => x.StartsOn < startsOn)
+            .OrderByDescending(x => x.StartsOn).ThenByDescending(x => x.SprintId)
+            .Select(x => new RetroPreviousView(x.Id, x.SprintId, x.Name))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>
+    /// A retro's actions (or one of them), oldest first, each as its item stands now: key, title,
+    /// state, assignee and due date are read from the item, never copied. <paramref name="openOnly"/>
+    /// leaves out those whose item is completed or removed.
+    /// </summary>
+    private async Task<List<RetroActionView>> ActionViewsAsync(Guid retroId, Guid? actionId, bool openOnly, CancellationToken ct)
+    {
+        var actions = db.RetroActions.AsNoTracking().Where(x => x.RetroId == retroId);
         if (actionId is { } id) actions = actions.Where(x => x.Id == id);
         var rows = await actions
             .Join(db.Items.AsNoTracking(), action => action.ItemId, item => item.Id, (action, item) => new { Action = action, Item = item })
@@ -237,6 +269,7 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
                 x.Action.Id, x.Action.ItemId, x.Item.ProjectKey, x.Item.Number, x.Item.Type, x.Item.Title, StateName = state.Name, state.Category,
                 x.Item.AssigneeId, x.Item.DueDate, x.Item.SprintId, x.Action.CardId, x.Action.GroupId, x.Action.CreatedAt,
             })
+            .Where(x => !openOnly || (x.Category != WorkflowStateCategory.Completed && x.Category != WorkflowStateCategory.Removed))
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
             .ToListAsync(ct);
         var people = await PeopleAsync([.. rows.Where(x => x.AssigneeId is not null).Select(x => x.AssigneeId!)], ct);

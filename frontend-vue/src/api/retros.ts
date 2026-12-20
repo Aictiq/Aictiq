@@ -314,9 +314,20 @@ export interface RetroAction {
   createdAt: string
 }
 
+/** The team's retro before this one: on the sprint that started last before this retro's sprint. */
+export interface RetroPreviousRetro {
+  id: string
+  sprintId: string
+  sprintName: string
+}
+
 export interface RetroActions {
   /** Oldest first. */
   actions: RetroAction[]
+  /** The previous retro; null for the team's first. */
+  previousRetro: RetroPreviousRetro | null
+  /** The previous retro's actions whose item is not completed or removed, as they are now. */
+  previous: RetroAction[]
 }
 
 /** A new action: from exactly one card or one group. */

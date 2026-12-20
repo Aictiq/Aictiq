@@ -43,6 +43,38 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   addRetroAction: vi.fn(),
   removeRetroAction: vi.fn(),
 }))
+// The sprint facts beside the board read the sprint report, the team's velocity and the team.
+vi.mock('@/api/sprints', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/sprints')>()),
+  getSprintReport: vi.fn(async () => ({
+    sprintId: 's1',
+    state: 'active',
+    outcome: {
+      committedItems: 3,
+      committedPoints: 8,
+      completedItems: null,
+      completedPoints: null,
+      carriedOverItems: null,
+      carriedOverPoints: null,
+    },
+    addedAfterStartItems: 0,
+    addedAfterStartPoints: 0,
+    removedAfterStartItems: 0,
+    removedAfterStartPoints: 0,
+    cancelledItems: 0,
+    items: [],
+  })),
+  getTeamVelocity: vi.fn(async () => ({
+    sprints: [],
+    averageVelocity: 0,
+    rollingAverageVelocity: 0,
+    forecast: null,
+  })),
+}))
+vi.mock('@/api/teams', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/teams')>()),
+  getTeam: vi.fn(async () => ({ estimationUnit: 'points' })),
+}))
 vi.mock('@/api/items', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/items')>()),
   listProjectItems: vi.fn(async () => ({ items: [], totalCount: 0, page: 1, pageSize: 25 })),
@@ -144,7 +176,7 @@ afterEach(() => {
 
 async function render(retro: RetroBoard, actions: RetroAction[] = []) {
   vi.mocked(getRetro).mockResolvedValue(retro)
-  vi.mocked(listRetroActions).mockResolvedValue({ actions })
+  vi.mocked(listRetroActions).mockResolvedValue({ actions, previousRetro: null, previous: [] })
   const wrapper = mount(RetroView, {
     props: { slug: 'acme', projectKey: 'WEB', teamId: 't1', retroId: 'r1' },
     attachTo: document.body,

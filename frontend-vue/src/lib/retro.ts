@@ -230,3 +230,42 @@ export function retroActionProblem(action: {
     return 'Choose the story or bug the task belongs to.'
   return null
 }
+
+/** A retro's sprint against the team's average velocity. Points, as velocity counts them. */
+export interface RetroVelocityComparison {
+  /** The sprint's completed points; null until it is completed. */
+  points: number | null
+  /** The average completed points of the team's other sprints; null when there are none. */
+  average: number | null
+  /** How many sprints the average is over. */
+  sprintCount: number
+  /** `points - average`; null while either is missing. */
+  difference: number | null
+}
+
+/**
+ * Compares a retro's sprint with the team's average velocity. The average is over the team's
+ * other completed sprints in the velocity window: the sprint itself is left out, so it is never
+ * measured against an average it is part of. Its own points are the recorded outcome, or, for a
+ * sprint completed before outcomes were recorded, its line in the velocity list.
+ */
+export function retroVelocityComparison(
+  sprintId: string,
+  completedPoints: number | null,
+  sprints: readonly { sprintId: string; completedPoints: number }[],
+): RetroVelocityComparison {
+  const others = sprints.filter((sprint) => sprint.sprintId !== sprintId)
+  const points =
+    completedPoints ??
+    sprints.find((sprint) => sprint.sprintId === sprintId)?.completedPoints ??
+    null
+  const average = others.length
+    ? others.reduce((sum, sprint) => sum + sprint.completedPoints, 0) / others.length
+    : null
+  return {
+    points,
+    average,
+    sprintCount: others.length,
+    difference: points !== null && average !== null ? points - average : null,
+  }
+}

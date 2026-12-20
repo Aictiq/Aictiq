@@ -234,7 +234,7 @@ organization is read-only).
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/ungroup` | `{ expectedGroupId }`: takes the card out of its group. Returns the board. |
 | `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/groups/{groupId}` | `{ title, version }`: retitles a group. Returns the board. |
 | `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/votes` | `{ cardId?, groupId?, count }`: sets how many of the caller's votes one ungrouped card or one group holds; `0` takes them back. Returns the board. |
-| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ actions }`: the retro's actions, oldest first. |
+| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ actions, previousRetro, previous }`: the retro's actions, oldest first, and the open actions of the team's previous retro. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ cardId?, groupId?, title, type?, parentKey?, assigneeId?, dueDate?, sprint? }`: makes an action's item. `201` with the action. |
 | `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/actions/{actionId}` | Unlinks the action from the retro; the item stays. `204`. |
 
@@ -350,6 +350,20 @@ createdAt }`, read from the item each time, so it always shows the item's curren
 owner and due date. Deleting the item deletes the action; unlinking an action leaves the
 item. Everyone who can see the retro reads its actions, and the team's list counts them
 (`actionCount`, and `openActionCount` for those whose item is not completed or removed).
+
+**Previous actions.** In every phase, `GET .../actions` also carries what the team's previous
+retro left open. `previousRetro` is `{ id, sprintId, sprintName }` of the same team's retro on
+the sprint that started last before this retro's sprint (ties, which a team's non-overlapping
+sprints cannot have, break by sprint id), or `null` for the team's first retro. It is chosen by
+sprint dates, not by when a retro was started, and never comes from another team or project.
+`previous` lists that retro's actions whose item is not in a completed or removed state, in
+the same shape as `actions` and read from the item each time, so an item closed since drops off
+and one reopened comes back. Only the immediately previous retro counts: an action still open
+from two retros ago is not carried. Whoever can see the retro can read both lists.
+
+**Sprint facts** on the retro page come from the existing `GET /sprints/{sprintId}/report`
+(the recorded outcome: committed, completed and carried-over points, plus the added, removed
+and cancelled totals) and `GET /teams/{teamId}/velocity`; there is no retro-specific route.
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },

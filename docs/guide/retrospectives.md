@@ -123,6 +123,25 @@ can unlink an action from the retro; the item itself stays. Deleting the item re
 action. The team's **Retros** list shows how many actions each retro has and how many are
 still open.
 
+## Start from last time's actions
+
+A retro opens with **Previous actions** above the board, in every phase: the actions of the
+team's previous retro (the one on the sprint before this one) that are not done or dropped.
+Each shows its key, its current state and its owner, as the item is now, and links to the
+item; the link beside the heading opens that retro. Choose the heading to fold the list away.
+When everything from last time is closed it says so; a team's first retro has no such list.
+Only the previous retro counts: an action left open from two retros ago is not carried on.
+
+## Check the sprint's facts
+
+Beside the board (under it on a narrow screen), **Sprint facts** shows what the sprint report
+recorded for the retro's sprint: committed and completed work, what was added and removed
+mid-sprint, what was carried over and what was cancelled. **Velocity** compares the points the
+sprint completed with the team's average over its other recent sprints, leaving this sprint out
+of that average. These are the numbers recorded when the sprint completed, not the items' state
+today. While the sprint is still running, the panel says its facts are final when it completes
+and shows only what is already known.
+
 ## Move through the phases
 
 A retro goes through **Prepare**, **Write**, **Group**, **Vote**, **Discuss** and **Done**, in
