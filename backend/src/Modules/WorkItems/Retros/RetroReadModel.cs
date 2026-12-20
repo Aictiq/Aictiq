@@ -34,7 +34,7 @@ public sealed record RetroSummaryView(Guid Id, Guid SprintId, string SprintName,
 /// <param name="GroupId">The group it was made from; null for a card.</param>
 public sealed record RetroActionView(Guid Id, Guid ItemId, string ItemKey, WorkItemType Type, string Title, string StateName,
     WorkflowStateCategory StateCategory, UserSummary? Assignee, DateOnly? DueDate, Guid? SprintId, Guid? CardId, Guid? GroupId, DateTimeOffset CreatedAt);
-/// <summary>The team's retro before this one: the one on the sprint that started last before this retro's sprint.</summary>
+/// <summary>The team's most recent retro whose sprint started before this retro's sprint.</summary>
 public sealed record RetroPreviousView(Guid Id, Guid SprintId, string SprintName);
 /// <summary>
 /// A retro's actions, oldest first, and what is still open from the team's previous retro:
@@ -42,7 +42,7 @@ public sealed record RetroPreviousView(Guid Id, Guid SprintId, string SprintName
 /// removed, as they are now. <paramref name="PreviousRetro"/> is null for a team's first retro.
 /// </summary>
 public sealed record RetroActionsView(IReadOnlyList<RetroActionView> Actions, RetroPreviousView? PreviousRetro, IReadOnlyList<RetroActionView> Previous);
-/// <summary>What an action is made from: a group's title and its cards' texts, or one card's text. Never an author.</summary>
+/// <summary>What an action is made from: a group's title (null for a card) and its cards' texts, or one card's text. Never an author.</summary>
 public sealed record RetroActionSource(string? GroupTitle, IReadOnlyList<string> Texts);
 
 /// <summary>
@@ -237,17 +237,19 @@ public sealed class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenan
         (await ActionViewsAsync(retro.Id, actionId, openOnly: false, ct)).Single();
 
     /// <summary>
-    /// The same team's retro on the sprint that started last before this retro's sprint. A team's
+    /// The team's most recent retro whose sprint started before this retro's sprint (a sprint
+    /// without a retro is skipped). A team's
     /// sprints cannot overlap, so no two of them start on the same day; the sprint id only makes
     /// the order total should that ever change. Same team means same project and organization,
     /// and the project is checked as well, so a retro never shows another project's actions.
     /// </summary>
     private async Task<RetroPreviousView?> PreviousRetroAsync(Retro retro, CancellationToken ct)
     {
-        var startsOn = await db.Sprints.AsNoTracking().Where(x => x.Id == retro.SprintId).Select(x => x.StartsOn).SingleAsync(ct);
-        return await db.Retros.AsNoTracking().Where(x => x.TeamId == retro.TeamId && x.ProjectId == retro.ProjectId && x.Id != retro.Id)
+        // A retro's own sprint never starts before itself, so the date filter also leaves this retro out.
+        var startsOn = db.Sprints.Where(x => x.Id == retro.SprintId).Select(x => x.StartsOn);
+        return await db.Retros.AsNoTracking().Where(x => x.TeamId == retro.TeamId && x.ProjectId == retro.ProjectId)
             .Join(db.Sprints.AsNoTracking(), other => other.SprintId, sprint => sprint.Id, (other, sprint) => new { other.Id, SprintId = sprint.Id, sprint.Name, sprint.StartsOn })
-            .Where(x => x.StartsOn < startsOn)
+            .Where(x => startsOn.Any(start => x.StartsOn < start))
             .OrderByDescending(x => x.StartsOn).ThenByDescending(x => x.SprintId)
             .Select(x => new RetroPreviousView(x.Id, x.SprintId, x.Name))
             .FirstOrDefaultAsync(ct);

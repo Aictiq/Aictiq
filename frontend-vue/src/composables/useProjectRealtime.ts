@@ -2,6 +2,7 @@ import { HubConnectionState, type HubConnection } from '@microsoft/signalr'
 import { onBeforeUnmount, onMounted, watch, type MaybeRefOrGetter, toValue } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 
+import type { RetroBoard } from '@/api/retros'
 import { useToast } from '@/composables/useToast'
 import { useSessionStore } from '@/stores/session'
 import { touchesWorkData } from '@/lib/workQueries'
@@ -91,7 +92,15 @@ export function useProjectRealtime(
     retroTimer = null
     const slug = toValue(organizationSlug)
     for (const [id, teamId] of pendingRetros) {
-      void client.invalidateQueries({ queryKey: ['retro', slug, id] })
+      // Before Discuss a push is a card, a group, a vote or a phase: none changes the actions,
+      // and the previous retro's ones refresh with their items. Skipping them keeps a burst of
+      // card writes to one refetch each. A reconnect still refreshes everything.
+      const phase = client.getQueryData<RetroBoard>(['retro', slug, id])?.phase
+      const withActions = phase === 'discuss' || phase === 'done'
+      void client.invalidateQueries({
+        queryKey: ['retro', slug, id],
+        predicate: withActions ? undefined : ({ queryKey }) => queryKey[3] !== 'actions',
+      })
       void client.invalidateQueries({ queryKey: ['retros', slug, teamId] })
     }
     pendingRetros.clear()

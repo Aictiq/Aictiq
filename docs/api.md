@@ -352,18 +352,23 @@ item. Everyone who can see the retro reads its actions, and the team's list coun
 (`actionCount`, and `openActionCount` for those whose item is not completed or removed).
 
 **Previous actions.** In every phase, `GET .../actions` also carries what the team's previous
-retro left open. `previousRetro` is `{ id, sprintId, sprintName }` of the same team's retro on
-the sprint that started last before this retro's sprint (ties, which a team's non-overlapping
-sprints cannot have, break by sprint id), or `null` for the team's first retro. It is chosen by
-sprint dates, not by when a retro was started, and never comes from another team or project.
+retro left open. `previousRetro` is `{ id, sprintId, sprintName }` of the team's most recent
+retro whose sprint started before this one (a sprint without a retro is skipped; ties, which a
+team's non-overlapping sprints cannot have, break by sprint id), or `null` when there is none.
+It is chosen by sprint dates, not by when a retro was started, and never comes from another
+team or project.
 `previous` lists that retro's actions whose item is not in a completed or removed state, in
 the same shape as `actions` and read from the item each time, so an item closed since drops off
 and one reopened comes back. Only the immediately previous retro counts: an action still open
 from two retros ago is not carried. Whoever can see the retro can read both lists.
 
 **Sprint facts** on the retro page come from the existing `GET /sprints/{sprintId}/report`
-(the recorded outcome: committed, completed and carried-over points, plus the added, removed
-and cancelled totals) and `GET /teams/{teamId}/velocity`; there is no retro-specific route.
+and `GET /teams/{teamId}/velocity`; there is no retro-specific route. Not every number in the
+report is a snapshot. Committed work is recorded when the sprint starts, and completed and
+carried-over work when it completes; those stay as recorded. The added, removed and cancelled
+totals are worked out on each read from the sprint's scope log and the items as they are now:
+their current estimates, and for cancelled work their current state. Re-estimating or
+reopening such an item later changes those totals.
 
 **The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
 facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },

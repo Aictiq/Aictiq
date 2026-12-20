@@ -80,6 +80,17 @@ const versus = computed(() => {
   return difference > 0 ? `${figure(difference)} above` : `${figure(-difference)} below`
 })
 const inHours = computed(() => team.data.value?.estimationUnit === 'hours')
+// A team estimating in hours has no points to show: its zeros are left out, as on the velocity chart.
+const showPoints = (points: number | null): points is number =>
+  points !== null && (!inHours.value || points !== 0)
+// The velocity chart's rule: a team in hours that never counted a point gets a sentence, not zeros.
+const hasPoints = computed(() =>
+  (velocity.data.value?.sprints ?? []).some(
+    (sprint) => sprint.committedPoints > 0 || sprint.completedPoints > 0,
+  ),
+)
+// Until the team is known, neither the points nor the velocity block show, so nothing flashes.
+const teamKnown = computed(() => !team.isPending.value)
 </script>
 
 <template>
@@ -99,7 +110,9 @@ const inHours = computed(() => team.data.value?.estimationUnit === 'hours')
     <p v-if="report.isError.value" class="text-destructive mt-3 text-sm">
       The sprint report could not be loaded.
     </p>
-    <p v-else-if="report.isPending.value" class="text-muted-foreground mt-3 text-sm">Loading…</p>
+    <p v-else-if="report.isPending.value || !teamKnown" class="text-muted-foreground mt-3 text-sm">
+      Loading…
+    </p>
     <dl v-else class="mt-3 space-y-2 text-sm">
       <div
         v-for="fact in facts"
@@ -110,18 +123,22 @@ const inHours = computed(() => team.data.value?.estimationUnit === 'hours')
         <dt class="text-muted-foreground">{{ fact.label }}</dt>
         <dd class="text-right tabular-nums">
           {{ items(fact.items!) }}
-          <span v-if="fact.points !== null" class="text-muted-foreground"
+          <span v-if="showPoints(fact.points)" class="text-muted-foreground"
             >· {{ figure(fact.points) }} pts</span
           >
         </dd>
       </div>
     </dl>
-    <div class="border-border mt-4 border-t pt-3 text-sm" data-testid="retro-facts-velocity">
+    <div
+      v-if="teamKnown"
+      class="border-border mt-4 border-t pt-3 text-sm"
+      data-testid="retro-facts-velocity"
+    >
       <h3 class="font-medium">Velocity</h3>
       <p v-if="velocity.isError.value" class="text-destructive mt-1">
         Velocity could not be loaded.
       </p>
-      <p v-else-if="inHours" class="text-muted-foreground mt-1">
+      <p v-else-if="inHours && !hasPoints" class="text-muted-foreground mt-1">
         Velocity counts story points, and this team estimates in hours.
       </p>
       <template v-else-if="velocity.data.value">

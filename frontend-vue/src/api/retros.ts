@@ -314,7 +314,7 @@ export interface RetroAction {
   createdAt: string
 }
 
-/** The team's retro before this one: on the sprint that started last before this retro's sprint. */
+/** The team's most recent retro whose sprint started before this retro's sprint. */
 export interface RetroPreviousRetro {
   id: string
   sprintId: string

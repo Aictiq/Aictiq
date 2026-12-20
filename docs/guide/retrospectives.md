@@ -126,7 +126,8 @@ still open.
 ## Start from last time's actions
 
 A retro opens with **Previous actions** above the board, in every phase: the actions of the
-team's previous retro (the one on the sprint before this one) that are not done or dropped.
+team's most recent retro whose sprint started before this one (a sprint without a retro is
+skipped) that are not done or dropped.
 Each shows its key, its current state and its owner, as the item is now, and links to the
 item; the link beside the heading opens that retro. Choose the heading to fold the list away.
 When everything from last time is closed it says so; a team's first retro has no such list.
@@ -138,9 +139,12 @@ Beside the board (under it on a narrow screen), **Sprint facts** shows what the 
 recorded for the retro's sprint: committed and completed work, what was added and removed
 mid-sprint, what was carried over and what was cancelled. **Velocity** compares the points the
 sprint completed with the team's average over its other recent sprints, leaving this sprint out
-of that average. These are the numbers recorded when the sprint completed, not the items' state
-today. While the sprint is still running, the panel says its facts are final when it completes
-and shows only what is already known.
+of that average. Committed work is recorded when the sprint starts, and completed and
+carried-over work when it completes, so those numbers do not change afterwards. Added, removed
+and cancelled are worked out from the sprint's scope history and the items as they are now
+(their current estimates, and their current state for cancelled work), so re-estimating or
+reopening one of those items later changes them. While the sprint is still running, the panel
+says its facts are final when it completes and shows only what is already known.
 
 ## Move through the phases
 

@@ -210,6 +210,29 @@ describe('the velocity comparison', () => {
 })
 
 describe('previous actions', () => {
+  it('say so when they could not be loaded', async () => {
+    vi.mocked(getRetro).mockResolvedValue(writing())
+    vi.mocked(listRetroActions).mockRejectedValue(new Error('down'))
+    const wrapper = mount(RetroView, {
+      props: { slug: 'acme', projectKey: 'WEB', teamId: 't1', retroId: 'r3' },
+      global: {
+        plugins: [
+          createRouter({
+            history: createMemoryHistory(),
+            routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
+          }),
+          [VueQueryPlugin, { queryClient: client }],
+        ],
+        stubs: { AppShell: { template: '<div><slot /></div>' } },
+      },
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="retro-previous-error"]').text()).toBe(
+      "The previous retro's actions could not be loaded.",
+    )
+    expect(wrapper.find('[data-testid="retro-previous-link"]').exists()).toBe(false)
+  })
+
   it("open the board in every phase with each item's key, live state and owner", async () => {
     const wrapper = await render(writing(), {
       previousRetro,
@@ -318,11 +341,41 @@ describe('sprint facts', () => {
     expect(velocityText).toContain('Team average 14 pts over 3 other sprints.')
   })
 
-  it('say velocity counts points for a team that estimates in hours', async () => {
+  it('for a team in hours leave out zero points and say velocity counts points', async () => {
+    vi.mocked(getTeam).mockResolvedValue({ estimationUnit: 'hours' } as Team)
+    const zero = { committedItems: 6, committedPoints: 0, completedItems: 5, completedPoints: 0 }
+    vi.mocked(getSprintReport).mockResolvedValue(
+      report({
+        outcome: { ...zero, carriedOverItems: 1, carriedOverPoints: 0 },
+        addedAfterStartPoints: 0,
+        removedAfterStartPoints: 0,
+      }),
+    )
+    vi.mocked(getTeamVelocity).mockResolvedValue({
+      ...velocity,
+      sprints: [velocityLine('s3', 0), velocityLine('s2', 0)],
+    })
+    const wrapper = await render(writing())
+    const facts = wrapper.get('[data-testid="retro-sprint-facts"]')
+    expect(facts.text()).not.toContain('pts')
+    expect(facts.get('[data-testid="retro-facts-velocity"]').text()).toContain(
+      'Velocity counts story points, and this team estimates in hours.',
+    )
+  })
+
+  it('compare velocity for a team in hours that did count points', async () => {
     vi.mocked(getTeam).mockResolvedValue({ estimationUnit: 'hours' } as Team)
     const wrapper = await render(writing())
     expect(wrapper.get('[data-testid="retro-facts-velocity"]').text()).toContain(
-      'Velocity counts story points, and this team estimates in hours.',
+      'Team average 12 pts over 2 other sprints.',
     )
+  })
+
+  it('show no velocity and no points until the team is known', async () => {
+    vi.mocked(getTeam).mockReturnValue(new Promise(() => {}))
+    const wrapper = await render(writing())
+    const facts = wrapper.get('[data-testid="retro-sprint-facts"]')
+    expect(facts.find('[data-testid="retro-facts-velocity"]').exists()).toBe(false)
+    expect(facts.find('[data-testid="retro-fact"]').exists()).toBe(false)
   })
 })

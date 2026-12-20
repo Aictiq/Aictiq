@@ -62,6 +62,18 @@ public sealed class RetroPreviousActionsTests(PostgresFixture postgres, GarageFi
     }
 
     [Fact]
+    public async Task a_sprint_without_a_retro_is_skipped()
+    {
+        var sprints = await SprintsAsync();
+        var first = await RetroWithActionsAsync(sprints[0], "Still open from the first");
+        var third = await RetroWithActionsAsync(sprints[2]);
+
+        var shown = await ActionsAsync(Client, third.RetroId);
+        Assert.Equal((first.RetroId, sprints[0]), (shown.PreviousRetro?.Id, shown.PreviousRetro?.SprintId));
+        Assert.Equal(["Still open from the first"], shown.Previous.Select(x => x.Title));
+    }
+
+    [Fact]
     public async Task completed_and_removed_actions_stay_behind_and_open_ones_show_their_live_state()
     {
         var sprints = await SprintsAsync();

@@ -204,7 +204,7 @@ function changed(updated: RetroBoard) {
           {{ readOnly }}
         </p>
         <!-- The facts sit beside the board on a wide screen and under it on a narrow one. -->
-        <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_17rem]">
+        <div class="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_17rem]">
           <div class="min-w-0">
             <RetroPreviousActions
               :slug="slug"
@@ -212,6 +212,7 @@ function changed(updated: RetroBoard) {
               :team-id="retro.teamId"
               :previous-retro="actions.data.value?.previousRetro ?? null"
               :actions="actions.data.value?.previous ?? []"
+              :error="actions.isError.value"
             />
             <section
               class="border-border mt-6 rounded-lg border border-dashed"
@@ -296,7 +297,7 @@ function changed(updated: RetroBoard) {
             </section>
           </div>
           <RetroSprintFacts
-            class="xl:mt-6 xl:self-start"
+            class="2xl:mt-6 2xl:self-start"
             :slug="slug"
             :project-key="retro.projectKey"
             :team-id="retro.teamId"

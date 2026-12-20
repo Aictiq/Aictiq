@@ -12,7 +12,8 @@ import { projectItemsPath, retroPath } from '@/router/paths'
 /**
  * What the team's previous retro left open, shown above the board in every phase: its actions
  * whose item is not completed or removed, each as the item is now. Nothing shows for a team's
- * first retro; a short line says so when everything from last time is closed.
+ * first retro; a short line says so when everything from last time is closed, or when the
+ * list could not be loaded.
  */
 defineProps<{
   slug: string
@@ -20,31 +21,37 @@ defineProps<{
   teamId: string
   previousRetro: RetroPreviousRetro | null
   actions: RetroAction[]
+  error: boolean
 }>()
 const open = ref(true)
 </script>
 
 <template>
   <section
-    v-if="previousRetro"
+    v-if="previousRetro || error"
     class="border-border mt-6 rounded-lg border p-4"
     aria-labelledby="retro-previous-title"
     data-testid="retro-previous-actions"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <button
-        type="button"
-        class="flex items-center gap-1.5 text-sm font-semibold"
-        :aria-expanded="open"
-        aria-controls="retro-previous-list"
-        data-testid="retro-previous-toggle"
-        @click="open = !open"
-      >
-        <component :is="open ? ChevronDown : ChevronRight" class="size-4" aria-hidden="true" />
-        <span id="retro-previous-title">Previous actions</span>
-        <span class="text-muted-foreground font-normal">({{ actions.length }} open)</span>
-      </button>
+      <h2 id="retro-previous-title" class="text-sm font-semibold">
+        <button
+          type="button"
+          class="flex items-center gap-1.5"
+          :aria-expanded="open"
+          aria-controls="retro-previous-list"
+          data-testid="retro-previous-toggle"
+          @click="open = !open"
+        >
+          <component :is="open ? ChevronDown : ChevronRight" class="size-4" aria-hidden="true" />
+          Previous actions
+          <span v-if="!error" class="text-muted-foreground font-normal"
+            >({{ actions.length }} open)</span
+          >
+        </button>
+      </h2>
       <RouterLink
+        v-if="previousRetro"
         class="text-muted-foreground text-xs hover:underline"
         :to="retroPath(slug, projectKey, teamId, previousRetro.id)"
         data-testid="retro-previous-link"
@@ -52,7 +59,10 @@ const open = ref(true)
       >
     </div>
     <div v-show="open" id="retro-previous-list">
-      <p v-if="!actions.length" class="text-muted-foreground mt-2 text-sm">
+      <p v-if="error" class="text-destructive mt-2 text-sm" data-testid="retro-previous-error">
+        The previous retro's actions could not be loaded.
+      </p>
+      <p v-else-if="!actions.length" class="text-muted-foreground mt-2 text-sm">
         Everything from last time is done or dropped.
       </p>
       <ul v-else class="mt-3 space-y-1.5">

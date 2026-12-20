@@ -30,11 +30,14 @@ import { ApiError, ConflictError } from '@/utils/api'
 import RetroView from '@/views/RetroView.vue'
 
 const handlers = vi.hoisted(() => new Map<string, (event: unknown) => void>())
+const reconnected = vi.hoisted(() => ({ handler: null as null | (() => unknown) }))
 vi.mock('@/utils/realtime', () => ({
   createHubConnection: () => ({
     state: 'Disconnected',
     on: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler),
-    onreconnected: () => {},
+    onreconnected: (handler: () => unknown) => {
+      reconnected.handler = handler
+    },
     start: async () => {},
     stop: async () => {},
     invoke: async () => {},
@@ -55,37 +58,12 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   deleteRetroCard: vi.fn(),
 }))
 // The sprint facts beside the board read the sprint report, the team's velocity and the team.
-vi.mock('@/api/sprints', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/api/sprints')>()),
-  getSprintReport: vi.fn(async () => ({
-    sprintId: 's1',
-    state: 'active',
-    outcome: {
-      committedItems: 3,
-      committedPoints: 8,
-      completedItems: null,
-      completedPoints: null,
-      carriedOverItems: null,
-      carriedOverPoints: null,
-    },
-    addedAfterStartItems: 0,
-    addedAfterStartPoints: 0,
-    removedAfterStartItems: 0,
-    removedAfterStartPoints: 0,
-    cancelledItems: 0,
-    items: [],
-  })),
-  getTeamVelocity: vi.fn(async () => ({
-    sprints: [],
-    averageVelocity: 0,
-    rollingAverageVelocity: 0,
-    forecast: null,
-  })),
-}))
-vi.mock('@/api/teams', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/api/teams')>()),
-  getTeam: vi.fn(async () => ({ estimationUnit: 'points' })),
-}))
+vi.mock('@/api/sprints', async (original) =>
+  (await import('./retroFactsMocks')).sprintsApi(await original()),
+)
+vi.mock('@/api/teams', async (original) =>
+  (await import('./retroFactsMocks')).teamsApi(await original()),
+)
 const toastWarning = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useToast', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/composables/useToast')>()
@@ -196,6 +174,8 @@ describe('retro.changed', () => {
       ['acme', 't1', 'sprint', 'sprints'],
     ]
     for (const key of [...own, ...others]) client.setQueryData(key, 'cached')
+    // Discussing: actions can change, so they refetch with the board.
+    client.setQueryData(own[0]!, { phase: 'discuss' })
     const wrapper = mountRealtime()
     await flushPromises()
 
@@ -205,6 +185,24 @@ describe('retro.changed', () => {
 
     for (const key of own) expect(invalidated(key), JSON.stringify(key)).toBe(true)
     for (const key of others) expect(invalidated(key), JSON.stringify(key)).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('leaves the actions alone before Discuss, until a reconnect refreshes everything', async () => {
+    vi.useFakeTimers()
+    const actions: QueryKey = ['retro', 'acme', 'r1', 'actions', 'items']
+    client.setQueryData(['retro', 'acme', 'r1'], { phase: 'write' })
+    client.setQueryData(actions, 'cached')
+    const wrapper = mountRealtime()
+    await flushPromises()
+
+    handlers.get('retro.changed')!({ id: 'r1', teamId: 't1', sprintId: 's1' })
+    await vi.advanceTimersByTimeAsync(RETRO_THROTTLE_MS)
+    expect(invalidated(['retro', 'acme', 'r1'])).toBe(true)
+    expect(invalidated(actions)).toBe(false)
+
+    await reconnected.handler!()
+    expect(invalidated(actions)).toBe(true)
     wrapper.unmount()
   })
 
