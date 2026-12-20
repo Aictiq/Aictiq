@@ -245,6 +245,10 @@ organization is read-only).
 | `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ actions, previousRetro, previous }`: the retro's actions, oldest first, and the open actions of the team's previous retro. |
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ cardId?, groupId?, title, type?, parentKey?, assigneeId?, dueDate?, sprint? }`: makes an action's item. `201` with the action. |
 | `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/actions/{actionId}` | Unlinks the action from the retro; the item stays. `204`. |
+| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/discussion` | `{ retroId, phase, isAnonymous, canWrite, threads }`: the comments and reactions on the retro's groups and ungrouped cards, as the caller may see them. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/comments` | `{ cardId?, groupId?, text }`: adds the caller's comment. `201` with the discussion. |
+| `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/comments/{commentId}` | Deletes the caller's own comment. Returns the discussion. |
+| `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/reactions` | `{ cardId?, groupId?, emoji, reacted? }`: puts the caller's reaction on the target (`reacted` true, the default) or takes it back (`false`). Returns the discussion. |
 
 **Who may do what.** Starting a retro needs a project Member, as creating an item does; a
 Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
@@ -401,6 +405,32 @@ team or project.
 the same shape as `actions` and read from the item each time, so an item closed since drops off
 and one reopened comes back. Only the immediately previous retro counts: an action still open
 from two retros ago is not carried. Whoever can see the retro can read both lists.
+
+**Discussion.** From `discuss` on, the groups and ungrouped cards (the `ranking`'s entries)
+can be commented on and reacted to. Anyone who can see the retro reads the discussion
+(before `discuss` it has no threads); writing needs a project Member, person or agent, as
+for cards (`403` below Member, `409` in an archived project or a read-only organization),
+and only in `discuss` (`409 retro-phase` before it, `409 retro-done` once done). The database
+enforces the phase and the target (`work.check_retro_discussion()`), so no comment or
+reaction is added or deleted in any other phase. A comment or reaction names exactly one
+target, `cardId` (an ungrouped card of the retro) or `groupId` (one of its groups): a grouped
+card, an unknown target, both or neither is a `422`. A comment is 1 to 1000 characters of
+plain text (trimmed; never rendered as Markdown) with no mentions and no notifications; a
+person writes at most 200 comments on a retro and a retro holds at most 2000 (`422` past
+either). Comments are never edited. Only a comment's author deletes it; for anyone else, the
+facilitator included, it is a `404`. `emoji` is one of the item comments' six reactions
+(`422` otherwise); there is no `version`, and putting a reaction that is already there, or
+taking back one that is not, changes nothing. Each write that changes something pushes
+`retro.changed` once committed; nothing else (no audit row, no outbox message, no webhook).
+
+`threads` lists `{ cardId, groupId, comments, reactions }` for each target with at least one
+comment or reaction. A comment is `{ id, text, author, mine, canDelete, createdAt }`, oldest
+first; a reaction is `{ emoji, count, reactedByMe, users }`, in the picker's order. **The
+discussion follows the retro's anonymity.** In an anonymous retro `author` and `createdAt`
+are null on every comment, the caller's own included, `mine` is the only sign of the caller's
+own, and `users` is null: reactions are counted in the database and only `count` and
+`reactedByMe` leave it. In a named retro `author` and `createdAt` are filled and `users` lists
+who reacted. Comment ids are random (v4) UUIDs in every retro.
 
 **Sprint facts** on the retro page come from the existing `GET /sprints/{sprintId}/report`
 and `GET /teams/{teamId}/velocity`; there is no retro-specific route. Not every number in the

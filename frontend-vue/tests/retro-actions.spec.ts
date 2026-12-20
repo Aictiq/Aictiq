@@ -36,6 +36,17 @@ vi.mock('@/utils/realtime', () => ({
     invoke: async () => {},
   }),
 }))
+// The Discuss list loads the retro's comments and reactions; none here.
+vi.mock('@/api/retroDiscussion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/retroDiscussion')>()),
+  getRetroDiscussion: vi.fn(async (_slug: string, retroId: string) => ({
+    retroId,
+    phase: 'discuss',
+    isAnonymous: false,
+    canWrite: false,
+    threads: [],
+  })),
+}))
 vi.mock('@/api/retros', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/retros')>()),
   getRetro: vi.fn(),

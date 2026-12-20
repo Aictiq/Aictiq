@@ -102,6 +102,7 @@ public static class RetroEndpoints
             .RequireAuthorization().RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         api.MapRetroExportEndpoints();
         api.MapRetroMoodEndpoints();
+        api.MapRetroDiscussionEndpoints();
         return api;
     }
 
