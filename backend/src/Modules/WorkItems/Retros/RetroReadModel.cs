@@ -78,7 +78,13 @@ public sealed record RetroActionSource(string? GroupTitle, IReadOnlyList<string>
 public sealed partial class RetroReadModel(WorkItemsDbContext db, TenancyDbContext tenancy, IUserDirectory directory, RetroAccess access, TimeProvider clock)
 {
     /// <param name="viewerId">Whose board this is; null for no person, who sees no card text and may do nothing.</param>
-    public async Task<RetroBoardView> BuildAsync(Retro retro, string? viewerId, CancellationToken ct)
+    public Task<RetroBoardView> BuildAsync(Retro retro, string? viewerId, CancellationToken ct) => BuildAsync(retro, viewerId, authors: true, ct);
+
+    /// <param name="authors">
+    /// False names no card's author, whatever the retro's setting, and its query selects no
+    /// author id: for what people read later rather than on the board (the retro's summary).
+    /// </param>
+    internal async Task<RetroBoardView> BuildAsync(Retro retro, string? viewerId, bool authors, CancellationToken ct)
     {
         var sprint = await db.Sprints.AsNoTracking().Where(x => x.Id == retro.SprintId)
             .Select(x => new { x.Name, x.State }).SingleAsync(ct);
@@ -91,7 +97,7 @@ public sealed partial class RetroReadModel(WorkItemsDbContext db, TenancyDbConte
         var timer = retro is { TimerEndsAt: { } endsAt, TimerSeconds: { } seconds } ? new RetroTimerView(endsAt, seconds) : null;
         var counts = await db.RetroCards.AsNoTracking().Where(x => x.RetroId == retro.Id).GroupBy(x => x.ColumnId)
             .Select(x => new { ColumnId = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.ColumnId, x => x.Count, ct);
-        var cards = await CardsAsync(retro, viewerId, viewer, votes, ct);
+        var cards = await CardsAsync(retro, viewerId, viewer, votes, authors, ct);
         var columns = await db.RetroColumns.AsNoTracking().Where(x => x.RetroId == retro.Id).OrderBy(x => x.Position)
             .Select(x => new { x.Id, x.Name, x.Position }).ToListAsync(ct);
         // A group is its cards' column and a title: nothing in it says who grouped or titled it.
@@ -155,8 +161,12 @@ public sealed partial class RetroReadModel(WorkItemsDbContext db, TenancyDbConte
         return [.. entries.OrderByDescending(x => x.Rank.Votes).ThenBy(x => x.Column).ThenBy(x => x.Place).Select(x => x.Rank)];
     }
 
-    /// <summary>The cards this viewer may see, in board order, with an author only when the retro is not anonymous.</summary>
-    private async Task<List<RetroCardView>> CardsAsync(Retro retro, string? viewerId, RetroViewerView viewer, Votes votes, CancellationToken ct)
+    /// <summary>
+    /// The cards this viewer may see, in board order, with an author only when the retro is not
+    /// anonymous and <paramref name="authors"/> asks for them.
+    /// </summary>
+    private async Task<List<RetroCardView>> CardsAsync(Retro retro, string? viewerId, RetroViewerView viewer, Votes votes, bool authors,
+        CancellationToken ct)
     {
         if (retro.Phase == RetroPhase.Setup) return [];
         var onlyOwn = retro.Phase == RetroPhase.Write && retro.HideCardsWhileWriting;
@@ -169,16 +179,17 @@ public sealed partial class RetroReadModel(WorkItemsDbContext db, TenancyDbConte
         // sees only their own cards learns nothing from the order they wrote them in.
         query = retro.IsAnonymous && !onlyOwn ? query.OrderBy(x => x.Id) : query.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id);
         var anonymous = retro.IsAnonymous;
+        var named = !anonymous && authors;
         var rows = await query.Select(x => new
         {
             x.Id, x.ColumnId, x.GroupId, x.Text, x.Version,
             Mine = viewerId != null && x.AuthorId == viewerId,
-            AuthorId = anonymous ? null : x.AuthorId,
+            AuthorId = named ? x.AuthorId : null,
         }).ToListAsync(ct);
-        var authors = anonymous ? new Dictionary<string, UserSummary>() : await PeopleAsync([.. rows.Select(x => x.AuthorId!)], ct);
+        var people = named ? await PeopleAsync([.. rows.Select(x => x.AuthorId!)], ct) : new Dictionary<string, UserSummary>();
         var canEdit = retro.Phase == RetroPhase.Write && viewer.CanParticipate;
         return [.. rows.Select(x => new RetroCardView(x.Id, x.ColumnId, x.GroupId, x.Text,
-            x.AuthorId is null ? null : authors[x.AuthorId], x.Mine, x.Mine && canEdit, votes.Total(x.Id), votes.Mine.GetValueOrDefault(x.Id),
+            x.AuthorId is null ? null : people[x.AuthorId], x.Mine, x.Mine && canEdit, votes.Total(x.Id), votes.Mine.GetValueOrDefault(x.Id),
             anonymous && !x.Mine ? 0u : x.Version))];
     }
 

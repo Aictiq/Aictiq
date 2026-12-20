@@ -67,6 +67,7 @@ public static class WorkItemsModule
         services.AddScoped<IWorkItemSnapshotSource, WorkItemSnapshotSource>();
         services.AddScoped<RetroAccess>();
         services.AddScoped<RetroReadModel>();
+        services.AddScoped<IRetroSummarySource>(provider => provider.GetRequiredService<RetroReadModel>());
         return services;
     }
     public static IServiceCollection AddWorkItemsWorkers(this IServiceCollection services)
