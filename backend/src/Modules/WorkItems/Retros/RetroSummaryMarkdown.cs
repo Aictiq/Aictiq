@@ -29,9 +29,12 @@ internal static class RetroSummaryMarkdown
     /// <summary>"Retro: Sprint 12 (Platform)": the team too, since two teams of a project often name sprints alike.</summary>
     public static string Title(string sprintName, string teamName)
     {
-        var title = string.IsNullOrWhiteSpace(teamName) ? $"Retro: {sprintName.Trim()}" : $"Retro: {sprintName.Trim()} ({teamName.Trim()})";
+        var title = string.IsNullOrWhiteSpace(teamName) ? $"Retro: {OneLine(sprintName)}" : $"Retro: {OneLine(sprintName)} ({OneLine(teamName)})";
         return title.Length <= MaxTitleLength ? title : title[..MaxTitleLength].TrimEnd();
     }
+
+    /// <summary>A page title is plain text, not Markdown: only line breaks need to go.</summary>
+    private static string OneLine(string text) => string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
 
     /// <param name="ranked">The whole Discuss list (<see cref="RetroEntries.Ranked"/>); the page lists its first <see cref="TopTopics"/>.</param>
     /// <param name="link">The retro's page, as a link from the wiki.</param>
@@ -39,10 +42,10 @@ internal static class RetroSummaryMarkdown
         RetroSummaryFacts facts, string link)
     {
         var md = new StringBuilder();
-        md.Append("# Retro: ").Append(RetroMarkdown.Escape(board.SprintName)).Append("\n\n");
-        if (!string.IsNullOrWhiteSpace(facts.TeamName)) Fact(md, "Team", RetroMarkdown.Escape(facts.TeamName, 2));
+        md.Append("# Retro: ").Append(RetroMarkdown.EscapeOneLine(board.SprintName)).Append("\n\n");
+        if (!string.IsNullOrWhiteSpace(facts.TeamName)) Fact(md, "Team", RetroMarkdown.EscapeOneLine(facts.TeamName));
         Fact(md, "Sprint", $"{Day(facts.SprintStartsOn)} to {Day(facts.SprintEndsOn.AddDays(-1))}");
-        Fact(md, "Facilitator", RetroMarkdown.Escape(facts.FacilitatorName, 2));
+        Fact(md, "Facilitator", RetroMarkdown.EscapeOneLine(facts.FacilitatorName));
         if (facts.CompletedAt is { } completed) Fact(md, "Done", Day(DateOnly.FromDateTime(completed.UtcDateTime)));
         Fact(md, "Cards", Count(facts.CardCount, "card", "cards") + (facts.IsAnonymous ? ", anonymous" : ""));
         if (facts.Mood is { } mood)

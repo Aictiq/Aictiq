@@ -22,7 +22,7 @@ public sealed partial class RetroReadModel : IRetroSummarySource
         var retro = await db.Retros.AsNoTracking().FirstOrDefaultAsync(x => x.Id == retroId, ct);
         if (retro is not { Phase: RetroPhase.Done }) return null;
         var board = await BuildAsync(retro, viewerId: null, authors: false, ct);
-        var actions = await ActionViewsAsync(retro.Id, actionId: null, openOnly: false, ct);
+        var actions = await ActionListAsync(retro, ct);
         var team = await tenancy.Teams.AsNoTracking().Where(x => x.Id == retro.TeamId)
             .Select(x => new { x.Name, x.EstimationUnit }).FirstOrDefaultAsync(ct);
         var slug = await tenancy.Organizations.AsNoTracking().Where(x => x.Id == retro.OrganizationId).Select(x => x.Slug).SingleAsync(ct);
