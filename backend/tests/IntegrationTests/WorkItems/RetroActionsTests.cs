@@ -272,7 +272,7 @@ public sealed class RetroActionsTests(PostgresFixture postgres, GarageFixture ga
         var retro = Parse<RetroBoardView>(await BodyAsync(Client.PostAsJsonAsync($"{Org}/sprints/{sprint.Id}/retro", new StartRetroRequest(), ApiTestContext.Json, CancellationToken)));
         if (anonymous)
             retro = Parse<RetroBoardView>(await BodyAsync(Client.PatchAsJsonAsync($"{Org}/retros/{retro.Id}",
-                new UpdateRetroSettingsRequest(true, null, retro.Version), ApiTestContext.Json, CancellationToken)));
+                new UpdateRetroSettingsRequest(true, null, null, null, retro.Version), ApiTestContext.Json, CancellationToken)));
         await MoveAsync(retro.Id, RetroPhase.Write);
 
         var alice = await JoinAsync("Alice");
