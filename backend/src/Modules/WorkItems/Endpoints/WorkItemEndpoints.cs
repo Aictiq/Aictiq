@@ -280,34 +280,14 @@ public static class WorkItemEndpoints
 
     private static async Task<IResult> Create(CreateWorkItemRequest request, HttpContext http, WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, ICurrentUser user, Aictiq.SharedKernel.Tenancy.ICurrentTenant tenant, TimeProvider clock, ILinkedUploads linkedUploads, CancellationToken ct)
     {
-        var project = http.ResolvedProject()!; var errors = await ValidateAsync(db, tenancy, access, request.Type, request.Title, request.StateId, request.AssigneeId, request.TeamId, request.ParentId, request.Points, request.EstimateHours, request.RemainingHours, request.CompletedHours, project.Id, ct);
-        if (request.LabelIds is { Count: > 0 } && await ValidateLabelIdsAsync(db, project.Id, request.LabelIds, ct) is { } labelIdsError) errors["labelIds"] = [labelIdsError];
+        var project = http.ResolvedProject()!; var errors = await WorkItemCreation.ValidateAsync(db, tenancy, access, project.Id, request, ct);
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         var uploads = await linkedUploads.CheckAsync(project.Id, user.UserId!, request.DescriptionMarkdown?.Trim() ?? "", null, ct);
         if (uploads.Refusal("descriptionMarkdown") is { } refused) return refused;
-        await WorkflowEndpoints.EnsureDefaultAsync(db, tenant.OrganizationId!.Value, project.Id, ct);
-        var defaultWorkflowId = await db.Workflows.Where(x => x.ProjectId == project.Id && x.IsDefault).Select(x => x.Id).SingleOrDefaultAsync(ct);
-        if (defaultWorkflowId == Guid.Empty) return Results.Problem("The project workflow is still being initialized.", statusCode: StatusCodes.Status409Conflict);
-        var state = request.StateId is { } id ? id : await db.WorkflowStates.Where(x => x.WorkflowId == defaultWorkflowId && x.IsInitial).Select(x => x.Id).SingleAsync(ct);
-        var teamId = request.TeamId ?? await DefaultTeamAsync(db, tenancy, request.ParentId, project.Id, ct);
+        if (await WorkItemCreation.InitialStateAsync(db, tenant.OrganizationId!.Value, project.Id, request.StateId, ct) is not { } state)
+            return Results.Problem("The project workflow is still being initialized.", statusCode: StatusCodes.Status409Conflict);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var number = await NextNumberAsync(db, tenant.OrganizationId!.Value, project.Id, ct);
-        var now = clock.GetUtcNow(); var markdown = request.DescriptionMarkdown?.Trim() ?? "";
-        var item = new WorkItem { OrganizationId = tenant.OrganizationId!.Value, ProjectId = project.Id, ProjectKey = project.Key, Number = number, Type = request.Type, Title = request.Title!.Trim(), DescriptionMarkdown = markdown, DescriptionHtml = Render(markdown), StateId = state, Priority = request.Priority ?? WorkItemPriority.None, TeamId = teamId, ParentId = request.ParentId, Rank = await ItemRanking.AfterLastAsync(db, project.Id, ct), Points = request.Points, EstimateHours = request.EstimateHours, RemainingHours = request.RemainingHours ?? (request.Type is WorkItemType.Task or WorkItemType.Bug ? request.EstimateHours : null), CompletedHours = request.CompletedHours, DueDate = request.DueDate, CreatedBy = user.UserId!, CreatedAt = now, UpdatedAt = now };
-        item.Assign(request.AssigneeId, user.UserId!, now);
-        db.Items.Add(item);
-        // A task created under a story that is in an open sprint is part of that sprint's
-        // work; left in the backlog it would be missing from the taskboard and capacity.
-        if (item.Type == WorkItemType.Task && item.ParentId is { } parentId
-            && await db.Items.Where(x => x.Id == parentId && x.TeamId == item.TeamId && x.SprintId != null).Select(x => x.SprintId).FirstOrDefaultAsync(ct) is { } parentSprint
-            && await db.Sprints.AnyAsync(x => x.Id == parentSprint && x.State != SprintState.Completed, ct))
-        { item.SprintId = parentSprint; await SprintEndpoints.LogScopeAsync(db, item, null, parentSprint, now, ct); }
-        if (request.LabelIds is { Count: > 0 })
-            foreach (var labelId in request.LabelIds.Distinct())
-                db.ItemLabels.Add(new ItemLabel { OrganizationId = tenant.OrganizationId!.Value, ItemId = item.Id, LabelId = labelId, AddedAt = now, AddedBy = user.UserId! });
-        await ItemWatcherRules.AddAsync(db, item, user.UserId, ItemWatchReason.Author, now, ct);
-        await ItemWatcherRules.AddAsync(db, item, item.AssigneeId, ItemWatchReason.Assignee, now, ct);
-        item.Changed(user.UserId!, "created");
+        var item = await WorkItemCreation.AddAsync(db, tenancy, tenant.OrganizationId!.Value, project.Id, project.Key, request, state, user.UserId!, clock.GetUtcNow(), ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(ItemId: item.Id), ct);
         return Results.Created($"/api/v1/orgs/{http.Request.RouteValues["orgSlug"]}/items/{item.Key}", (await ViewsAsync(db, user.UserId!, [item], await StatesAsync(db, [item], ct), ct))[0]
@@ -856,7 +836,7 @@ public static class WorkItemEndpoints
     }
     internal static async Task<WorkItem?> FindWritable(WorkItemsDbContext db, IProjectAccess access, ICurrentUser user, string key, CancellationToken ct) { var item = await FindVisible(db, access, user, key, ct); if (item is null || await access.GetProjectRoleAsync(user.UserId!, item.ProjectId, ct) is not { } role || !role.Satisfies(ProjectRole.Member)) return null; return item; }
     internal static (string ProjectKey, int? Number) ParseKey(string key) { var idx = key.LastIndexOf('-'); return idx < 1 || !int.TryParse(key[(idx + 1)..], out var number) || number < 1 ? ("", null) : (key[..idx].ToUpperInvariant(), number); }
-    private static async Task<Dictionary<string, string[]>> ValidateAsync(WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, WorkItemType type, string? title, Guid? stateId, string? assigneeId, Guid? teamId, Guid? parentId, decimal? points, decimal? estimate, decimal? remaining, decimal? completed, Guid projectId, CancellationToken ct, Guid? itemId = null) { var errors = new Dictionary<string, string[]>(); if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 500) errors["title"] = ["A title of 1–500 characters is required."];
+    internal static async Task<Dictionary<string, string[]>> ValidateAsync(WorkItemsDbContext db, TenancyDbContext tenancy, IProjectAccess access, WorkItemType type, string? title, Guid? stateId, string? assigneeId, Guid? teamId, Guid? parentId, decimal? points, decimal? estimate, decimal? remaining, decimal? completed, Guid projectId, CancellationToken ct, Guid? itemId = null) { var errors = new Dictionary<string, string[]>(); if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 500) errors["title"] = ["A title of 1–500 characters is required."];
         // Who may be assigned is who can see the project. Anything else lets a member name
         // any account on the instance - confirming that it exists and, through the watcher
         // it becomes, sending it notifications about work in an organization it is not in.
@@ -893,7 +873,7 @@ public static class WorkItemEndpoints
             .OrderBy(x => x.Group is null ? 1 : 0).ThenBy(x => x.Group, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .Select(x => new ItemLabelView(x.Id, x.Name, x.Color, x.Group)).ToList());
     }
-    private static async Task<string?> ValidateLabelIdsAsync(WorkItemsDbContext db, Guid projectId, IReadOnlyList<Guid> labelIds, CancellationToken ct)
+    internal static async Task<string?> ValidateLabelIdsAsync(WorkItemsDbContext db, Guid projectId, IReadOnlyList<Guid> labelIds, CancellationToken ct)
     {
         var distinct = labelIds.Distinct().ToList();
         var validCount = await db.Labels.CountAsync(x => x.ProjectId == projectId && distinct.Contains(x.Id), ct);
