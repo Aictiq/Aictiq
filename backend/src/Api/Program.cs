@@ -241,11 +241,9 @@ var authPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitLim
 var mcpRequestPermitLimit = builder.Configuration.GetValue("RateLimiting:McpRequestPermitLimitPerMinute", 600);
 var mcpMaxRequestBodyBytes = builder.Configuration.GetValue("Mcp:MaxRequestBodyBytes", 1_048_576);
 
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-
-    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+// Built in a factory so the container owns the limiters and disposes them (see RequestRateLimits).
+builder.Services.AddSingleton(_ => new RequestRateLimits(
+    global: PartitionedRateLimiter.Create<HttpContext, string>(context =>
         RateLimitPartition.GetFixedWindowLimiter(
             // A personal access token gets its own budget, keyed by the token rather than
             // by the address it came from: agents and CI share an egress IP, and one busy
@@ -263,33 +261,33 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true,
                 PermitLimit = globalPermitLimit,
                 Window = TimeSpan.FromMinutes(1)
-            }));
-
-    options.AddPolicy("auth", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"auth_{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                AutoReplenishment = true,
-                PermitLimit = authPermitLimit,
-                Window = TimeSpan.FromMinutes(1)
-            }));
-
-    options.AddPolicy("mcp", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: PatDefaults.ReadToken(context.Request) is { } token
-                ? $"mcp:{PersonalAccessToken.Hash(token)[..16]}"
-                : "mcp:anonymous",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                AutoReplenishment = true,
-                // This is a coarse transport guard. Tool calls have a separate, lower
-                // per-token budget below so clients receive a protocol tool error with a
-                // Retry-After value instead of an opaque HTTP 429.
-                PermitLimit = mcpRequestPermitLimit,
-                Window = TimeSpan.FromMinutes(1)
-            }));
-});
+            })),
+    policies: new Dictionary<string, PartitionedRateLimiter<HttpContext>>
+    {
+        ["auth"] = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    AutoReplenishment = true,
+                    PermitLimit = authPermitLimit,
+                    Window = TimeSpan.FromMinutes(1)
+                })),
+        ["mcp"] = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: PatDefaults.ReadToken(context.Request) is { } token
+                    ? PersonalAccessToken.Hash(token)[..16]
+                    : "anonymous",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    AutoReplenishment = true,
+                    // This is a coarse transport guard. Tool calls have a separate, lower
+                    // per-token budget below so clients receive a protocol tool error with a
+                    // Retry-After value instead of an opaque HTTP 429.
+                    PermitLimit = mcpRequestPermitLimit,
+                    Window = TimeSpan.FromMinutes(1)
+                })),
+    }));
 
 var mcp = builder.Services.AddMcpServer(options =>
 {
@@ -391,7 +389,7 @@ foreach (var provider in builder.Services
     .ToList())
 {
     mcp.WithToolsFromAssembly(provider.ToolAssembly, mcpJson);
-    mcp.WithResourcesFromAssembly(provider.ToolAssembly);
+    McpResources.AddFromAssembly(builder.Services, provider.ToolAssembly, mcpJson);
     mcp.WithPromptsFromAssembly(provider.ToolAssembly, mcpJson);
 }
 
@@ -448,7 +446,7 @@ if (app.Environment.IsProduction())
     app.UseHttpsRedirection();
 }
 
-app.UseRateLimiter();
+app.Use(app.Services.GetRequiredService<RequestRateLimits>().InvokeAsync);
 
 // Streamable HTTP reads its JSON-RPC body after routing. Reject a declared oversized
 // body before parsing it and set Kestrel's streaming limit for chunked requests.
