@@ -33,6 +33,12 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
     public DbSet<Sprint> Sprints => Set<Sprint>();
     public DbSet<SprintScopeLog> SprintScopeLog => Set<SprintScopeLog>();
     public DbSet<SprintCapacity> SprintCapacities => Set<SprintCapacity>();
+    public DbSet<Retro> Retros => Set<Retro>();
+    public DbSet<RetroColumn> RetroColumns => Set<RetroColumn>();
+    public DbSet<RetroCard> RetroCards => Set<RetroCard>();
+    public DbSet<RetroGroup> RetroGroups => Set<RetroGroup>();
+    public DbSet<RetroVote> RetroVotes => Set<RetroVote>();
+    public DbSet<RetroAction> RetroActions => Set<RetroAction>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<CsvImportJob> CsvImportJobs => Set<CsvImportJob>();
@@ -250,6 +256,103 @@ public sealed class WorkItemsDbContext(DbContextOptions<WorkItemsDbContext> opti
             b.ToTable(t => t.HasCheckConstraint("ck_sprint_capacity_hours_per_day", "hours_per_day BETWEEN 0 AND 24"));
             b.ToTable(t => t.HasCheckConstraint("ck_sprint_capacity_days_off", "days_off >= 0"));
             b.HasOne<Sprint>().WithMany().HasForeignKey(x => x.SprintId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<Retro>(b =>
+        {
+            b.ToTable("retros"); b.Property(x => x.Version).IsRowVersion();
+            b.Property(x => x.FacilitatorId).HasMaxLength(64); b.Property(x => x.CreatedBy).HasMaxLength(64);
+            b.Property(x => x.Phase).HasConversion<short>().HasDefaultValue(RetroPhase.Setup);
+            b.Property(x => x.IsAnonymous).HasDefaultValue(false);
+            b.Property(x => x.HideCardsWhileWriting).HasDefaultValue(true).HasSentinel(true);
+            b.Property(x => x.VotesPerPerson).HasDefaultValue((short)5); b.Property(x => x.MaxVotesPerTarget).HasDefaultValue((short)3);
+            // One retro per sprint: a second start, even a concurrent one, opens the first.
+            b.HasIndex(x => new { x.OrganizationId, x.SprintId }).IsUnique().HasDatabaseName("ux_retros_sprint");
+            b.HasIndex(x => new { x.TeamId, x.CreatedAt }).HasDatabaseName("ix_retros_team");
+            b.HasIndex(x => x.ProjectId).HasDatabaseName("ix_retros_project");
+            b.HasOne<Sprint>().WithMany().HasForeignKey(x => x.SprintId).OnDelete(DeleteBehavior.Cascade);
+            b.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_retros_phase", "phase BETWEEN 0 AND 5");
+                t.HasCheckConstraint("ck_retros_votes_per_person", "votes_per_person BETWEEN 1 AND 20");
+                t.HasCheckConstraint("ck_retros_max_votes_per_target", "max_votes_per_target BETWEEN 1 AND votes_per_person");
+                t.HasCheckConstraint("ck_retros_timer", "(timer_ends_at IS NULL AND timer_seconds IS NULL) OR (timer_ends_at IS NOT NULL AND timer_seconds BETWEEN 30 AND 3600)");
+                t.HasCheckConstraint("ck_retros_completed", "(phase = 5) = (completed_at IS NOT NULL)");
+            });
+        });
+        modelBuilder.Entity<RetroColumn>(b =>
+        {
+            // A retro has 2 to 6 columns: a deferred trigger in the RetroColumns migration checks the
+            // count at commit, so a whole list can be replaced in one transaction.
+            b.ToTable("retro_columns", t => t.HasCheckConstraint("ck_retro_columns_name", "length(btrim(name)) BETWEEN 1 AND 60"));
+            b.Property(x => x.Name).HasMaxLength(RetroColumn.MaxNameLength);
+            b.HasIndex(x => new { x.RetroId, x.Position }).HasDatabaseName("ix_retro_columns_retro");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RetroCard>(b =>
+        {
+            b.ToTable("retro_cards", t => t.HasCheckConstraint("ck_retro_cards_text", "length(btrim(text)) BETWEEN 1 AND 500"));
+            b.Property(x => x.Version).IsRowVersion();
+            b.Property(x => x.AuthorId).HasMaxLength(64);
+            b.Property(x => x.Text).HasMaxLength(RetroCard.MaxTextLength);
+            b.HasIndex(x => new { x.RetroId, x.ColumnId }).HasDatabaseName("ix_retro_cards_column");
+            b.HasIndex(x => new { x.RetroId, x.AuthorId }).HasDatabaseName("ix_retro_cards_author");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+            // Through (retro_id, column_id): the database itself keeps a card in a column of its own retro.
+            b.HasOne<RetroColumn>().WithMany().HasForeignKey(x => new { x.RetroId, x.ColumnId })
+                .HasPrincipalKey(x => new { x.RetroId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+            // The key to its group, (group_id, column_id) -> retro_groups (id, column_id) ON DELETE
+            // SET NULL (group_id), is raw SQL in the RetroGroups migration: EF cannot express
+            // nulling only part of a composite key, and the endpoints write group_id directly.
+            b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_cards_group");
+        });
+        modelBuilder.Entity<RetroGroup>(b =>
+        {
+            b.ToTable("retro_groups");
+            b.Property(x => x.Version).IsRowVersion();
+            b.Property(x => x.Title).HasMaxLength(RetroGroup.MaxTitleLength).HasDefaultValue("");
+            // What a card's (group_id, column_id) key points to: a group and the column it is in.
+            b.HasAlternateKey(x => new { x.Id, x.ColumnId }).HasName("ak_retro_groups_id_column_id");
+            b.HasIndex(x => new { x.RetroId, x.ColumnId }).HasDatabaseName("ix_retro_groups_column");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroColumn>().WithMany().HasForeignKey(x => new { x.RetroId, x.ColumnId })
+                .HasPrincipalKey(x => new { x.RetroId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RetroVote>(b =>
+        {
+            // The limits (phase, per target, per person) are a trigger in the RetroVotes migration:
+            // they depend on the retro row and on the voter's other votes.
+            b.ToTable("retro_votes", t =>
+            {
+                t.HasCheckConstraint("ck_retro_votes_count", "count BETWEEN 1 AND 20");
+                t.HasCheckConstraint("ck_retro_votes_target", "num_nonnulls(card_id, group_id) = 1");
+            });
+            b.Property(x => x.VoterId).HasMaxLength(64);
+            // One row per voter and target; the vote endpoint's upsert names these as its arbiters.
+            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.VoterId, x.CardId }).IsUnique()
+                .HasFilter("card_id IS NOT NULL").HasDatabaseName("ux_retro_votes_card");
+            b.HasIndex(x => new { x.OrganizationId, x.RetroId, x.VoterId, x.GroupId }).IsUnique()
+                .HasFilter("group_id IS NOT NULL").HasDatabaseName("ux_retro_votes_group");
+            b.HasIndex(x => new { x.RetroId, x.VoterId }).HasDatabaseName("ix_retro_votes_voter");
+            b.HasIndex(x => x.CardId).HasDatabaseName("ix_retro_votes_card");
+            b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_votes_group");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroCard>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RetroAction>(b =>
+        {
+            b.ToTable("retro_actions");
+            b.Property(x => x.CreatedBy).HasMaxLength(64);
+            // An item is the action of at most one retro, once.
+            b.HasIndex(x => x.ItemId).IsUnique().HasDatabaseName("ux_retro_actions_item");
+            b.HasIndex(x => x.CardId).HasDatabaseName("ix_retro_actions_card");
+            b.HasIndex(x => x.GroupId).HasDatabaseName("ix_retro_actions_group");
+            b.HasOne<Retro>().WithMany().HasForeignKey(x => x.RetroId).OnDelete(DeleteBehavior.Cascade);
+            // Deleting the item deletes the action; the card or group it came from only ever goes with the retro.
+            b.HasOne<WorkItem>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<RetroCard>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.SetNull);
+            b.HasOne<RetroGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
+            b.ToTable(t => t.HasCheckConstraint("ck_retro_actions_source", "num_nonnulls(card_id, group_id) <= 1"));
         });
         modelBuilder.Entity<Board>(b =>
         {

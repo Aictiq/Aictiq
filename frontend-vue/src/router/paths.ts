@@ -88,15 +88,19 @@ export const projectItemsPath = (slug: string, projectKey: string) =>
   `/o/${slug}/p/${projectKey}/items`
 
 /**
- * A team's backlog, board and sprints. They name the team in the URL, so a reload or a pasted
- * link opens the same team the rail had selected.
+ * A team's backlog, board, sprints and retros. They name the team in the URL, so a reload or a
+ * pasted link opens the same team the rail had selected.
  */
 export const teamPath = (
   slug: string,
   projectKey: string,
   teamId: string,
-  view: 'backlog' | 'board' | 'sprints',
+  view: 'backlog' | 'board' | 'sprints' | 'retros',
 ) => `/o/${slug}/p/${projectKey}/teams/${teamId}/${view}`
+
+/** One retrospective, under the team whose sprint it looks back on. */
+export const retroPath = (slug: string, projectKey: string, teamId: string, retroId: string) =>
+  `${teamPath(slug, projectKey, teamId, 'retros')}/${retroId}`
 
 export const wikiPath = (slug: string, projectKey: string, pageId?: string, pageSlug?: string) =>
   `/o/${slug}/p/${projectKey}/wiki${pageId ? `/${pageId}/${pageSlug ?? ''}` : ''}`

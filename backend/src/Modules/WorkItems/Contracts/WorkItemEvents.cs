@@ -45,6 +45,13 @@ public sealed record BoardMoved(Guid ProjectId, Guid ItemId, string Key, string 
 /// <summary>Post-commit sprint notification. Team/project resolution happens at the endpoint.</summary>
 public sealed record SprintChanged(Guid ProjectId, Guid SprintId, Guid TeamId, string ActorId) : DomainEvent;
 
+/// <summary>
+/// Post-commit retrospective notification: a plain domain event, never an integration event,
+/// so nothing about a retro reaches the outbox or webhooks. It names no actor: on a card
+/// write the actor would be the card's author.
+/// </summary>
+public sealed record RetroChanged(Guid ProjectId, Guid RetroId, Guid TeamId, Guid SprintId) : DomainEvent;
+
 /// <summary>Durable notification input; recipients are resolved by Notifications/watchers.</summary>
 /// <remarks>The item and excerpt fields are what an email needs to say something useful
 /// without Notifications reaching into WorkItems' schema. They are init-only so an outbox

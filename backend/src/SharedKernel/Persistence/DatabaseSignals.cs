@@ -13,4 +13,16 @@ public static class DatabaseSignals
 {
     /// <summary>tenancy.ensure_org_has_owner(): the last Owner would have disappeared.</summary>
     public const string LastOwner = "last_owner";
+
+    /// <summary>work.ensure_retro_column_count(): a retro would have had fewer than 2 or more than 6 columns.</summary>
+    public const string RetroColumnCount = "retro_column_count";
+
+    /// <summary>work.check_retro_vote(): the retro is not in its Vote phase (or not this organization's).</summary>
+    public const string RetroPhase = "retro_phase";
+
+    /// <summary>work.check_retro_vote(): more votes on one target, or in all, than the retro allows.</summary>
+    public const string RetroVoteLimit = "retro_vote_limit";
+
+    /// <summary>work.check_retro_vote(): the target is a grouped card, or not this retro's.</summary>
+    public const string RetroVoteTarget = "retro_vote_target";
 }

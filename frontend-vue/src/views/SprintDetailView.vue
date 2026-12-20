@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { CheckCircle2, Pencil, Play, Plus, RotateCcw, Save } from '@lucide/vue'
+import { CheckCircle2, MessagesSquare, Pencil, Play, Plus, RotateCcw, Save } from '@lucide/vue'
 
 import { boardMove, getBoard } from '@/api/boards'
 import { createItem, editItem, getItem, type WorkItem } from '@/api/items'
@@ -26,11 +26,13 @@ import { useSessionStore } from '@/stores/session'
 import AppShell from '@/components/shell/AppShell.vue'
 import SprintFormDialog from '@/components/sprints/SprintFormDialog.vue'
 import SprintStartDialog from '@/components/sprints/SprintStartDialog.vue'
+import RetroStartDialog from '@/components/retros/RetroStartDialog.vue'
 import { getTeam } from '@/api/teams'
 import { daysBetween, lastDayOf, sprintDone, sprintPercent } from '@/lib/sprints'
 import { useItemModal } from '@/composables/useItemModal'
 import { useToast } from '@/composables/useToast'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
+import { useSprintRetros } from '@/composables/useSprintRetros'
 import {
   moveTaskboardTask,
   moveWithFreshVersion,
@@ -144,6 +146,24 @@ const team = useQuery({
   queryKey: computed(() => ['team', props.slug, props.projectKey, props.teamId]),
   queryFn: () => getTeam(props.slug, props.projectKey, props.teamId),
 })
+// The sprint's retro: open it, or start it once the sprint has begun.
+const {
+  retroFor,
+  mayStart: mayStartRetro,
+  linkTo: retroLink,
+  choose: chooseRetroTemplate,
+  choosing: choosingRetro,
+  start: startRetro,
+  starting: startingRetro,
+} = useSprintRetros(
+  () => props.slug,
+  () => props.projectKey,
+  () => props.teamId,
+)
+const closeRetroChoice = (open: boolean) => {
+  if (!open) choosingRetro.value = null
+}
+const sprintRetro = computed(() => retroFor(props.sprintId))
 // Editing, starting, completing and capacity are for a project admin or the team lead.
 // Moving and planning work on the taskboard stays open to every member.
 const canManage = computed(() => team.data.value?.canManage === true)
@@ -406,6 +426,22 @@ async function reopen() {
               }}
               points
             </p>
+            <div v-if="sprintRetro || mayStartRetro(sprint)" class="mt-2 flex justify-end">
+              <RouterLink
+                v-if="sprintRetro"
+                class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
+                :to="retroLink(sprintRetro.id)"
+                ><MessagesSquare class="size-4" /> Open retro</RouterLink
+              ><button
+                v-else
+                class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
+                :disabled="startingRetro !== null"
+                @click="chooseRetroTemplate(sprint)"
+              >
+                <MessagesSquare class="size-4" />
+                {{ startingRetro ? 'Starting…' : 'Start retro' }}
+              </button>
+            </div>
             <div v-if="canManage" class="mt-2 flex justify-end gap-2">
               <button
                 class="border-input inline-flex items-center gap-1 rounded border px-2.5 py-1.5"
@@ -958,6 +994,15 @@ async function reopen() {
       :sprints="sprintQuery.data.value ?? []"
       :estimation-unit="team.data.value?.estimationUnit ?? 'points'"
       @started="invalidate"
+    />
+    <RetroStartDialog
+      v-if="choosingRetro"
+      :open="true"
+      :slug="slug"
+      :sprint-name="choosingRetro.name"
+      :starting="startingRetro !== null"
+      @update:open="closeRetroChoice"
+      @start="(template) => startRetro(choosingRetro!, template)"
     />
   </AppShell>
 </template>

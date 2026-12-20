@@ -131,4 +131,24 @@ public static class ProblemTypes
     /// implied; the client goes back to the first step.
     /// </summary>
     public const string SignInExpired = Base + "sign-in-expired";
+
+    /// <summary>
+    /// 409 - the retrospective is in a phase that does not allow this change: cards are
+    /// written only while writing, columns change only before it, and so on. Refetch the
+    /// board; its phase says what is possible now.
+    /// </summary>
+    public const string RetroPhase = Base + "retro-phase";
+
+    /// <summary>
+    /// 409 - the retrospective is done and keeps what it recorded. Only its actions can still
+    /// be followed up, and its facilitator role handed on.
+    /// </summary>
+    public const string RetroDone = Base + "retro-done";
+
+    /// <summary>
+    /// 409 - the vote would put more dots on one card or group than the retrospective allows, or
+    /// give the voter more votes in all than they have. Refetch the board: its voting section
+    /// says the limits and how many votes the caller has left.
+    /// </summary>
+    public const string RetroVoteLimit = Base + "retro-vote-limit";
 }

@@ -376,7 +376,7 @@ describe('team scope from the URL', () => {
     return useTeamsStore()
   }
 
-  it.each(['board', 'backlog', 'sprints'])(
+  it.each(['board', 'backlog', 'sprints', 'retros', 'retros/r1'])(
     'selects the team a pasted %s link names',
     async (view) => {
       const teams = await start()
@@ -388,6 +388,13 @@ describe('team scope from the URL', () => {
       expect(teams.currentId).toBe('t2')
     },
   )
+
+  it('opens a team’s retros and one retro on their own routes', () => {
+    expect(router.resolve('/o/acme/p/WEB/teams/t2/retros').name).toBe('team-retros')
+    const retro = router.resolve('/o/acme/p/WEB/teams/t2/retros/r1')
+    expect(retro.name).toBe('retro-detail')
+    expect(retro.params).toEqual({ slug: 'acme', projectKey: 'WEB', teamId: 't2', retroId: 'r1' })
+  })
 
   it('opens the board on its own team-scoped route', () => {
     const resolved = router.resolve('/o/acme/p/WEB/teams/t2/board')

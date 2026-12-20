@@ -84,6 +84,11 @@ describe('switching projects from the sidebar', () => {
       '/o/acme/p/NEW/teams/new-remembered/sprints',
     ],
     ['/o/acme/p/OLD/teams/old-team/board', '/o/acme/p/NEW/teams/new-remembered/board'],
+    ['/o/acme/p/OLD/teams/old-team/retros', '/o/acme/p/NEW/teams/new-remembered/retros'],
+    [
+      '/o/acme/p/OLD/teams/old-team/retros/old-retro',
+      '/o/acme/p/NEW/teams/new-remembered/retros',
+    ],
     ['/o/acme/p/OLD/items/OLD-1', '/o/acme/p/NEW/items'],
     ['/o/acme/p/OLD/board', '/o/acme/p/NEW/board'],
     ['/board?item=OLD-1', '/board'],

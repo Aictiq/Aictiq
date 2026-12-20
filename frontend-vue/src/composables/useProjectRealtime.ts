@@ -2,6 +2,7 @@ import { HubConnectionState, type HubConnection } from '@microsoft/signalr'
 import { onBeforeUnmount, onMounted, watch, type MaybeRefOrGetter, toValue } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 
+import type { RetroBoard } from '@/api/retros'
 import { useToast } from '@/composables/useToast'
 import { useSessionStore } from '@/stores/session'
 import { touchesWorkData } from '@/lib/workQueries'
@@ -10,6 +11,8 @@ import { createHubConnection } from '@/utils/realtime'
 interface ItemChanged { id: string; key: string; actorId: string; changedFields: string[] }
 interface ItemsChanged { keys: string[]; actorId: string }
 interface CommentAdded { itemId: string; itemKey: string; commentId: string; actorId: string }
+/** A retro's ids and nothing else: no actor, since on a card write that would be the author. */
+interface RetroChanged { id: string; teamId: string; sprintId: string }
 interface RunChanged {
   runId: string
   /** Null for a project chat run, which has no item. */
@@ -24,6 +27,12 @@ interface RunChanged {
 export const REALTIME_QUIET_MS = 250
 /** The longest a steady stream of pushes holds a refetch back. */
 export const REALTIME_MAX_WAIT_MS = 1000
+/**
+ * Retro pushes refetch at most this long after they arrive. Shorter than the work-data quiet
+ * period, which waits for a burst to end: a room of people writing cards at once must still
+ * see a phase change within about a second.
+ */
+export const RETRO_THROTTLE_MS = 100
 /** Item pushes that cannot change velocity: a move, logged time, an agent's claim. */
 const leavesVelocity = new Set(['stateId', 'time', 'claim'])
 /** What a new comment changes: the thread, and the watchers its author joins. */
@@ -74,6 +83,34 @@ export function useProjectRealtime(
     if (deadline) clearTimeout(deadline)
     quiet = deadline = null
   }
+
+  // A retro's board and its team's list, refetched once per throttle window however many
+  // pushes the window held.
+  const pendingRetros = new Map<string, string>()
+  let retroTimer: ReturnType<typeof setTimeout> | null = null
+  function flushRetros() {
+    retroTimer = null
+    const slug = toValue(organizationSlug)
+    for (const [id, teamId] of pendingRetros) {
+      // Before Discuss a push is a card, a group, a vote or a phase: none changes the actions,
+      // and the previous retro's ones refresh with their items. Skipping them keeps a burst of
+      // card writes to one refetch each. A reconnect still refreshes everything.
+      const phase = client.getQueryData<RetroBoard>(['retro', slug, id])?.phase
+      const withActions = phase === 'discuss' || phase === 'done'
+      void client.invalidateQueries({
+        queryKey: ['retro', slug, id],
+        predicate: withActions ? undefined : ({ queryKey }) => queryKey[3] !== 'actions',
+      })
+      void client.invalidateQueries({ queryKey: ['retros', slug, teamId] })
+    }
+    pendingRetros.clear()
+  }
+  function invalidateRetros() {
+    const slug = toValue(organizationSlug)
+    void client.invalidateQueries({
+      predicate: ({ queryKey: [head, org] }) => (head === 'retro' || head === 'retros') && org === slug,
+    })
+  }
   function invalidate(velocity: boolean, ...itemKeys: (string | null | undefined)[]) {
     for (const key of itemKeys) if (key) pendingKeys.add(key)
     pendingVelocity ||= velocity
@@ -114,6 +151,10 @@ export function useProjectRealtime(
     connection.on('board.moved', (event: ItemChanged) => { onBoardMoved?.(event); invalidate(false, event.key) })
     // A sprint's dates, state or capacity: its lists, backlog headers, sprint page and velocity.
     connection.on('sprint.changed', () => invalidate(true))
+    connection.on('retro.changed', (event: RetroChanged) => {
+      pendingRetros.set(event.id, event.teamId)
+      retroTimer ??= setTimeout(flushRetros, RETRO_THROTTLE_MS)
+    })
     // A dispatch claims the item for its agent and a finish releases it, so the item and
     // its lists go stale with every run change; the run's own screens refetch too.
     connection.on('run.changed', (event: RunChanged) => {
@@ -131,7 +172,12 @@ export function useProjectRealtime(
     // A project key is unique per organization, not per instance: the slug says which
     // organization's project this page is showing.
     const join = () => connection?.invoke('JoinProject', toValue(projectKey), toValue(organizationSlug))
-    connection.onreconnected(() => join())
+    // Pushes sent while the connection was down are lost; a retro moves too fast to wait
+    // for the next one.
+    connection.onreconnected(() => {
+      invalidateRetros()
+      return join()
+    })
     await connection.start()
     await join()
   }
@@ -139,6 +185,9 @@ export function useProjectRealtime(
   async function stop() {
     clearTimers()
     pendingKeys.clear()
+    if (retroTimer) clearTimeout(retroTimer)
+    retroTimer = null
+    pendingRetros.clear()
     const active = connection
     connection = null
     if (active && active.state !== HubConnectionState.Disconnected) await active.stop()

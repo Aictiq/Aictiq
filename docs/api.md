@@ -208,6 +208,183 @@ Each notice can be turned off per team with `PATCH .../projects/{key}/teams/{tea
 default; an absent field is left alone). Turning one off silences it everywhere, shared
 channels included.
 
+## Retrospectives
+
+A sprint has at most one retrospective (retro). Its routes follow the sprints': reading needs
+the `read` scope and starting or changing one the `write` scope. Whoever can see the project
+can see its retros; anyone else gets `404`, as for sprints. An archived project's retros stay
+readable and refuse every change with `409 project-archived` (`409 org-read-only` while the
+organization is read-only).
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/v1/orgs/{slug}/retro-templates` | `[{ key, name, columns }]`: the built-in templates, `went-well` (the default) first, then `start-stop-continue`, `mad-sad-glad` and `four-ls`. |
+| `POST` | `/api/v1/orgs/{slug}/sprints/{sprintId}/retro` | `{ template? }`, body optional. `201` with the new board, or `200` with the existing one: starting again, even concurrently, opens the sprint's retro. A planned sprint is a `409`; an unknown template a `422`. |
+| `GET` | `/api/v1/orgs/{slug}/teams/{teamId}/retros` | `[{ id, sprintId, sprintName, sprintStartsOn, sprintEndsOn, phase, facilitator, cardCount, actionCount, openActionCount }]`, newest sprint first. |
+| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}` | The board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/facilitator` | `{ userId, version }`: hands the facilitator role on. Returns the board. |
+| `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/columns` | `{ columns: [{ id?, name }], version }`: the whole column list, in order. A listed `id` keeps that column (renamed if the name changed), an entry without one adds a column, and a column left out is removed. Setup phase only. Returns the board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/phase` | `{ phase, version }`: moves the retro forward. Returns the board. |
+| `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/timer` | `{ seconds, version }`: starts the countdown (`30` to `3600` seconds) or stops it (`null`). Returns the board. |
+| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}` | `{ isAnonymous?, hideCardsWhileWriting?, votesPerPerson?, maxVotesPerTarget?, version }`: the facilitator's settings; an absent field stays as it is. Returns the board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards` | `{ columnId, text }`: adds the caller's card. `201` with the board. |
+| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | `{ text, version }`: rewrites the caller's own card. Returns the board. |
+| `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}` | Deletes the caller's own card. Returns the board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/group` | `{ targetCardId, expectedGroupId, expectedTargetGroupId }`: groups the card with another card of its column. Returns the board. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/cards/{cardId}/ungroup` | `{ expectedGroupId }`: takes the card out of its group. Returns the board. |
+| `PATCH` | `/api/v1/orgs/{slug}/retros/{retroId}/groups/{groupId}` | `{ title, version }`: retitles a group. Returns the board. |
+| `PUT` | `/api/v1/orgs/{slug}/retros/{retroId}/votes` | `{ cardId?, groupId?, count }`: sets how many of the caller's votes one ungrouped card or one group holds; `0` takes them back. Returns the board. |
+| `GET` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ actions, previousRetro, previous }`: the retro's actions, oldest first, and the open actions of the team's previous retro. |
+| `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/actions` | `{ cardId?, groupId?, title, type?, parentKey?, assigneeId?, dueDate?, sprint? }`: makes an action's item. `201` with the action. |
+| `DELETE` | `/api/v1/orgs/{slug}/retros/{retroId}/actions/{actionId}` | Unlinks the action from the retro; the item stays. `204`. |
+
+**Who may do what.** Starting a retro needs a project Member, as creating an item does; a
+Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
+(`403`). The facilitator, a project
+Admin or the team's lead can hand the role on, in any phase; anyone else gets `403`. The new
+facilitator must be a person (not an agent) who is a Member of the project, or the request is
+a `422`. A stale `version` is a `409`.
+
+**Columns and phases.** A retro starts with its own copy of a template's columns, so changing
+a template never changes an existing retro. Only the facilitator changes the columns or the
+phase (`403` for anyone else). A retro has 2 to 6 columns, each named with 1 to 60
+characters (trimmed), no two with the same name; anything else is a `422`. The database
+enforces the 2 to 6 count too and answers `409` if a race ever got past the endpoint.
+Columns change only in `setup`; later they are a `409 retro-phase`. Phases move forward
+only, and skipping is allowed: moving back or to the same phase is a `409 retro-phase`.
+`done` is final: every later change is a `409 retro-done`, except handing the facilitator
+role on. A phase change ends any running timer, and moving to `done` records when the retro
+was completed.
+
+**The timer.** Only the facilitator sets it (`403` for anyone else), in any phase but `done`
+(`409 retro-done`). `seconds` outside `30` to `3600` is a `422`; a stale `version` is a
+`409`. The server sets `timer: { endsAt, seconds }` with `endsAt` = its own now + `seconds`,
+and every board carries `serverNow`, so each client counts down on the server's clock
+rather than its own. Reaching `endsAt` changes nothing: the timer never moves the phase.
+Setting it again restarts it from the server's now.
+
+**Cards and privacy.** Any project Member writes cards, in the `write` phase only (`409
+retro-phase` before or after it). A card has 1 to 500 characters of text (trimmed) and goes
+in one of the retro's own columns; anything else is a `422`. Only a card's author can edit or
+delete it, until the retro moves on from `write`; for anyone else, the facilitator and admins
+included, the card does not exist (`404`). Editing is a compare-and-swap on the card's
+`version`. Once the retro is `done`, every card write is a `409 retro-done`. The facilitator
+chooses two settings, in `setup` only (`409 retro-phase` later, unless the value sent is the
+current one; `409 retro-done` in any case once done; `403` for anyone else):
+
+- `hideCardsWhileWriting`, on by default: while writing, each person's board holds only their
+  own cards, and `cardCount` per column is the only sign of everyone else's. Moving to
+  `group` reveals every card. Off, everyone sees every card as it is written.
+- `isAnonymous`, off by default: no response names a card's author, not even to the author.
+  `mine` still tells each person which cards are theirs.
+
+A card is `{ id, columnId, groupId, text, author, mine, canEdit, votes, myVotes, version }`.
+`author` is null in an anonymous retro. An anonymous retro lists cards in id order, which is
+random, rather than in the order they were written, and gives `version` `0` on every card that
+is not the caller's own. A person writes at most 50 cards on a retro and a retro holds at most
+500; past either limit, adding a card is a `422`.
+
+**Groups.** In the `group` phase any project Member can group cards, anyone's (`409
+retro-phase` in any other phase, `409 retro-done` once done; `403` below Member). A card is
+grouped with another card of the same column: the card joins the target's group, or the two
+form a new, untitled one. A target in another column, an unknown one or the card itself is a
+`422`; the database also refuses a group that would span columns. A card leaving a group
+(ungrouped, or grouped elsewhere) that would leave a single card behind dissolves the group.
+Grouping a card with one already in its group, or ungrouping a card in no group, changes
+nothing. Group and ungroup are compare-and-swaps on the groups the caller saw:
+`expectedGroupId` is the card's group (null for none) and `expectedTargetGroupId` the
+target's; when either has changed in the meantime the request is a `409` and the client
+refetches. (A card's `version` is not used, since an anonymous retro does not show it for
+other people's cards.) Of two cards dropped on the same ungrouped card at once, one forms
+the group and the other gets a `409`; dropping it again joins the group. Concurrent drops never
+lose a card or put one in two groups. A group's `title` is 0 to 120 characters (trimmed;
+blank clears it, longer is a `422`), and renaming is a compare-and-swap on the group's
+`version` (`409` when stale, `404` once the group is gone). A group is `{ id, columnId,
+title, votes, myVotes, version }` and each card carries its `groupId`; nothing records who
+grouped or titled. From `vote` on, groups no longer change.
+
+**Votes.** Each person has `votesPerPerson` votes (default 5) and puts at most `maxPerTarget`
+(default 3) on one card or group. The facilitator sets both through the settings `PATCH`
+(`votesPerPerson` 1 to 20, `maxVotesPerTarget` 1 to `votesPerPerson`, else `422`) in
+`setup`, `write` or `group`; from `vote` on they are a `409 retro-phase` unless the values
+sent are the current ones. In the `vote` phase any project Member votes (`409 retro-phase`
+in any other phase, `409 retro-done` once done; `403` below Member). A vote names exactly one
+target: `cardId`, an ungrouped card of the retro, or `groupId`, one of its groups. A card in
+a group is a `422` (vote for its group), and so is an unknown target, both or neither, or a
+`count` outside `0` to `20`. `count` replaces the caller's count on that target; there is no
+`version`, and sending the current count changes nothing. A count over `maxPerTarget`, or
+one that would give the caller more than `votesPerPerson` votes in all, is a `409
+retro-vote-limit`. The database enforces every limit and the phase itself (a trigger that
+locks the retro row, so votes of one retro are applied one at a time), so concurrent votes
+never get past them.
+
+While voting, the board fills only the caller's own votes: `myVotes` on each card and group
+and `voting.remaining`. `votes` (the totals) stays `null` for everyone, the facilitator
+included, and `ranking` is `null`. From `discuss` on, `voting.totalsVisible` is true, every
+card and group carries its `votes` total, and `ranking` lists `{ groupId, cardId, votes }`
+for every group and ungrouped card, most votes first; ties keep the board's order (by column,
+then where the entry stands in its column, a group where its first card is; in an anonymous
+retro that is id order, never writing order). No response says who voted for what: other
+people's votes only ever appear summed, and only from `discuss` on. `remaining` is `null` for
+someone who cannot take part.
+
+**Actions.** From `discuss` on, and once `done`, the facilitator turns a card or a group into
+an action (`409 retro-phase` before `discuss`; `403` for anyone else; `409` in an archived
+project or a read-only organization). An action is a real work item of the retro's team,
+created exactly as `POST /projects/{key}/items` creates one (numbered, ranked, watched by the
+facilitator and the owner) and labelled `retro-action` (the label is created on first use),
+so it shows in the team's backlog and board, in search, in `filter=label:retro-action` and in
+the MCP `search_items` tool. The item, its label and the link to the retro are written in one
+transaction. Name exactly one source, `cardId` (any card of the retro) or `groupId`, else
+`422`. `type` is `story` (the default) or `task`; a task needs `parentKey`, a story or bug of
+the project, and a story may name an epic or feature; anything else is a `422`. `assigneeId`
+must be someone who can see the project (`422`), `dueDate` is optional, and `sprint: "next"`
+puts a story into the team's earliest planned sprint, logged in that sprint's scope like any
+other planning (`422` when the team has no planned sprint, and for a task, which follows its
+parent; `409` when that sprint is started or deleted while the action is being made). The
+item's description is the card's text (or the group's title and its cards'
+texts) and a link back to the retro; it never names who wrote a card, in any retro, and the
+item's creator, history and notifications name the facilitator. An action is `{ id, itemId,
+itemKey, type, title, stateName, stateCategory, assignee, dueDate, sprintId, cardId, groupId,
+createdAt }`, read from the item each time, so it always shows the item's current state,
+owner and due date. Deleting the item deletes the action; unlinking an action leaves the
+item. Everyone who can see the retro reads its actions, and the team's list counts them
+(`actionCount`, and `openActionCount` for those whose item is not completed or removed).
+
+**Previous actions.** In every phase, `GET .../actions` also carries what the team's previous
+retro left open. `previousRetro` is `{ id, sprintId, sprintName }` of the team's most recent
+retro whose sprint started before this one (a sprint without a retro is skipped; ties, which a
+team's non-overlapping sprints cannot have, break by sprint id), or `null` when there is none.
+It is chosen by sprint dates, not by when a retro was started, and never comes from another
+team or project.
+`previous` lists that retro's actions whose item is not in a completed or removed state, in
+the same shape as `actions` and read from the item each time, so an item closed since drops off
+and one reopened comes back. Only the immediately previous retro counts: an action still open
+from two retros ago is not carried. Whoever can see the retro can read both lists.
+
+**Sprint facts** on the retro page come from the existing `GET /sprints/{sprintId}/report`
+and `GET /teams/{teamId}/velocity`; there is no retro-specific route. Not every number in the
+report is a snapshot. Committed work is recorded when the sprint starts, and completed and
+carried-over work when it completes; those stay as recorded. The added, removed and cancelled
+totals are worked out on each read from the sprint's scope log and the items as they are now:
+their current estimates, and for cancelled work their current state. Re-estimating or
+reopening such an item later changes those totals.
+
+**The board** is `{ id, projectKey, teamId, sprintId, sprintName, sprintState, phase,
+facilitator, isAnonymous, hideCardsWhileWriting, voting: { votesPerPerson, maxPerTarget, remaining, totalsVisible },
+timer, serverNow, viewer: { canParticipate, isFacilitator, canHandOff, readOnlyReason },
+columns, groups, ranking, version, createdAt }`. `phase` is `setup`, `write`, `group`,
+`vote`, `discuss` or `done`, in that order. `viewer` is what the caller may do now, and
+`readOnlyReason` is `none`, `archived`, `orgReadOnly` or `done`. The board is built per
+viewer: every read and every write response comes from the same projection, so what one
+person sees never depends on which route answered.
+
+A change to a retro pushes `retro.changed` with `{ id, teamId, sprintId }` to the project's
+realtime subscribers. It names no actor. A vote pushes nothing: while voting nobody else's
+board changes, and the voter's own board is the response; moving on to `discuss` pushes as any
+phase change does. Retros are not delivered to webhooks, not written
+to the audit log, and not included in project archives yet.
+
 ## Comment mentions
 
 `@Name` in a comment tags a person who can see the project. The token is their display
