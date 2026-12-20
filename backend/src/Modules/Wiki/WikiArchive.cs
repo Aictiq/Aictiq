@@ -44,7 +44,10 @@ internal sealed class WikiArchive(WikiDbContext db, IWikiPageAccess access, IWor
                     row.page.IsFactorySection, row.Markdown, row.page.CreatedBy, row.page.CreatedAt, row.page.UpdatedAt,
                     rules[row.page.Id].Select(rule => new WikiArchivePermission(
                         rule.SubjectKind switch { WikiPermissionSubjectKind.Team => WikiArchiveSubject.Team, WikiPermissionSubjectKind.User => WikiArchiveSubject.User, _ => WikiArchiveSubject.ProjectRole },
-                        rule.SubjectId, rule.Access == WikiPermissionAccess.Write)).ToList()));
+                        rule.SubjectId, rule.Access == WikiPermissionAccess.Write)).ToList())
+                {
+                    IsRetrosSection = row.page.IsRetrosSection,
+                });
                 Visit(row.page.Id);
             }
         }
@@ -71,8 +74,9 @@ internal sealed class WikiArchive(WikiDbContext db, IWikiPageAccess access, IWor
             var title = source.Title.Trim().Length is > 0 and <= 500 ? source.Title.Trim() : "Untitled";
             var markdown = source.Markdown.Length <= WikiPageEndpoints.MaxMarkdownLength ? source.Markdown : source.Markdown[..WikiPageEndpoints.MaxMarkdownLength];
             var page = existing.FirstOrDefault(x => x.ParentId == parentId && string.Equals(x.Slug, source.Slug, StringComparison.OrdinalIgnoreCase)
-                && x.IsFactorySection == source.IsFactorySection && !map.ContainsValue(x.Id))
-                ?? (source.IsFactorySection ? existing.FirstOrDefault(x => x.IsFactorySection) : null);
+                && x.IsFactorySection == source.IsFactorySection && x.IsRetrosSection == source.IsRetrosSection && !map.ContainsValue(x.Id))
+                ?? (source.IsFactorySection ? existing.FirstOrDefault(x => x.IsFactorySection) : null)
+                ?? (source.IsRetrosSection ? existing.FirstOrDefault(x => x.IsRetrosSection) : null);
             WikiPageRevision revision;
             if (page is not null)
             {
@@ -94,7 +98,10 @@ internal sealed class WikiArchive(WikiDbContext db, IWikiPageAccess access, IWor
                 page = new WikiPage
                 {
                     OrganizationId = organizationId, ProjectId = projectId, ParentId = parentId, Slug = slug, Title = title,
-                    Position = source.Position, IsFactorySection = source.IsFactorySection, CreatedBy = actorId,
+                    // A retro's page comes back as an ordinary page (an archive does not say which
+                    // retro it summarised), its section as the section.
+                    Position = source.Position, IsFactorySection = source.IsFactorySection, IsRetrosSection = source.IsRetrosSection,
+                    CreatedBy = actorId,
                     CreatedAt = source.CreatedAt, UpdatedAt = now,
                 };
                 revision = WikiPageEndpoints.NewRevision(page, 1, markdown, actorId, now, "Imported from an Aictiq archive");
