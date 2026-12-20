@@ -65,8 +65,9 @@ async function score(value: number) {
     <template v-if="asking">
       <p class="font-medium">How did this sprint feel?</p>
       <p class="text-muted-foreground">
-        Your score is anonymous: nobody sees it, you included. Only the team’s average shows, once
-        grouping starts and at least {{ mood.minVoters }} people have scored.
+        Your score is anonymous: nobody sees it, you included. Once grouping starts and at least
+        {{ mood.minVoters }} people have scored, everyone sees the team’s average and how many gave
+        each score; never who gave which.
       </p>
       <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="Your score">
         <button
