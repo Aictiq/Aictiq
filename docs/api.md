@@ -318,8 +318,10 @@ is never kept. No response carries a score, the caller's own included: `myVoteCa
 whether they scored, and `voters` how many people did. `average` (rounded to two decimals) and
 `distribution` (how many gave each score, `1` to `5` in that order) are `null` until the check
 has closed (from `group` on) and at least `minVoters` (3) people scored; they are computed in
-the database. Anyone who can see the retro reads `GET .../mood`. A score pushes no
-`retro.changed`; turning the check off and moving the phase do.
+the database. `distribution` is the set of scores given, without who gave which. Anyone who
+can see the retro reads `GET .../mood`. A score pushes no `retro.changed`; turning the check off
+and moving the phase do. `voters` is live while the check is open, so polling it shows when
+people score (never what).
 
 **Groups.** In the `group` phase any project Member can group cards, anyone's (`409
 retro-phase` in any other phase, `409 retro-done` once done; `403` below Member). A card is

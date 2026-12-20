@@ -37,7 +37,7 @@ const options: { key: PrivacySetting; label: string; description: string }[] = [
     key: 'moodCheck',
     label: 'Mood check',
     description:
-      'Everyone scores the sprint 1 to 5 before grouping starts. Nobody sees a score, only the team’s average once at least 3 people have scored. Turning it off clears the scores.',
+      'Everyone scores the sprint 1 to 5 before grouping starts. Once grouping starts and at least 3 people have scored, everyone sees the team’s average and how many gave each score; never who gave which. Turning it off clears the scores.',
   },
 ]
 
