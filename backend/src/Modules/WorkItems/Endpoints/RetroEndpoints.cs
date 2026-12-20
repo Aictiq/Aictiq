@@ -73,6 +73,7 @@ public static class RetroEndpoints
     {
         var sprints = api.MapGroup("/orgs/{orgSlug}/sprints").WithTags("Retrospectives").RequireAuthorization();
         sprints.MapPost("/{sprintId:guid}/retro", Start).RequireOrgRole(OrgRole.Member).RequireScope(Scopes.Write);
+        sprints.MapGet("/{sprintId:guid}/retro", GetForSprint).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         var teams = api.MapGroup("/orgs/{orgSlug}/teams").WithTags("Retrospectives").RequireAuthorization();
         teams.MapGet("/{teamId:guid}/retros", List).RequireOrgRole(OrgRole.Guest).RequireScope(Scopes.Read);
         var retros = api.MapGroup("/orgs/{orgSlug}/retros").WithTags("Retrospectives").RequireAuthorization();
@@ -150,6 +151,13 @@ public static class RetroEndpoints
     internal static async Task<IResult> Get(Guid retroId, RetroAccess access, RetroReadModel board, ICurrentUser user, CancellationToken ct) =>
         await access.FindAsync(retroId, track: false, ct) is { } visible
             ? Results.Ok(await board.BuildAsync(visible.Retro, user.UserId, ct))
+            : Results.NotFound();
+
+    /// <summary>The sprint's retro, as <see cref="Get"/> shows it; 404 when the sprint has none or the caller cannot see it.</summary>
+    internal static async Task<IResult> GetForSprint(Guid sprintId, WorkItemsDbContext db, RetroAccess access, RetroReadModel board,
+        ICurrentUser user, CancellationToken ct) =>
+        await ExistingAsync(db, sprintId, ct) is { } retro
+            ? await Get(retro.Id, access, board, user, ct)
             : Results.NotFound();
 
     /// <summary>

@@ -196,7 +196,8 @@ downloads:
 - **CSV**: one row per card, with the columns `column`, `group`, `card`, `card_votes`,
   `group_votes`, `rank` (the place of the card's group, or of the card on its own, in the
   Discuss list), `card_actions` and `group_actions` (item keys), and `author` when the retro is
-  not anonymous.
+  not anonymous. The file is comma-separated UTF-8; where a spreadsheet expects semicolons
+  (Excel in many European locales), open it with **Data > From Text** and choose comma.
 
 An export is your own board on paper: it holds exactly what the retro shows you and nothing
 more. In an anonymous retro it names nobody, not even to the author, and the CSV has no
@@ -204,6 +205,16 @@ more. In an anonymous retro it names nobody, not even to the author, and the CSV
 rules: while cards are hidden it holds only your own cards and how many others there are, and
 before Discuss it has no vote totals. A cell that starts like a spreadsheet formula (`=`, `+`,
 `-`, `@`) is written with a leading apostrophe, so it opens as text.
+
+## Let agents read the outcome
+
+Coding agents connected to Aictiq can read a retro's board and ranking (`get_retro`) and its
+actions (`list_retro_actions`), then pick the actions up like any other item. They can also
+write a card (`add_retro_card`), but only while the retro is in Write; they cannot start a
+retro or move it on. An agent sees only what the identity it signs in as would see, and in
+an anonymous retro nothing it gets says who wrote anyone else's card. The CLI has the same reads:
+`aictiq retro list`, `aictiq retro view` and `aictiq retro actions`. See
+[Agents](../agents.md#retros) for the details.
 
 ## Hand off facilitation
 

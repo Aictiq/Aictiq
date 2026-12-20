@@ -184,6 +184,10 @@ public partial class _20261220103618_RetroDiscussion : Migration
                 IF TG_OP = 'DELETE' THEN
                     RETURN OLD;
                 END IF;
+                -- No target or two targets: leave it to ck_<table>_target, which says so.
+                IF num_nonnulls(NEW.card_id, NEW.group_id) <> 1 THEN
+                    RETURN NEW;
+                END IF;
                 IF NEW.card_id IS NOT NULL THEN
                     PERFORM 1 FROM work.retro_cards WHERE id = NEW.card_id AND retro_id = NEW.retro_id AND group_id IS NULL;
                 ELSE
