@@ -144,7 +144,8 @@ carried-over work when it completes, so those numbers do not change afterwards. 
 and cancelled are worked out from the sprint's scope history and the items as they are now
 (their current estimates, and their current state for cancelled work), so re-estimating or
 reopening one of those items later changes them. While the sprint is still running, the panel
-says its facts are final when it completes and shows only what is already known.
+says completed and carried-over work are recorded when it completes, and shows only what is
+already known.
 
 ## Move through the phases
 

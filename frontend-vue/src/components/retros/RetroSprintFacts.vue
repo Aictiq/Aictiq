@@ -105,7 +105,7 @@ const teamKnown = computed(() => !team.isPending.value)
       class="text-muted-foreground mt-1 text-xs"
       data-testid="retro-facts-provisional"
     >
-      The sprint is still running. These facts are final when it completes.
+      The sprint is still running. Completed and carried-over work are recorded when it completes.
     </p>
     <p v-if="report.isError.value" class="text-destructive mt-3 text-sm">
       The sprint report could not be loaded.

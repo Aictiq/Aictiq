@@ -314,7 +314,7 @@ describe('sprint facts', () => {
     expect(getTeamVelocity).toHaveBeenCalledWith('acme', 't1', 6)
   })
 
-  it('for a running sprint show only what the report has, and say they are final when it completes', async () => {
+  it('for a running sprint show only what the report has, and say what is recorded when it completes', async () => {
     vi.mocked(getSprintReport).mockResolvedValue(
       report({
         sprintId: 's4',
@@ -332,7 +332,7 @@ describe('sprint facts', () => {
     const wrapper = await render(writing({ sprintId: 's4', sprintState: 'active' }))
     const facts = wrapper.get('[data-testid="retro-sprint-facts"]')
     expect(facts.get('[data-testid="retro-facts-provisional"]').text()).toBe(
-      'The sprint is still running. These facts are final when it completes.',
+      'The sprint is still running. Completed and carried-over work are recorded when it completes.',
     )
     const labels = facts.findAll('[data-testid="retro-fact"] dt').map((x) => x.text())
     expect(labels).toEqual(['Committed', 'Added mid-sprint', 'Removed mid-sprint', 'Cancelled'])
