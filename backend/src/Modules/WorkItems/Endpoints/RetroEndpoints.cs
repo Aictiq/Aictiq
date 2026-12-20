@@ -35,7 +35,7 @@ public static class RetroEndpoints
     }
 
     /// <summary>
-    /// Starts the sprint's retro with the caller as facilitator: 201 with the new board, or 200
+    /// Starts the sprint's retro with the caller, a person, as facilitator: 201 with the new board, or 200
     /// with the existing one when the sprint already has a retro, however close together two
     /// starts arrive. Only an active or completed sprint has something to look back on.
     /// </summary>
@@ -46,7 +46,7 @@ public static class RetroEndpoints
         if (sprint is null) return Results.NotFound();
         var team = await tenancy.Teams.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sprint.TeamId, ct);
         if (team is null || await access.RoleAsync(team.ProjectId, ct) is not { } role) return Results.NotFound();
-        if (await access.ParticipateRefusalAsync(http, team.ProjectId, role, ct) is { } refusal) return refusal;
+        if (await access.StartRefusalAsync(http, team.ProjectId, role, ct) is { } refusal) return refusal;
         if (await ExistingAsync(db, sprintId, ct) is { } existing) return Results.Ok(await board.BuildAsync(existing, user.UserId, ct));
         if (sprint.State is not (SprintState.Active or SprintState.Completed))
             return Results.Problem(title: "The sprint has not started.", detail: "A retrospective starts from an active or completed sprint.",

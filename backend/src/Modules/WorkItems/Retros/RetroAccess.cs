@@ -54,6 +54,17 @@ public sealed class RetroAccess(WorkItemsDbContext db, TenancyDbContext tenancy,
         return await SprintEndpoints.WriteRefusalAsync(http, tenancy, projectId, ct);
     }
 
+    /// <summary>
+    /// Starting a retro: a person who can take part. An agent gets 403, since whoever starts a
+    /// retro becomes its facilitator, and that is a meeting role (see <see cref="MayFacilitateAsync"/>).
+    /// </summary>
+    public async Task<IResult?> StartRefusalAsync(HttpContext http, Guid projectId, ProjectRole role, CancellationToken ct)
+    {
+        if (user.IsAgent || (user.UserId is { } userId && await agents.FindAsync(userId, ct) is not null))
+            return Forbidden("An agent cannot start a retrospective: whoever starts one facilitates it.");
+        return await ParticipateRefusalAsync(http, projectId, role, ct);
+    }
+
     /// <summary>The facilitator's controls: 403 for anyone else, then 409 when the project is read-only.</summary>
     public async Task<IResult?> FacilitateRefusalAsync(HttpContext http, VisibleRetro visible, CancellationToken ct)
     {

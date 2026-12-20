@@ -224,7 +224,8 @@ organization is read-only).
 | `POST` | `/api/v1/orgs/{slug}/retros/{retroId}/facilitator` | `{ userId, version }`: hands the facilitator role on. Returns the board. |
 
 **Who may do what.** Starting a retro needs a project Member, as creating an item does; a
-Guest gets `403`. The person who starts it is its facilitator. The facilitator, a project
+Guest gets `403`. The person who starts it is its facilitator, so an agent cannot start one
+(`403`). The facilitator, a project
 Admin or the team's lead can hand the role on, in any phase; anyone else gets `403`. The new
 facilitator must be a person (not an agent) who is a Member of the project, or the request is
 a `422`. A stale `version` is a `409`.

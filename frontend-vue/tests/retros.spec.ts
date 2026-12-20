@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
+import { getSubscription } from '@/api/billing'
 import { getProject } from '@/api/projects'
 import { getRetro, listRetros, startRetro, type RetroBoard, type RetroSummary } from '@/api/retros'
 import { RETRO_THROTTLE_MS, useProjectRealtime } from '@/composables/useProjectRealtime'
@@ -28,6 +29,10 @@ vi.mock('@/api/retros', async (importOriginal) => ({
   getRetro: vi.fn(),
   listRetros: vi.fn(),
   startRetro: vi.fn(),
+}))
+vi.mock('@/api/billing', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/billing')>()),
+  getSubscription: vi.fn(),
 }))
 vi.mock('@/api/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/projects')>()),
@@ -159,17 +164,35 @@ describe('retro.changed', () => {
 })
 
 describe('the retro page', () => {
-  async function render() {
+  async function render(teamId = 't1') {
+    const appRouter = router()
+    await appRouter.push(`/o/acme/p/WEB/teams/${teamId}/retros/r1`)
     const wrapper = mount(RetroView, {
-      props: { slug: 'acme', projectKey: 'WEB', teamId: 't1', retroId: 'r1' },
+      props: { slug: 'acme', projectKey: 'WEB', teamId, retroId: 'r1' },
       global: {
-        plugins: [router(), [VueQueryPlugin, { queryClient: client }]],
+        plugins: [appRouter, [VueQueryPlugin, { queryClient: client }]],
         stubs: { AppShell: { template: '<div><slot /></div>' } },
       },
     })
     await flushPromises()
-    return wrapper
+    return Object.assign(wrapper, { appRouter })
   }
+
+  it('moves a link that names the wrong team to the retro’s own address', async () => {
+    vi.mocked(getRetro).mockResolvedValue(board({ teamId: 't2' }))
+    const wrapper = await render('t1')
+
+    expect(wrapper.appRouter.currentRoute.value.path).toBe('/o/acme/p/WEB/teams/t2/retros/r1')
+    wrapper.unmount()
+  })
+
+  it('stays put on the retro’s own address', async () => {
+    vi.mocked(getRetro).mockResolvedValue(board())
+    const wrapper = await render('t1')
+
+    expect(wrapper.appRouter.currentRoute.value.path).toBe('/o/acme/p/WEB/teams/t1/retros/r1')
+    wrapper.unmount()
+  })
 
   it('shows the sprint, the phase and the facilitator, and offers the hand-off it is allowed', async () => {
     vi.mocked(getRetro).mockResolvedValue(board())
@@ -214,8 +237,9 @@ describe('the retro page', () => {
 })
 
 describe('sprint screens and their retros', () => {
-  async function harness(role: 'admin' | 'member' | 'guest', isArchived = false) {
+  async function harness(role: 'admin' | 'member' | 'guest', isArchived = false, readOnly = false) {
     vi.mocked(getProject).mockResolvedValue({ role, isArchived } as never)
+    vi.mocked(getSubscription).mockResolvedValue({ readOnly } as never)
     vi.mocked(listRetros).mockResolvedValue([summary])
     const appRouter = router()
     let api!: ReturnType<typeof useSprintRetros>
@@ -246,6 +270,13 @@ describe('sprint screens and their retros', () => {
     ['member', true],
   ] as const)('offers no start to a %s (project archived: %s)', async (role, isArchived) => {
     const { api, wrapper } = await harness(role, isArchived)
+
+    expect(api.mayStart({ id: 's-done', state: 'completed' })).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('offers no start while the organization is read-only', async () => {
+    const { api, wrapper } = await harness('admin', false, true)
 
     expect(api.mayStart({ id: 's-done', state: 'completed' })).toBe(false)
     wrapper.unmount()

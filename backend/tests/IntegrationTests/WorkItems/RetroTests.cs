@@ -8,6 +8,8 @@ using Aictiq.Modules.WorkItems.Endpoints;
 using Aictiq.Modules.WorkItems.Retros;
 using Aictiq.SharedKernel.Authorization;
 using Aictiq.SharedKernel.Contracts;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Aictiq.IntegrationTests.WorkItems;
@@ -203,6 +205,29 @@ public sealed class RetroTests(PostgresFixture postgres, GarageFixture garage) :
     }
 
     [Fact]
+    public async Task an_agent_cannot_start_a_retro_because_it_would_facilitate_it()
+    {
+        var team = await DefaultTeamAsync();
+        var sprint = await StartedSprintAsync(team.Id, new DateOnly(2040, 1, 1));
+        var created = await Client.PostAsJsonAsync($"{Org}/agents", new CreateAgentRequest("retro-starter", [Project.Id]), ApiTestContext.Json, CancellationToken);
+        created.EnsureSuccessStatusCode();
+        var agentId = (await created.Content.ReadFromJsonAsync<AgentView>(ApiTestContext.Json, CancellationToken))!.UserId;
+        var issued = await Client.PostAsJsonAsync($"{Org}/agents/{agentId}/tokens", new CreateAgentTokenRequest("ci", [Scopes.Read, Scopes.Write], null),
+            ApiTestContext.Json, CancellationToken);
+        issued.EnsureSuccessStatusCode();
+        using var agent = Context.Factory.CreateClient();
+        agent.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
+            (await issued.Content.ReadFromJsonAsync<AgentTokenIssued>(ApiTestContext.Json, CancellationToken))!.Secret);
+
+        var refused = await agent.PostAsJsonAsync($"{Org}/sprints/{sprint.Id}/retro", new StartRetroRequest(), ApiTestContext.Json, CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(0L, (long)(await ScalarAsync("SELECT count(*) FROM work.retros WHERE sprint_id = @id", sprint.Id))!);
+        // It still reads the team's retros, like any project member.
+        Assert.Equal(HttpStatusCode.OK, (await agent.GetAsync($"{Org}/teams/{team.Id}/retros", CancellationToken)).StatusCode);
+    }
+
+    [Fact]
     public async Task retros_are_under_forced_row_level_security()
     {
         // Every retro table, including the ones later stories add, so none ships without it.
@@ -269,5 +294,63 @@ public sealed class RetroTests(PostgresFixture postgres, GarageFixture garage) :
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue("id", id);
         return await command.ExecuteScalarAsync(CancellationToken);
+    }
+}
+
+/// <summary>
+/// A read-only organization (a lapsed payment, an ended evaluation) keeps its retros readable
+/// and refuses to start one, like every other project write. The billing state is replaced
+/// here: what makes an organization read-only is Billing's own tests' business.
+/// </summary>
+[Trait("Category", "Planning")]
+public sealed class RetroReadOnlyOrganizationTests(PostgresFixture postgres, GarageFixture garage) : WorkItemsTestBase(postgres, garage)
+{
+    private const string Org = "/api/v1/orgs/work-items";
+    private readonly SwitchableBillingState _billing = new();
+
+    protected override Action<IServiceCollection>? ConfigureServices =>
+        services => services.Replace(ServiceDescriptor.Singleton<IOrganizationBillingState>(_billing));
+
+    [Fact]
+    public async Task a_read_only_organization_refuses_a_start_and_still_shows_its_retros()
+    {
+        var team = (await Client.GetFromJsonAsync<List<TeamView>>($"{Org}/projects/{Project.Key}/teams/", ApiTestContext.Json, CancellationToken))!.Single(x => x.IsDefault);
+        var first = await StartedSprintAsync(team.Id, new DateOnly(2040, 1, 1));
+        var started = await Client.PostAsync($"{Org}/sprints/{first.Id}/retro", null, CancellationToken);
+        started.EnsureSuccessStatusCode();
+        var retro = (await started.Content.ReadFromJsonAsync<RetroBoardView>(ApiTestContext.Json, CancellationToken))!;
+        (await Client.PostAsJsonAsync($"{Org}/sprints/{first.Id}/complete",
+            new CompleteSprintRequest(null, MoveUnfinishedToBacklog: true), ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        var second = await StartedSprintAsync(team.Id, new DateOnly(2040, 2, 1));
+
+        _billing.ReadOnly.Add(Organization.Id);
+
+        var refused = await Client.PostAsync($"{Org}/sprints/{second.Id}/retro", null, CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("org-read-only", await refused.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
+        var read = (await Client.GetFromJsonAsync<RetroBoardView>($"{Org}/retros/{retro.Id}", ApiTestContext.Json, CancellationToken))!;
+        Assert.Equal(new RetroViewerView(false, true, false, RetroReadOnlyReason.OrgReadOnly), read.Viewer);
+        Assert.Single((await Client.GetFromJsonAsync<List<RetroSummaryView>>($"{Org}/teams/{team.Id}/retros", ApiTestContext.Json, CancellationToken))!);
+    }
+
+    private async Task<SprintView> StartedSprintAsync(Guid teamId, DateOnly startsOn)
+    {
+        var response = await Client.PostAsJsonAsync($"{Org}/teams/{teamId}/sprints",
+            new CreateSprintRequest("Sprint", null, startsOn, startsOn.AddDays(14)), ApiTestContext.Json, CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(CancellationToken));
+        var sprint = (await response.Content.ReadFromJsonAsync<SprintView>(ApiTestContext.Json, CancellationToken))!;
+        (await Client.PostAsync($"{Org}/sprints/{sprint.Id}/start", null, CancellationToken)).EnsureSuccessStatusCode();
+        return sprint;
+    }
+
+    private sealed class SwitchableBillingState : IOrganizationBillingState
+    {
+        public System.Collections.Concurrent.ConcurrentBag<Guid> ReadOnly { get; } = [];
+
+        public Task<bool> IsReadOnlyAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ReadOnly.Contains(organizationId));
+
+        public Task<string?> GetEntitledPlanAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
     }
 }

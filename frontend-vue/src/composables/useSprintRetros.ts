@@ -2,6 +2,7 @@ import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
 
+import { getSubscription } from '@/api/billing'
 import { getProject, hasProjectRole } from '@/api/projects'
 import { listRetros, retrosKey, startRetro, type RetroSummary } from '@/api/retros'
 import type { Sprint } from '@/api/sprints'
@@ -12,6 +13,7 @@ import { retroPath } from '@/router/paths'
  * A sprint screen's link to its retros. The team's retro list is read once and maps each
  * sprint to its retro, so the sprint API stays as it is. Starting one is offered to whoever
  * may write in the project, on an active or completed sprint without a retro, and opens it.
+ * Not while the project is archived or the organization read-only: the API would refuse.
  */
 export function useSprintRetros(
   slug: MaybeRefOrGetter<string>,
@@ -32,10 +34,18 @@ export function useSprintRetros(
     queryKey: computed(() => [toValue(slug), toValue(projectKey), 'project']),
     queryFn: () => getProject(toValue(slug), toValue(projectKey)),
   })
+  // The shell's payment banner reads the same query, so this costs no extra request.
+  const subscription = useQuery({
+    queryKey: computed(() => ['billing-subscription', toValue(slug)]),
+    queryFn: () => getSubscription(toValue(slug)),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
   const canStart = computed(
     () =>
       hasProjectRole(project.data.value?.role, 'member') &&
-      project.data.value?.isArchived === false,
+      project.data.value?.isArchived === false &&
+      subscription.data.value?.readOnly !== true,
   )
   const bySprint = computed(
     () => new Map((retros.data.value ?? []).map((retro) => [retro.sprintId, retro])),

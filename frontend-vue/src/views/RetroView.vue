@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { UserRoundCog } from '@lucide/vue'
+import { useRouter } from 'vue-router'
 
 import { avatarUrl } from '@/api/profile'
 import {
@@ -17,8 +18,8 @@ import RetroFacilitatorDialog from '@/components/retros/RetroFacilitatorDialog.v
 import AppShell from '@/components/shell/AppShell.vue'
 import UiPageState from '@/components/UiPageState.vue'
 import { useProjectRealtime } from '@/composables/useProjectRealtime'
+import { retroPath, teamPath } from '@/router/paths'
 import { ApiError } from '@/utils/api'
-import { teamPath } from '@/router/paths'
 
 /**
  * One sprint's retrospective. Every control here follows `retro.viewer`, which the server
@@ -26,6 +27,7 @@ import { teamPath } from '@/router/paths'
  */
 const props = defineProps<{ slug: string; projectKey: string; teamId: string; retroId: string }>()
 const client = useQueryClient()
+const router = useRouter()
 // Another person's change (a phase, a hand-off, a card) refetches the board within a second.
 useProjectRealtime(
   () => props.slug,
@@ -38,6 +40,12 @@ const query = useQuery({
   queryFn: () => getRetro(props.slug, props.retroId),
 })
 const retro = computed(() => query.data.value ?? null)
+// A link can name the wrong team or project (the retro's id is what finds it): move to the
+// retro's own address, so the rail, the breadcrumbs and the realtime group are its project's.
+watch(retro, (board) => {
+  if (board && (board.teamId !== props.teamId || board.projectKey !== props.projectKey))
+    void router.replace(retroPath(props.slug, board.projectKey, board.teamId, board.id))
+})
 const notFound = computed(
   () => query.error.value instanceof ApiError && query.error.value.status === 404,
 )

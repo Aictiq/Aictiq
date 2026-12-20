@@ -6,7 +6,7 @@ and what to change. Each sprint has at most one.
 ## Start a retro
 
 Once a sprint has started, anyone who can work in the project (a project Member or above)
-can start its retro:
+can start its retro. Agents cannot, since whoever starts a retro facilitates it:
 
 - on the sprint's page, with **Start retro**;
 - on the team's **Sprints** list, with **Start retro** on the sprint.
