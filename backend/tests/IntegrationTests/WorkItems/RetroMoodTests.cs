@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Aictiq.IntegrationTests.Storage;
+using Aictiq.Modules.Tenancy.Domain;
 using Aictiq.Modules.Tenancy.Endpoints;
 using Aictiq.Modules.WorkItems.Domain;
 using Aictiq.Modules.WorkItems.Endpoints;
@@ -26,12 +27,17 @@ public sealed class RetroMoodTests(PostgresFixture postgres, GarageFixture garag
 {
     private const string Org = "/api/v1/orgs/work-items";
     private readonly RecordingPublisher _realtime = new();
+    private readonly SwitchableBillingState _billing = new();
 
     /// <summary>Requests run as the RLS-bound app role; the raw SQL here uses the admin connection.</summary>
     protected override bool AppRole => true;
 
     protected override Action<IServiceCollection>? ConfigureServices =>
-        services => services.Replace(ServiceDescriptor.Singleton<IRealtimePublisher>(_realtime));
+        services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IRealtimePublisher>(_realtime));
+            services.Replace(ServiceDescriptor.Singleton<IOrganizationBillingState>(_billing));
+        };
 
     /// <summary>Every property a mood response has; a new one has to be added here on purpose.</summary>
     private static readonly string[] MoodFields = ["average", "distribution", "enabled", "minVoters", "myVoteCast", "open", "voters"];
@@ -216,7 +222,50 @@ public sealed class RetroMoodTests(PostgresFixture postgres, GarageFixture garag
         Assert.Equal(HttpStatusCode.OK, (await ScoreAsync(alice.Client, retro.Id, 4)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await ScoreAsync(alice.Client, retro.Id, 3)).StatusCode);
 
-        Assert.Empty(_realtime.Drain());
+        // Nothing at all, not only no retro.changed.
+        Assert.Empty(_realtime.All());
+    }
+
+    [Fact]
+    public async Task a_project_guest_who_is_an_organization_member_cannot_score()
+    {
+        var retro = await RetroWithMoodCheckAsync();
+        var grace = await JoinAsync(OrgRole.Member, "Grace");
+        (await Client.PutAsJsonAsync($"{Org}/projects/{Project.Key}/members/{grace.Id}", new UpdateProjectMemberRequest(ProjectRole.Guest),
+            ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+        // Private, so the explicit Guest role is Grace's effective one: in a project the whole
+        // organization sees, an organization Member stays a project Member whatever role is set.
+        var project = (await Client.GetFromJsonAsync<ProjectView>($"{Org}/projects/{Project.Key}", ApiTestContext.Json, CancellationToken))!;
+        (await Client.PatchAsJsonAsync($"{Org}/projects/{Project.Key}", new UpdateProjectRequest(null, null, ProjectVisibility.Private, null, null, project.Version),
+            ApiTestContext.Json, CancellationToken)).EnsureSuccessStatusCode();
+
+        // The organization role passes the route; the project role is what refuses.
+        Assert.Equal(HttpStatusCode.OK, (await grace.Client.GetAsync($"{Org}/retros/{retro.Id}/mood", CancellationToken)).StatusCode);
+        var refused = await ScoreAsync(grace.Client, retro.Id, 4);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Contains("insufficient-role", await refused.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(0L, (long)(await ScalarAsync("SELECT count(*) FROM work.retro_moods WHERE retro_id = @id", retro.Id))!);
+    }
+
+    [Fact]
+    public async Task an_archived_project_or_a_read_only_organization_takes_no_score_and_still_shows_the_check()
+    {
+        var retro = await RetroWithMoodCheckAsync();
+
+        _billing.ReadOnly.Add(Organization.Id);
+        var readOnly = await ScoreAsync(Client, retro.Id, 4);
+        Assert.Equal(HttpStatusCode.Conflict, readOnly.StatusCode);
+        Assert.Contains("org-read-only", await readOnly.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
+        Assert.True((await GetMoodAsync(Client, retro.Id)).GetProperty("enabled").GetBoolean());
+        _billing.ReadOnly.Clear();
+
+        (await Client.PostAsync($"{Org}/projects/{Project.Key}/archive", null, CancellationToken)).EnsureSuccessStatusCode();
+        var archived = await ScoreAsync(Client, retro.Id, 4);
+        Assert.Equal(HttpStatusCode.Conflict, archived.StatusCode);
+        Assert.Contains("project-archived", await archived.Content.ReadAsStringAsync(CancellationToken), StringComparison.Ordinal);
+        Assert.True((await GetMoodAsync(Client, retro.Id)).GetProperty("enabled").GetBoolean());
+
+        Assert.Equal(0L, (long)(await ScalarAsync("SELECT count(*) FROM work.retro_moods WHERE retro_id = @id", retro.Id))!);
     }
 
     [Fact]
@@ -368,6 +417,9 @@ public sealed class RetroMoodTests(PostgresFixture postgres, GarageFixture garag
             return Task.CompletedTask;
         }
 
+        /// <summary>Every push since the last clear, whatever its name.</summary>
+        public List<Push> All() => [.. _pushes];
+
         /// <summary>The <c>retro.changed</c> pushes since the last drain.</summary>
         public List<Push> Drain()
         {
@@ -377,5 +429,16 @@ public sealed class RetroMoodTests(PostgresFixture postgres, GarageFixture garag
         }
 
         public void Clear() => _pushes.Clear();
+    }
+
+    private sealed class SwitchableBillingState : IOrganizationBillingState
+    {
+        public ConcurrentBag<Guid> ReadOnly { get; } = [];
+
+        public Task<bool> IsReadOnlyAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ReadOnly.Contains(organizationId));
+
+        public Task<string?> GetEntitledPlanAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
     }
 }

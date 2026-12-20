@@ -50,11 +50,14 @@ public static class RetroMoodEndpoints
     private static async Task<IResult> Set(Guid retroId, HttpContext http, SetRetroMoodRequest request, WorkItemsDbContext db,
         RetroAccess access, RetroReadModel board, ICurrentUser user, IAgentIdentities agents, CancellationToken ct)
     {
-        if (await access.ParticipationRefusalAsync(http, retroId, ct) is { } refusal) return refusal;
+        // RetroAccess's order: 404 unseen, then 403 (an agent, or below Member), then 409 read-only.
+        // Asked before the transaction, which would otherwise hold a connection while it waits.
+        if (await access.FindAsync(retroId, track: false, ct) is not { } visible) return Results.NotFound();
         var userId = user.UserId!;
         if (user.IsAgent || await agents.FindAsync(userId, ct) is not null)
             return Results.Problem(title: "Insufficient permissions.", detail: "An agent has no mood to score: the mood check is for the people in the retrospective.",
                 type: ProblemTypes.InsufficientRole, statusCode: StatusCodes.Status403Forbidden);
+        if (await access.ParticipateRefusalAsync(http, visible.Retro.ProjectId, visible.Role, ct) is { } refusal) return refusal;
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (await access.LockAsync(retroId, exclusive: false, ct) is not { } retro) return Results.NotFound();
@@ -66,7 +69,8 @@ public static class RetroMoodEndpoints
         if (request.Score is < RetroMood.MinScore or > RetroMood.MaxScore)
             return RetroEndpoints.Invalid("score", $"A score is {RetroMood.MinScore} to {RetroMood.MaxScore}.");
 
-        // A random (v4) id, as RetroMood.Create gives one: a v7 id would say when someone scored.
+        // A random (v4) id, drawn by the database, never the entity's inherited time-ordered one:
+        // a v7 id would say when someone scored.
         // The retro row is not updated here: the trigger holds its share lock, and two voters
         // upgrading it would deadlock.
         await db.Database.ExecuteSqlAsync($"""
