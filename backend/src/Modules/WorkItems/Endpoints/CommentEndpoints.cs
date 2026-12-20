@@ -74,7 +74,7 @@ public static class CommentEndpoints
         return Results.Ok(new PagedResult<CommentView>(await ViewsAsync(db, directory, user.UserId!, comments, ct, canReact), Math.Max(page, 1), take, total));
     }
 
-    private static async Task<IResult> Create(string itemKey, CreateCommentRequest request, WorkItemsDbContext db,
+    private static async Task<IResult> Create(string orgSlug, string itemKey, CreateCommentRequest request, WorkItemsDbContext db,
         IProjectAccess access, ICurrentUser user, IUserDirectory directory, ICurrentTenant tenant, TimeProvider clock,
         ILinkedUploads linkedUploads, CancellationToken ct)
     {
@@ -107,7 +107,7 @@ public static class CommentEndpoints
             await ItemWatcherRules.AddAsync(db, item, mentionedUserId, ItemWatchReason.Mentioned, now, ct);
         await db.SaveChangesAsync(ct);
         var warnings = await linkedUploads.CommitAsync(uploads, user.UserId!, new LinkedUploadOwner(CommentId: comment.Id), ct);
-        return Results.Created($"/api/v1/orgs/{item.OrganizationId}/items/{item.Key}/comments/{comment.Id}", (await ViewsAsync(db, directory, user.UserId!, [comment], ct))[0]
+        return Results.Created($"/api/v1/orgs/{orgSlug}/items/{item.Key}/comments/{comment.Id}", (await ViewsAsync(db, directory, user.UserId!, [comment], ct))[0]
             with { AmbiguousMentions = ambiguous, AttachmentWarnings = warnings.Count > 0 ? warnings : null });
     }
 

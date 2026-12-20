@@ -59,7 +59,7 @@ aictiq item claim ACME-123 / aictiq item release ACME-123 / aictiq item heartbea
 aictiq item comment ACME-123 -m "starting"
 aictiq item comment ACME-123 --body-file proof.md --attachment <id> [<id>...]  # attach pending uploads
 aictiq item subtask ACME-123 --title "Write docs" --estimate 3
-aictiq item link ACME-123 --pr https://github.com/o/r/pull/7
+aictiq item link ACME-123 https://example.com/spec   # or --pr https://github.com/o/r/pull/7
 aictiq item branch ACME-123            # prints acme-123-short-slug
 
 aictiq board view ACME-123             # the item's team board: columns, their states, WIP, card counts

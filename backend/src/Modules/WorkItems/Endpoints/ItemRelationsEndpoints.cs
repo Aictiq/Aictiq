@@ -122,7 +122,7 @@ public static class ItemRelationsEndpoints
         return Results.Ok(links.Select(ToView).ToList());
     }
 
-    private static async Task<IResult> CreateLink(string itemKey, CreateItemLinkRequest request, WorkItemsDbContext db, IProjectAccess access, ICurrentUser user, Aictiq.SharedKernel.Tenancy.ICurrentTenant tenant, LinkPreviewFetcher previews, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> CreateLink(string orgSlug, string itemKey, CreateItemLinkRequest request, WorkItemsDbContext db, IProjectAccess access, ICurrentUser user, Aictiq.SharedKernel.Tenancy.ICurrentTenant tenant, LinkPreviewFetcher previews, TimeProvider clock, CancellationToken ct)
     {
         var item = await WorkItemEndpoints.FindWritable(db, access, user, itemKey, ct);
         if (item is null) return Results.NotFound();
@@ -150,7 +150,7 @@ public static class ItemRelationsEndpoints
             if (concurrent is not null) return Results.Ok(ToView(concurrent));
             throw;
         }
-        return Results.Created($"/api/v1/orgs/{item.OrganizationId}/items/{item.Key}/links/{link.Id}", ToView(link));
+        return Results.Created($"/api/v1/orgs/{orgSlug}/items/{item.Key}/links/{link.Id}", ToView(link));
     }
 
     private static async Task<IResult> DeleteLink(string itemKey, Guid linkId, WorkItemsDbContext db, IProjectAccess access, ICurrentUser user, CancellationToken ct)
@@ -191,11 +191,18 @@ public sealed record LinkPreview(string? Title, string? FaviconUrl);
 /// <summary>Small, deliberately non-browser page fetcher. It accepts only HTTP(S), rejects
 /// private/reserved address space before connecting, does not follow redirects, and caps a
 /// preview request at three seconds.</summary>
-public sealed class LinkPreviewFetcher(IHttpClientFactory clients)
+public sealed partial class LinkPreviewFetcher(IHttpClientFactory clients)
 {
     private const int MaxPageBytes = 256 * 1024;
-    private static readonly Regex Title = new("<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
-    private static readonly Regex Icon = new("<link[^>]+(?:rel=[\"'][^\"']*(?:icon|shortcut icon)[^\"']*[\"'])[^>]*href=[\"'](?<href>[^\"']+)[\"']|<link[^>]+href=[\"'](?<href2>[^\"']+)[\"'][^>]*rel=[\"'][^\"']*(?:icon|shortcut icon)[^\"']*[\"'])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // Source-generated, so a pattern that does not parse fails the build rather than the
+    // first link anyone adds.
+    [GeneratedRegex("<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex Title();
+
+    // A <link> whose rel names an icon, with rel either before or after href.
+    [GeneratedRegex("<link[^>]+rel=[\"'][^\"']*icon[^\"']*[\"'][^>]*href=[\"'](?<href>[^\"']+)[\"']|<link[^>]+href=[\"'](?<href2>[^\"']+)[\"'][^>]*rel=[\"'][^\"']*icon[^\"']*[\"']", RegexOptions.IgnoreCase)]
+    private static partial Regex Icon();
 
     public static bool TryParsePublicUrl(string? value, out Uri? url, out string? error)
     {
@@ -227,15 +234,21 @@ public sealed class LinkPreviewFetcher(IHttpClientFactory clients)
                 if (read == 0) break;
                 offset += read;
             }
-            var html = System.Text.Encoding.UTF8.GetString(bytes, 0, offset);
-            var title = Title.Match(html) is { Success: true } titleMatch ? WebUtility.HtmlDecode(titleMatch.Groups[1].Value).Trim() : null;
-            if (title?.Length > 500) title = title[..500];
-            var icon = Icon.Match(html);
-            var favicon = icon.Success ? icon.Groups["href"].Success ? icon.Groups["href"].Value : icon.Groups["href2"].Value : null;
-            return new(title, Uri.TryCreate(url, favicon, out var absoluteIcon) && absoluteIcon.Scheme is "http" or "https" ? absoluteIcon.AbsoluteUri : null);
+            return Parse(url, System.Text.Encoding.UTF8.GetString(bytes, 0, offset));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new(null, null); }
         catch (HttpRequestException) { return new(null, null); }
+    }
+
+    /// <summary>The page's title and favicon, the icon resolved against the page's own URL.</summary>
+    public static LinkPreview Parse(Uri page, string html)
+    {
+        var title = Title().Match(html) is { Success: true } titleMatch ? WebUtility.HtmlDecode(titleMatch.Groups[1].Value).Trim() : null;
+        if (title?.Length > 500) title = title[..500];
+        if (title?.Length == 0) title = null;
+        var icon = Icon().Match(html);
+        var favicon = icon.Success ? icon.Groups["href"].Success ? icon.Groups["href"].Value : icon.Groups["href2"].Value : null;
+        return new(title, Uri.TryCreate(page, WebUtility.HtmlDecode(favicon), out var absoluteIcon) && absoluteIcon.Scheme is "http" or "https" ? absoluteIcon.AbsoluteUri : null);
     }
 
     private static bool IsPublic(IPAddress address) => PublicNetworkGuard.IsPublic(address);

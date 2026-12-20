@@ -614,12 +614,20 @@ export function itemCommand(globals: () => GlobalOptions): Command {
     .command('link')
     .description('Attach an external link to an item')
     .argument('<key>', 'Item key, e.g. ACME-123')
-    .option('--url <url>', 'Any public URL')
-    .option('--pr <url>', 'Pull request URL (an alias for --url)')
-    .action(async (key: string, options: { url?: string; pr?: string }) => {
+    // The link is an argument, not --url: the root command's --url is the instance address,
+    // and commander hands it to the root wherever it appears on the line.
+    .argument('[url]', 'Any public URL')
+    .option('--pr <url>', 'Pull request URL (the same as passing it as the argument)')
+    .action(async (key: string, linkUrl: string | undefined, options: { pr?: string }) => {
+      const url = linkUrl ?? options.pr
+      if (!url)
+        throw new CliError(
+          'Pass the link: aictiq item link <key> <url>, or --pr <url>. (--url sets the Aictiq instance address.)',
+          ExitCode.Validation,
+        )
+      if (linkUrl && options.pr && linkUrl !== options.pr)
+        throw new CliError('Pass one link: the argument or --pr, not both.', ExitCode.Validation)
       const ctx = createContext(globals())
-      const url = options.url ?? options.pr
-      if (!url) throw new CliError('Pass --url <url> or --pr <url>.', ExitCode.Validation)
       const link = await ctx.client.request<
         ItemLinkView,
         '/api/v1/orgs/{orgSlug}/items/{itemKey}/links',
