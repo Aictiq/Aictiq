@@ -17,7 +17,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219165919_OutboxNotifyOnInsert";
+    public override string LastMigrationId => "20261220092041_OutboxRetryBackoff";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -476,6 +476,10 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("LastError")
                     .HasColumnType("text")
                     .HasColumnName("last_error");
+
+                b.Property<DateTimeOffset?>("NextAttemptAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_attempt_at");
 
                 b.Property<DateTimeOffset>("OccurredAt")
                     .HasColumnType("timestamp with time zone")

@@ -22,7 +22,9 @@ namespace Aictiq.SharedKernel.Outbox;
 /// database enforces rather than a check in the handler. See NoteCreatedHandler and
 /// ux_note_activities_note_id_type for the reference pattern.
 ///
-/// A message that fails <see cref="MaxAttempts"/> times is dead-lettered: it stops being
+/// A failed message waits before its next attempt: <see cref="FirstRetryDelay"/>, doubling
+/// each time up to <see cref="MaxRetryDelay"/>, stored in next_attempt_at so every instance
+/// honours it. A message that fails <see cref="MaxAttempts"/> times is dead-lettered: it stops being
 /// retried, increments the outbox.messages.dead_lettered counter, logs at Critical, and
 /// turns /health/ready Degraded via <see cref="OutboxHealthCheck"/>. Nothing is dropped
 /// silently.
@@ -45,14 +47,14 @@ public sealed class OutboxProcessor(
 
     private const int BatchSize = 50;
     private const int MaxAttempts = 10;
+    /// <summary>The wait after the first failure. Ten attempts span about 13 minutes.</summary>
+    public static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
 
     private static readonly Meter Meter = new(MeterName);
 
     private readonly SemaphoreSlim _wake = new(0, 1);
-    // A failed message is retried by the next batch. Wake-ups must not shorten that retry
-    // interval, or a busy instance would burn a transient failure's attempts in a second.
-    private bool _failedInLastBatch;
 
     private static readonly Counter<long> DeadLettered = Meter.CreateCounter<long>(
         "outbox.messages.dead_lettered",
@@ -93,8 +95,9 @@ public sealed class OutboxProcessor(
             {
                 try
                 {
-                    if (_failedInLastBatch) await Task.Delay(PollInterval, stoppingToken);
-                    else await _wake.WaitAsync(PollInterval, stoppingToken);
+                    // A message waiting out its retry delay is not claimable, so a wake-up
+                    // cannot shorten that delay; the poll picks it up once it is due.
+                    await _wake.WaitAsync(PollInterval, stoppingToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -145,11 +148,11 @@ public sealed class OutboxProcessor(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         var batch = new List<(Guid Id, string Type, string Payload)>();
-        _failedInLastBatch = false;
         await using (var select = new NpgsqlCommand(
             $"""
              SELECT id, type, payload FROM shared.outbox_messages
              WHERE processed_at IS NULL AND dead_lettered_at IS NULL
+               AND (next_attempt_at IS NULL OR next_attempt_at <= now())
              ORDER BY occurred_at
              LIMIT {BatchSize}
              FOR UPDATE SKIP LOCKED
@@ -188,22 +191,25 @@ public sealed class OutboxProcessor(
             catch (Exception ex)
             {
                 Failed.Add(1, new KeyValuePair<string, object?>("event.type", typeName));
-                _failedInLastBatch = true;
 
                 // The attempt counter is incremented and evaluated in one statement, so
-                // dead-lettering can't be lost to a race between two processor instances.
+                // dead-lettering can't be lost to a race between two processor instances. The
+                // delay doubles per failure (attempts is the value before this one).
                 await using var markFailed = new NpgsqlCommand(
                     """
                     UPDATE shared.outbox_messages
                     SET attempts = attempts + 1,
                         last_error = @error,
-                        dead_lettered_at = CASE WHEN attempts + 1 >= @max THEN now() END
+                        dead_lettered_at = CASE WHEN attempts + 1 >= @max THEN now() END,
+                        next_attempt_at = now() + make_interval(secs => least(@first * power(2, least(attempts, 30)), @cap))
                     WHERE id = @id
                     RETURNING attempts, dead_lettered_at IS NOT NULL
                     """, connection, transaction);
                 markFailed.Parameters.AddWithValue("id", id);
                 markFailed.Parameters.AddWithValue("error", ex.Message);
                 markFailed.Parameters.AddWithValue("max", MaxAttempts);
+                markFailed.Parameters.AddWithValue("first", FirstRetryDelay.TotalSeconds);
+                markFailed.Parameters.AddWithValue("cap", MaxRetryDelay.TotalSeconds);
 
                 var attempts = 0;
                 var deadLettered = false;

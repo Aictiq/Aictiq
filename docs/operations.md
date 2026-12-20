@@ -13,13 +13,16 @@ running it, not a service level offered to a customer; no Aictiq plan carries an
 Run the observability profile with `docker compose --profile observability up -d`.
 Grafana is available on `http://127.0.0.1:3000`; change `GRAFANA_ADMIN_PASSWORD` before
 exposing it. The dashboard covers request latency, outbox delivery/dead letters, MCP calls
-and email failures. A dead letter requires investigating its logged exception before a
+and email failures. A failed outbox message is retried after 2 s, then after a delay that
+doubles each time up to 5 minutes, and is dead-lettered on its tenth failure, about 13
+minutes after the first. A dead letter requires investigating its logged exception before a
 retry; outbox rows are intentionally retained rather than discarded.
 
 Page an operator for any dead letter, outbox lag over five minutes, more than ten stale
 claims, or an automatically disabled webhook. First check Workers health and the affected
 relay/webhook logs, then correct the dependency before redriving. Never repeatedly redrive
-a message whose handler is deterministically failing.
+a message whose handler is deterministically failing. To redrive an outbox message, set its
+`dead_lettered_at` and `next_attempt_at` to null and `attempts` to 0.
 
 Billing (SaaS only) is described in `billing.md`. Page on a dead-lettered
 `OrganizationBillingChanged` or `OrganizationMemberAdded` message, or on a nightly

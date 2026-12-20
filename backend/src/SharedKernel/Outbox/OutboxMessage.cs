@@ -14,6 +14,13 @@ public sealed class OutboxMessage
     public string? LastError { get; set; }
 
     /// <summary>
+    /// After a failed attempt, the earliest time <see cref="OutboxProcessor"/> may claim the
+    /// message again. Null until the first failure. Kept in the row, not in the processor,
+    /// so the spacing holds however many processors run and however full their batches are.
+    /// </summary>
+    public DateTimeOffset? NextAttemptAt { get; set; }
+
+    /// <summary>
     /// Set once the message has failed <see cref="OutboxProcessor"/>'s attempt budget.
     /// Dead-lettered rows are never retried; they are surfaced by the outbox health
     /// check and the outbox.messages.dead_lettered counter so they can't rot unnoticed.

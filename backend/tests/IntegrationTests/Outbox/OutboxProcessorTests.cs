@@ -46,6 +46,82 @@ public sealed class OutboxProcessorTests(PostgresFixture postgres) : IAsyncLifet
     }
 
     /// <summary>
+    /// The retry delay lives in the row, so a second processor, or the same one woken by an
+    /// unrelated commit, cannot burn a transient failure's attempts in a few seconds.
+    /// </summary>
+    [Fact]
+    public async Task a_failed_message_is_not_claimed_again_until_its_retry_delay_has_passed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var messageId = await EnqueueExplodingAsync(ct);
+        var first = _provider.GetRequiredService<OutboxProcessor>();
+        await first.ProcessPendingAsync(ct);
+
+        var (attempts, delay) = await RetryStateAsync(messageId, ct);
+        Assert.Equal(1, attempts);
+        Assert.InRange(delay.TotalSeconds, 0.5, OutboxProcessor.FirstRetryDelay.TotalSeconds + 0.5);
+
+        var second = ActivatorUtilities.CreateInstance<OutboxProcessor>(_provider);
+        await second.ProcessPendingAsync(ct);
+        await first.ProcessPendingAsync(ct);
+        Assert.Equal(1, (await RetryStateAsync(messageId, ct)).Attempts);
+
+        await MakeDueAsync(messageId, ct);
+        await second.ProcessPendingAsync(ct);
+        (attempts, delay) = await RetryStateAsync(messageId, ct);
+        Assert.Equal(2, attempts);
+        Assert.InRange(delay.TotalSeconds, OutboxProcessor.FirstRetryDelay.TotalSeconds * 2 - 0.5, OutboxProcessor.FirstRetryDelay.TotalSeconds * 2 + 0.5);
+    }
+
+    [Fact]
+    public async Task the_retry_delay_is_capped_and_the_last_attempt_still_dead_letters()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var messageId = await EnqueueExplodingAsync(ct);
+        await using (var command = _dataSource.CreateCommand("UPDATE shared.outbox_messages SET attempts = 8 WHERE id = @id"))
+        { command.Parameters.AddWithValue("id", messageId); await command.ExecuteNonQueryAsync(ct); }
+        var processor = _provider.GetRequiredService<OutboxProcessor>();
+
+        await processor.ProcessPendingAsync(ct);
+        var (attempts, delay) = await RetryStateAsync(messageId, ct);
+        Assert.Equal(9, attempts);
+        Assert.InRange(delay.TotalSeconds, OutboxProcessor.MaxRetryDelay.TotalSeconds - 1, OutboxProcessor.MaxRetryDelay.TotalSeconds + 1);
+
+        await MakeDueAsync(messageId, ct);
+        await processor.ProcessPendingAsync(ct);
+        await using var read = _dataSource.CreateCommand("SELECT dead_lettered_at IS NOT NULL FROM shared.outbox_messages WHERE id = @id");
+        read.Parameters.AddWithValue("id", messageId);
+        Assert.True((bool)(await read.ExecuteScalarAsync(ct))!);
+    }
+
+    private async Task<Guid> EnqueueExplodingAsync(CancellationToken ct)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkItemsDbContext>();
+        var message = OutboxMessage.From(new TestExplodingEvent("retry me"));
+        db.Set<OutboxMessage>().Add(message);
+        await db.SaveChangesAsync(ct);
+        return message.Id;
+    }
+
+    private async Task<(int Attempts, TimeSpan Delay)> RetryStateAsync(Guid id, CancellationToken ct)
+    {
+        await using var command = _dataSource.CreateCommand(
+            "SELECT attempts, extract(epoch FROM next_attempt_at - now())::float8 FROM shared.outbox_messages WHERE id = @id");
+        command.Parameters.AddWithValue("id", id);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        Assert.True(await reader.ReadAsync(ct));
+        return (reader.GetInt32(0), TimeSpan.FromSeconds(reader.GetDouble(1)));
+    }
+
+    private async Task MakeDueAsync(Guid id, CancellationToken ct)
+    {
+        await using var command = _dataSource.CreateCommand("UPDATE shared.outbox_messages SET next_attempt_at = now() - interval '1 second' WHERE id = @id");
+        command.Parameters.AddWithValue("id", id);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
     /// ItemChanged is an integration event: Workers handle it, not the API. Its realtime push
     /// has to leave that process over the NOTIFY channel the API listens on, or no item edit
     /// ever reaches an open board.
