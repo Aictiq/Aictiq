@@ -50,9 +50,10 @@ public sealed class RetroComment : TenantEntity
 /// </summary>
 /// <remarks>
 /// Who reacted is stored, for "reacted by me" and to take it back, and in an anonymous retro
-/// leaves the server only as a count. Random (v4) id; not <c>IAudited</c>, for the reason
-/// <see cref="Retro"/> gives. Written as one insert-or-nothing on its unique index, never through
-/// the change tracker.
+/// leaves the server only as a count. Not <c>IAudited</c>, for the reason <see cref="Retro"/>
+/// gives. Written as one insert-or-nothing on its unique index, never through the change
+/// tracker, with a random (v4) id from <c>gen_random_uuid()</c>: the base's time-ordered default
+/// would say when someone reacted.
 /// </remarks>
 public sealed class RetroReaction : TenantEntity
 {
@@ -61,14 +62,4 @@ public sealed class RetroReaction : TenantEntity
     public Guid? GroupId { get; init; }
     public required string UserId { get; init; }
     public required string Emoji { get; init; }
-
-    /// <summary>
-    /// A reaction with a random (v4) id: the base's time-ordered one would say when someone
-    /// reacted. The endpoint inserts with <c>gen_random_uuid()</c> for the same reason.
-    /// </summary>
-    public static RetroReaction Create(Retro retro, Guid? cardId, Guid? groupId, string userId, string emoji) => new()
-    {
-        Id = Guid.NewGuid(), OrganizationId = retro.OrganizationId, RetroId = retro.Id, CardId = cardId, GroupId = groupId,
-        UserId = userId, Emoji = emoji,
-    };
 }
