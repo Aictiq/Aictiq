@@ -59,7 +59,7 @@ public sealed class RetroMcpTools(WorkItemsDbContext db, RetroAccess access, Ret
     }
 
     [McpServerTool(Name = "add_retro_card")]
-    [Description("Writes a card on a retro, as you, in one of its columns (`column`: its name or id, as get_retro lists them). Only in the Write phase and only for a project member; any other phase is refused. Text is 1 to 1000 characters. Returns the retro as get_retro does.")]
+    [Description("Writes a card on a retro, as you, in one of its columns (`column`: its name or id, as get_retro lists them). Only in the Write phase and only for a project member; any other phase is refused. Text is 1 to 500 characters. Returns the retro as get_retro does.")]
     public async Task<object> AddRetroCard(Guid id, string column, string text, CancellationToken cancellationToken = default)
     {
         if (await access.FindAsync(id, track: false, cancellationToken) is null) throw new McpAnswerException(NotFound(id));
