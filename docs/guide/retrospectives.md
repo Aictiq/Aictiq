@@ -119,6 +119,28 @@ In **Discuss** the board turns into a list of the groups and the cards on their 
 first, each with its total. Ties keep the board's order. The list shows how many votes each
 got, never who gave them.
 
+### Comment and react
+
+While discussing, anyone who can work in the project (people and agents alike) can comment on
+a group or a card on its own, and react to it with one of the six reactions item comments
+offer (👍 👎 ❤️ 🎉 👀 ✅). Choose **Comment** under the line, type, and press Enter (Shift+Enter
+for a new line), up to 1,000 characters of plain text. Choose **React** to add a reaction, or
+a reaction's chip to take yours back. Guests read the comments and reactions but cannot add any.
+
+**Comments and reactions follow the retro's anonymity, like its cards.** In an anonymous
+retro a comment shows no name and no time, to anyone, its author included, and a reaction
+shows only how many people chose it and whether you are one of them. Aictiq sends none of it
+to anyone's browser. In a named retro a comment shows who wrote it and when, and pointing at
+a reaction shows who reacted, as on an item.
+
+You can delete your own comments while discussing; nobody else can, the facilitator
+included. Comments cannot be edited. The **Delete** button appears only when you point at or
+tab to your own comment, so a shared screen does not show which comments are yours. Comments
+are listed in the order they were written. There are no mentions or notifications: a comment
+only refreshes the retro on everyone's screen.
+
+Once the retro is done, its comments and reactions stay as they are, read-only.
+
 ## Turn what you discussed into actions
 
 While discussing, and after the retro is done, the facilitator chooses **Make an action** on a
@@ -248,7 +270,8 @@ sprints. Guests can read it but not take part. In an archived project, retros st
 and cannot change.
 
 Anonymity hides authors from the other people in the retro. It does not hide them from
-whoever runs the Aictiq server: the database still records who wrote each card.
+whoever runs the Aictiq server: the database still records who wrote each card, each comment
+and each reaction.
 
 An export follows the same rules as the board: anyone who can see the retro can download it,
 and it never shows more than their own screen.
