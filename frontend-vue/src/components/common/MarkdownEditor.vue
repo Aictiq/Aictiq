@@ -308,6 +308,24 @@ function openTicketLink(event: MouseEvent): boolean {
   return true
 }
 
+/**
+ * The text the editor was given, and the same text as the editor writes it back.
+ *
+ * The two rarely match: the serializer re-pads table columns, and the first transaction of
+ * any kind (a click, a hover over a column edge) lets TrailingNode add an empty paragraph
+ * after a closing table or code block. Without this, opening a description written by the
+ * API or an agent and touching nothing still emitted a "changed" text, so closing it asked
+ * to save. While the document still writes back to the given text, the given text is what
+ * goes out, and only a real edit emits the editor's own Markdown.
+ */
+let source = { markdown: props.modelValue, asEditor: props.modelValue.trimEnd() }
+/** The value this editor last emitted, so v-model echoing it back does not reset the doc. */
+let lastEmitted: string | null = null
+function rememberSource(markdown: string, asEditor: string) {
+  source = { markdown, asEditor: asEditor.trimEnd() }
+  lastEmitted = null
+}
+
 const editor = useEditor({
   content: props.modelValue,
   contentType: 'markdown',
@@ -344,7 +362,12 @@ const editor = useEditor({
       return insertFiles(event.dataTransfer?.files, at)
     },
   },
-  onUpdate: ({ editor: current }) => emit('update:modelValue', current.getMarkdown()),
+  onCreate: ({ editor: current }) => rememberSource(props.modelValue, current.getMarkdown()),
+  onUpdate: ({ editor: current }) => {
+    const markdown = current.getMarkdown()
+    lastEmitted = markdown.trimEnd() === source.asEditor ? source.markdown : markdown
+    emit('update:modelValue', lastEmitted)
+  },
   onSelectionUpdate: trackSuggestions,
   onTransaction: trackSuggestions,
   // Leaving the editor to pick a file is not "done editing" - a blur-save would race the upload.
@@ -428,8 +451,9 @@ function pickFiles(event: Event) {
 }
 
 watch(() => props.modelValue, (markdown) => {
-  if (!editor.value || editor.value.getMarkdown() === markdown) return
+  if (!editor.value || markdown === lastEmitted || editor.value.getMarkdown() === markdown) return
   editor.value.commands.setContent(markdown, { contentType: 'markdown' as never, emitUpdate: false })
+  rememberSource(markdown, editor.value.getMarkdown())
 })
 // Lookups finish after the text that triggered them, so redraw once the resolved set moves.
 watch(() => linkedKeys.value.join(' '), () => {
