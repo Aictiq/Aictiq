@@ -68,3 +68,35 @@ reason = "minimatch 10 only under js-beautify/editorconfig and dev-only glob; no
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-03-11
 reason = "minimatch 10 only under js-beautify/editorconfig and dev-only glob with fixed patterns; fix is 11"
+
+# domutils 3.2.2 via shadcn-vue > vue-metamorph > node-html-parser > css-select (^3). Walks our
+# own component sources when the dev-only shadcn-vue CLI runs; the fix, 4.1.0, is ESM-only.
+[[IgnoredVulns]]
+id = "GHSA-42h4-gpjh-8xhf"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is domutils 4, outside css-select's ^3"
+
+[[IgnoredVulns]]
+id = "GHSA-5pwf-qwq7-cwxj"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is domutils 4, outside css-select's ^3"
+
+[[IgnoredVulns]]
+id = "GHSA-67qx-9g9r-35qr"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is domutils 4, outside css-select's ^3"
+
+[[IgnoredVulns]]
+id = "GHSA-f3vc-4w2g-4762"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is domutils 4, outside css-select's ^3"
+
+[[IgnoredVulns]]
+id = "GHSA-pvqx-4ghw-x6gp"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is domutils 4, outside css-select's ^3"
+
+[[IgnoredVulns]]
+id = "GHSA-qx47-vpjg-465w"
+ignoreUntil = 2027-03-11
+reason = "Dev-only shadcn-vue CLI parsing our own sources; fix is domutils 4, outside css-select's ^3"

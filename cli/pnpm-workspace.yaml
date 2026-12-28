@@ -22,6 +22,8 @@ overrides:
   source-map-js: 1.2.2
   # GHSA-mrhx-c7xc-m3w5: the MCP SDK's zod (^3.25 || ^4) resolved to a vulnerable 4.5.4.
   zod: 4.6.7
+  # GHSA-fchq-xxfc-3c5m: the MCP SDK's hono resolved to a vulnerable 4.13.23.
+  hono: 4.13.26
 
 # TypeScript 7.0 ships without a compiler API, so it runs side by side with 6.0 as the
 # 7.0 announcement recommends: "typescript" is aliased to @typescript/typescript6 for the

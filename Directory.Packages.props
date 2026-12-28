@@ -15,6 +15,8 @@
          compiled against 2.x/3.x (StreamJsonRpc in Aspire.Hosting, the SignalR Redis
          backplane), so move only once those ship builds against 4.x. -->
     <PackageVersion Include="MessagePack" Version="3.1.12" />
+    <!-- Transitive of Aspire.Hosting 17.0.1, which brings 18.1.0 (GHSA-r5w3-c3gf-w53h). Remove once Aspire brings 18.1.2 or later. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
 
     <!-- ASP.NET Core / EF Core -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />

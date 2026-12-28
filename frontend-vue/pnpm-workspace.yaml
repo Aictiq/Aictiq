@@ -26,6 +26,12 @@ auditConfig:
     # fix, 0.5.1, is ESM-only, and source-map-resolve's require() of it would get no
     # function, so it cannot be forced in. Drop once stylus leaves the tree.
     - GHSA-qr28-fpjm-wq7f
+    # domutils <=4.0.2 excessive CPU on deeply nested documents and feeds. Our 3.2.2 comes only
+    # through shadcn-vue > vue-metamorph > node-html-parser > css-select (^3), run by the
+    # dev-only component CLI over our own sources. The fix, 4.1.0, is an ESM-only major
+    # outside css-select's range. Drop once css-select moves to domutils 4.
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
 
 # GHSA-jqcg-44mw-7w3h (proxy-addr, via shadcn-vue's MCP SDK) and GHSA-68fv-2mgg-jv7q
 # (source-map-js, via the Vue compiler and postcss): force the patched releases, which
@@ -41,3 +47,5 @@ overrides:
   source-map-js: 1.2.2
   # GHSA-xjj6-f33q-929c: shadcn-vue's ^8.9.0 resolved to a vulnerable 8.11.2.
   undici: 8.12.3
+  # GHSA-fchq-xxfc-3c5m: hono, via shadcn-vue's MCP SDK, resolved to a vulnerable 4.13.23.
+  hono: 4.13.26
